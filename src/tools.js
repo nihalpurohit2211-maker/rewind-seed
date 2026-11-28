@@ -1,0 +1,393 @@
+// ---------------------------------------------------------------------------
+// The nine MCP tools (spec §11) — the single source of names, schemas,
+// annotations and handlers.
+//
+// Every tool is:
+//
+//   { name, description, inputSchema, annotations, handler(db, args) }
+//
+// `handler` returns the MCP tools/call result shape directly:
+//
+//   success  -> { content: [{ type: 'text', text }], structuredContent, isError: false }
+//   bad input -> { content: [{ type: 'text', text }], isError: true }
+//
+// Bad input is never a throw and never a stack trace. The handlers are the one
+// place a rename happens: src/mcp.js and scripts/mcp-smoke.js only ever read
+// from this module.
+// ---------------------------------------------------------------------------
+
+import { seed } from './seed.js';
+import { runScenario } from './agents.js';
+import { repair } from './repair.js';
+import { rules } from './rules.js';
+
+// The entity the health check reports on. The seed always contains it; the
+// fallback keeps a reset/empty world from throwing.
+const HEALTH_ENTITY = 'INV-1042';
+
+// Tables cleared by reset_demo_data / run_scenario, in a fixed order. There are
+// no foreign keys in the schema, so order is only for readability.
+const RESET_TABLES = [
+  'incidents',
+  'alerts',
+  'audit_notes',
+  'payments',
+  'invoices',
+  'receipts',
+  'purchase_orders',
+  'orders',
+  'ledger',
+  'agents',
+];
+
+// ---------------------------------------------------------------------------
+// Result helpers
+// ---------------------------------------------------------------------------
+
+function ok(text, structuredContent) {
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent,
+    isError: false,
+  };
+}
+
+function fail(text) {
+  return {
+    content: [{ type: 'text', text }],
+    isError: true,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// World reset (reset_demo_data, and the prefix of run_scenario)
+//
+// Deletes every row, restarts the ledger sequence, then seeds. seed() is
+// idempotent and refuses to touch a non-empty ledger, so the delete must come
+// first. This rebuilds the exact same world a fresh `npm run demo` inherits.
+// ---------------------------------------------------------------------------
+
+async function resetWorld(db) {
+  const clear = db.transaction(() => {
+    for (const table of RESET_TABLES) {
+      db.prepare(`DELETE FROM ${table}`).run();
+    }
+    db.prepare("DELETE FROM sqlite_sequence WHERE name = 'ledger'").run();
+  });
+  clear();
+
+  return seed(db);
+}
+
+// ---------------------------------------------------------------------------
+// Read handlers
+// ---------------------------------------------------------------------------
+
+function listAgents(db) {
+  const agents = db
+    .prepare(
+      'SELECT id, name, role, status, permissions FROM agents ORDER BY id'
+    )
+    .all();
+
+  const text =
+    agents.length === 0
+      ? 'No agents.'
+      : agents
+          .map(
+            (a) =>
+              `${a.id} ${a.name} role=${a.role} status=${a.status} permissions=${a.permissions}`
+          )
+          .join('\n');
+
+  return ok(text, { agents });
+}
+
+function getSystemHealth(db) {
+  const entity =
+    db.prepare('SELECT 1 AS present FROM invoices WHERE id = ?').get(HEALTH_ENTITY)
+      ? HEALTH_ENTITY
+      : db.prepare('SELECT id FROM invoices ORDER BY id LIMIT 1').get()?.id ?? null;
+
+  const evaluated = rules.map((rule) => {
+    const outcome = rule.check(db, entity);
+    return {
+      id: rule.id,
+      pass: outcome.pass,
+      detail: outcome.detail,
+    };
+  });
+
+  const lines = [`REWIND system health${entity ? ` (${entity})` : ''}`];
+  for (const row of evaluated) {
+    lines.push(`${row.id} ${row.pass ? 'PASS' : 'FAIL'}`);
+  }
+
+  return ok(lines.join('\n'), { entity, rules: evaluated });
+}
+
+function getAlerts(db) {
+  const alerts = db.prepare('SELECT * FROM alerts ORDER BY id').all();
+
+  const text =
+    alerts.length === 0
+      ? 'No alerts.'
+      : alerts
+          .map(
+            (a) =>
+              `${a.id} ${a.rule_id} ${a.entity}.${a.field} first_bad_seq=${a.first_bad_seq} status=${a.status}`
+          )
+          .join('\n');
+
+  return ok(text, { alerts });
+}
+
+function getActionLog(db, args = {}) {
+  const clauses = [];
+  const params = [];
+
+  if (args.entity !== undefined && args.entity !== null) {
+    clauses.push('entity = ?');
+    params.push(String(args.entity));
+  }
+  if (args.agent_id !== undefined && args.agent_id !== null) {
+    clauses.push('agent_id = ?');
+    params.push(String(args.agent_id));
+  }
+
+  let sql = 'SELECT * FROM ledger';
+  if (clauses.length > 0) sql += ` WHERE ${clauses.join(' AND ')}`;
+  sql += ' ORDER BY seq';
+
+  if (args.limit !== undefined && args.limit !== null) {
+    const limit = Number(args.limit);
+    if (!Number.isInteger(limit) || limit < 0) {
+      return fail('limit must be a non-negative integer.');
+    }
+    sql += ' LIMIT ?';
+    params.push(limit);
+  }
+
+  const entries = db.prepare(sql).all(...params);
+
+  const text =
+    entries.length === 0
+      ? 'No ledger entries.'
+      : entries
+          .map((row) => {
+            const oldText = row.old === null ? '(first write)' : row.old;
+            return `seq ${row.seq} ${row.agent_id} ${row.entity}.${row.field} ${oldText} → ${row.new}`;
+          })
+          .join('\n');
+
+  return ok(text, { entries });
+}
+
+// ---------------------------------------------------------------------------
+// Write handlers
+// ---------------------------------------------------------------------------
+
+async function runScenarioTool(db, args = {}) {
+  const id = args.id;
+  if (id !== 'f1' && id !== 'f2' && id !== 'f3') {
+    return fail('id must be one of f1, f2, or f3.');
+  }
+
+  await resetWorld(db);
+  const summary = runScenario(db, id);
+
+  return ok(`Scenario ${summary.id} ran: ${summary.writes} writes.`, summary);
+}
+
+function rollbackAgent(db, args = {}) {
+  const alertId = args.alert_id;
+  if (alertId === undefined || alertId === null || alertId === '') {
+    return fail('An alert_id is required.');
+  }
+
+  const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(String(alertId));
+  if (!alert) {
+    return fail(`No alert "${alertId}" exists.`);
+  }
+  if (alert.status === 'closed') {
+    return fail(`Alert ${alertId} is already closed.`);
+  }
+
+  let result;
+  try {
+    result = repair(db, String(alertId));
+  } catch (err) {
+    return fail(`Could not repair alert ${alertId}: ${err.message}`);
+  }
+
+  const text =
+    `Repaired ${result.repaired_field} for ${alert.entity}. ` +
+    `Preserved ${result.preserved}, recomputed ${result.recomputed}, lost ${result.lost}.`;
+
+  return ok(text, result);
+}
+
+function setAgentStatus(db, args, status, verb) {
+  const agentId = args.agent_id;
+  if (agentId === undefined || agentId === null || agentId === '') {
+    return fail('An agent_id is required.');
+  }
+
+  const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(String(agentId));
+  if (!agent) {
+    return fail(`No agent "${agentId}" exists.`);
+  }
+
+  db.prepare('UPDATE agents SET status = ? WHERE id = ?').run(status, agent.id);
+
+  return ok(`${agent.id} ${verb}: status=${status}.`, {
+    id: agent.id,
+    name: agent.name,
+    status,
+  });
+}
+
+function quarantineAgent(db, args = {}) {
+  return setAgentStatus(db, args, 'quarantined', 'quarantined');
+}
+
+function releaseAgent(db, args = {}) {
+  return setAgentStatus(db, args, 'active', 'released');
+}
+
+async function resetDemoData(db) {
+  const result = await resetWorld(db);
+  return ok(`Demo data reset: ${result.rows} seed rows.`, {
+    seeded: result.seeded,
+    rows: result.rows,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tool definitions — spec §11 order.
+//
+// Reads carry readOnlyHint:true. destructiveHint:true is set ONLY on
+// quarantine_agent, release_agent and reset_demo_data.
+// ---------------------------------------------------------------------------
+
+const READ_ONLY = Object.freeze({ readOnlyHint: true });
+const WRITE = Object.freeze({ readOnlyHint: false, destructiveHint: false });
+const DESTRUCTIVE = Object.freeze({
+  readOnlyHint: false,
+  destructiveHint: true,
+});
+
+const NO_ARGS = Object.freeze({
+  type: 'object',
+  properties: {},
+  additionalProperties: false,
+});
+
+export const tools = [
+  {
+    name: 'list_agents',
+    description: 'List every agent with its id, name, role, status and permissions.',
+    inputSchema: NO_ARGS,
+    annotations: READ_ONLY,
+    handler: (db) => listAgents(db),
+  },
+  {
+    name: 'get_system_health',
+    description: 'Evaluate the seven invoice invariants and report PASS/FAIL for each.',
+    inputSchema: NO_ARGS,
+    annotations: READ_ONLY,
+    handler: (db) => getSystemHealth(db),
+  },
+  {
+    name: 'get_alerts',
+    description: 'List every alert with its rule, entity, first bad seq and status.',
+    inputSchema: NO_ARGS,
+    annotations: READ_ONLY,
+    handler: (db) => getAlerts(db),
+  },
+  {
+    name: 'get_action_log',
+    description:
+      'Read the ledger, optionally filtered by entity, agent_id and limit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entity: { type: 'string', description: 'Row id to filter on, e.g. INV-1042.' },
+        agent_id: { type: 'string', description: 'Agent id to filter on, e.g. AG-BILL.' },
+        limit: { type: 'integer', minimum: 0, description: 'Maximum rows to return.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+    handler: (db, args) => getActionLog(db, args),
+  },
+  {
+    name: 'run_scenario',
+    description:
+      'Reset the demo world, then run scenario f1, f2 or f3 deterministically.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', enum: ['f1', 'f2', 'f3'], description: 'Scenario id.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args) => runScenarioTool(db, args),
+  },
+  {
+    name: 'quarantine_agent',
+    description: 'Set an agent status to quarantined so its writes are rejected.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent_id: { type: 'string', description: 'Agent id, e.g. AG-BILL.' },
+      },
+      required: ['agent_id'],
+      additionalProperties: false,
+    },
+    annotations: DESTRUCTIVE,
+    handler: (db, args) => quarantineAgent(db, args),
+  },
+  {
+    name: 'rollback_agent',
+    description:
+      'Repair the field named by an open alert without discarding other writes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        alert_id: { type: 'string', description: 'Alert id, e.g. A-1.' },
+      },
+      required: ['alert_id'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args) => rollbackAgent(db, args),
+  },
+  {
+    name: 'release_agent',
+    description: 'Set an agent status back to active.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent_id: { type: 'string', description: 'Agent id, e.g. AG-BILL.' },
+      },
+      required: ['agent_id'],
+      additionalProperties: false,
+    },
+    annotations: DESTRUCTIVE,
+    handler: (db, args) => releaseAgent(db, args),
+  },
+  {
+    name: 'reset_demo_data',
+    description: 'Rebuild and seed the demo world from scratch.',
+    inputSchema: NO_ARGS,
+    annotations: DESTRUCTIVE,
+    handler: (db) => resetDemoData(db),
+  },
+];
+
+export const toolNames = tools.map((tool) => tool.name);
+
+export default tools;
