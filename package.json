@@ -7,7 +7,8 @@
     "test": "node --test",
     "demo": "node src/cli.js",
     "mcp": "node src/mcp.js",
-    "mcp-smoke": "node scripts/mcp-smoke.js"
+    "mcp-smoke": "node scripts/mcp-smoke.js",
+    "golden-check": "node scripts/golden-check.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0"
