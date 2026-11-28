@@ -1,0 +1,34 @@
+You are implementing a hackathon project called Rewind, unattended, tonight.
+Work from the file OVERNIGHT-SPEC.md in the repository root. Read all of it
+before you write any code. It is the contract, not a suggestion.
+
+What you are building, in one sentence: a write path that records field-level
+history, attributes a bad value to the first write that broke a named rule,
+and repairs that one field without discarding anything else.
+
+Non-negotiable rules:
+- Implement the eleven steps S1..S11 in order. Do not start a step until the
+  previous step's gate command passes and its commit and tag exist.
+- Commit subject is exactly "S<n>: <title>", then tag "gate-S<n>".
+- After each gate, append one line to .overnight/STATE.md:
+  S<n> | pass | <sha> | <minutes> | <note>
+- The only dependency is better-sqlite3. No TypeScript, no build step, no MCP
+  SDK, no ORM, no network calls, no new packages.
+- Never edit a file in test/ or GOLDEN/ once that step's gate has passed. If a
+  test fails, fix src/. If you think a test is wrong, do not change it: write
+  it to BLOCKERS.md and stop.
+- Every amount, quantity, id, token, rule id and string in the spec is exact.
+  Never invent a value and never round differently. Money is integer rupees.
+- If a gate fails three times in a row: git reset --hard gate-S<n-1>, write the
+  command and its output to BLOCKERS.md, commit that file, and stop. A clean
+  stop at S6 is worth more than a broken climb to S9.
+- Do not touch rewind-case-file.md, rewind-case-file.pdf, build_pdf.py,
+  fonts/, preview/, or .git/config. Do not git push. Do not deploy.
+
+Two things in the spec are traps, and both are deliberate:
+- The tax alert does not fire. Two alerts are correct, not three. Do not invent
+  a third to make the output look richer.
+- The payment is never rewritten. Leave PAY-1042 at 95580.
+
+Finish with: "npm test", "npm run demo", "npm run mcp-smoke", and a short
+report of what passed, what you cut, and the exact sha of the last green gate.

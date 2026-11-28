@@ -1,0 +1,5 @@
+node_modules/
+.overnight/
+data/*.db
+.opencode/worktrees/
+*.log
