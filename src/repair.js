@@ -18,6 +18,7 @@
 import { write } from './gateway.js';
 import { evaluateWrite } from './alerts.js';
 import { rules } from './rules.js';
+import { mintReceipt } from './receipt.js';
 
 // AG-REPAIR is the sole actor for repair writes (spec §3).
 const REPAIR_TOKEN = 'tok_repair_9b17';
@@ -190,9 +191,12 @@ export function repair(db, alertId) {
   const snapshotWouldLose = preserved;
 
   // --- Incident -------------------------------------------------------------
-  // `receipt` is a placeholder at S7; S8 mints and updates it. The row is
-  // inserted once; a second, inert repair leaves the original intact.
+  // The row is inserted once; a second, inert repair leaves the original
+  // intact. After it exists, mint a receipt over the whole ledger up to the
+  // current head and store its id on the incident (spec §9).
   const incidentId = `INC-${alertId}`;
+  let receiptId = null;
+
   if (repairedSeq !== null) {
     const existing = db
       .prepare('SELECT 1 AS present FROM incidents WHERE id = ?')
@@ -215,6 +219,22 @@ export function repair(db, alertId) {
         new Date().toISOString()
       );
     }
+
+    const { head } = db
+      .prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM ledger')
+      .get();
+    const receipt = mintReceipt(db, { from_seq: 1, to_seq: head });
+    receiptId = receipt.receipt_id;
+    db.prepare('UPDATE incidents SET receipt = ? WHERE id = ?').run(
+      receiptId,
+      incidentId
+    );
+  } else {
+    // Nothing was written (inert repair): report the receipt already stored.
+    const stored = db
+      .prepare('SELECT receipt FROM incidents WHERE id = ?')
+      .get(incidentId);
+    if (stored && stored.receipt) receiptId = stored.receipt;
   }
 
   return {
@@ -228,6 +248,7 @@ export function repair(db, alertId) {
     snapshot_would_lose: snapshotWouldLose,
     writes,
     incident_id: incidentId,
+    receipt_id: receiptId,
   };
 }
 
