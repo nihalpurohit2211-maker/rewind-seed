@@ -89,6 +89,18 @@ export const SCENARIOS = {
   f3: [...F3_FAULT, ...ORDINARY_TAIL],
 };
 
+// The scenario is a script, not a live clock. Each write gets a deterministic,
+// strictly increasing `at` one second apart. This keeps the whole run
+// reproducible and, importantly for S6, keeps seq 10 a singleton write: the
+// attribution's "batch ambiguity" check treats several rows for the same entity
+// that share one `at` as a batch, so wall-clock milliseconds that happened to
+// collide would wrongly downgrade f1 seq 10 to confidence 0.8.
+const SCENARIO_BASE_AT = Date.parse('2026-11-28T00:01:00.000Z');
+
+function scenarioAt(index) {
+  return new Date(SCENARIO_BASE_AT + index * 1000).toISOString();
+}
+
 /**
  * Replay a named scenario against a freshly seeded world.
  *
@@ -98,8 +110,8 @@ export function runScenario(db, id) {
   const script = SCENARIOS[id];
   if (!script) throw new Error(`agents: unknown scenario "${id}"`);
 
-  const results = script.map((input) =>
-    write(db, input, { evaluate: evaluateWrite })
+  const results = script.map((input, index) =>
+    write(db, input, { at: scenarioAt(index), evaluate: evaluateWrite })
   );
 
   return { id, writes: results.length };
