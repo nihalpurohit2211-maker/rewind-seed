@@ -1,0 +1,15 @@
+{
+  "name": "rewind",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node src/cli.js",
+    "mcp": "node src/mcp.js",
+    "mcp-smoke": "node scripts/mcp-smoke.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0"
+  }
+}
