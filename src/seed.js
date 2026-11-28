@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { open } from './db.js';
+import { write } from './gateway.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
@@ -39,12 +40,24 @@ const INVOICES = [
   { id: 'INV-1017', po_id: 'PO-1017', qty: 10, unit_price: 900, discount: 900, net: 8100, tax: 1458, payable: 9558, status: 'open' },
 ];
 
-const WORLD_ROWS =
-  ORDERS.length + PURCHASE_ORDERS.length + RECEIPTS.length + INVOICES.length;
+// The nine seed events, in exact spec §3 order. They are ledger rows 1-9 and
+// they are what gives a repair a "last valid value" to restore.
+const SEED_EVENTS = [
+  { tool: 'approve_po', entity: 'PO-1042', field: 'qty', value: 40, source_doc: 'ORD-1042' },
+  { tool: 'approve_po', entity: 'PO-1042', field: 'unit_price', value: 450, source_doc: 'ORD-1042' },
+  { tool: 'approve_po', entity: 'PO-1042', field: 'approved_total', value: 18000, source_doc: 'ORD-1042' },
+  { tool: 'update_invoice', entity: 'INV-1042', field: 'unit_price', value: 450, source_doc: 'PO-1042' },
+  { tool: 'receive_po', entity: 'RCPT-1042', field: 'qty', value: 40, source_doc: 'PO-1042' },
+  { tool: 'update_invoice', entity: 'INV-1042', field: 'qty', value: 40, source_doc: 'PO-1042' },
+  { tool: 'update_invoice', entity: 'INV-1042', field: 'discount', value: 1800, source_doc: 'PO-1042' },
+  { tool: 'update_invoice', entity: 'INV-1042', field: 'net', value: 16200, source_doc: 'PO-1042' },
+  { tool: 'update_invoice', entity: 'INV-1042', field: 'tax', value: 2916, source_doc: 'PO-1042' },
+];
 
 export async function seed(db) {
-  // Idempotent: if the world already exists, change nothing.
-  const { n } = db.prepare('SELECT COUNT(*) AS n FROM agents').get();
+  // Spec §3 note: idempotency is decided by the ledger. If any event has been
+  // recorded, the world is already seeded; change nothing.
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM ledger').get();
   if (n > 0) {
     return { seeded: false, rows: 0 };
   }
@@ -89,7 +102,25 @@ export async function seed(db) {
 
   insertAll();
 
-  return { seeded: true, rows: WORLD_ROWS };
+  // The world exists; now replay the nine events through the gateway so the
+  // ledger (and its hash chain) is the record of how it got there.
+  for (const event of SEED_EVENTS) {
+    write(
+      db,
+      {
+        token: 'tok_seed_0000',
+        tool: event.tool,
+        entity: event.entity,
+        field: event.field,
+        value: event.value,
+        source_doc: event.source_doc,
+      },
+      { at: FIXED_AT }
+    );
+  }
+
+  const rows = db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n;
+  return { seeded: true, rows };
 }
 
 const isMain =
