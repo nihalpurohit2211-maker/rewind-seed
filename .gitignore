@@ -3,3 +3,7 @@ node_modules/
 data/*.db
 .opencode/worktrees/
 *.log
+.env
+.secrets/
+data/
+.opencode/

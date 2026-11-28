@@ -1,75 +1,93 @@
-# Rewind — agent notes
+# AGENTS.md — Rewind
 
-**Spec-first, greenfield.** There is no code yet: only `OVERNIGHT-SPEC.md` (the contract),
-`agent.md` (the short overnight rules), `promt.txt` (the kickoff prompt), and the case-file PDF.
-Do not assume `src/`, `test/`, `package.json`, or `GOLDEN/` exist — build them per the spec.
+Rewind is one MCP server exposing nine tools over SQLite. It answers: *who broke this number, at
+which write, was it repaired at field level, and can I prove it later* — deterministically, with a
+hash-chained ledger and a receipt. `docs/transfer.md` (repo root until P0.1 moves it) is the ground truth about the prototype.
+`PLAN.md` is the build plan you execute; it is the only source of task order.
 
-## Read order
+## Start of every session — do exactly this, nothing more
 
-1. `OVERNIGHT-SPEC.md` in full — it is the contract. Values in it are exact acceptance values.
-2. `agent.md` — the condensed rules; if it ever disagrees with the spec on a value, **the spec wins**.
-3. `rewind-case-file.pdf` — the *why*. Note: the spec references `rewind-case-file.md`, but only the
-   PDF exists; do not go hunting for a missing `.md`.
+1. `git status --short && git log --oneline -3 && cat STATE.md`
+2. Read `PLAN.md` §0, then §3, then the single task named in `STATE.md ## resume`.
+3. Continue that task. No `## resume` section → start at P0.1. No `STATE.md` at all → P0.1 creates it.
 
-## This is not a git repo yet
+Do not read `PLAN.md` end to end. Do not summarise it, restate the task, or describe what you are
+about to do. Tool calls and their results, then a commit. Do not ask the human questions: the
+answers are in `PLAN.md` §3, and a question costs a round trip that the plan already paid for.
 
-The S1..S11 protocol commits and tags per step, so `git init` first. Then per step, in order:
-`npm test` passes → `git commit -m "S<n>: <title>"` → `git tag gate-S<n>` → append one line to
-`.overnight/STATE.md` (`S<n> | pass | <sha> | <minutes> | <note>`). Never start S<n+1> before S<n> is
-committed and tagged. Step titles are exact: `S1 scaffold · S2 schema and world · S3 gateway ·
-S4 rules and alerts · S5 scenarios · S6 attribution · S7 repair · S8 receipt · S9 transcript ·
-S10 MCP · S11 tools over MCP`.
+## The loop
 
-**Three strikes:** same gate fails 3× → `git reset --hard gate-S<n-1>`, write the command + output to
-`BLOCKERS.md`, commit that file, stop. Never `git push`, never deploy.
+`read the task → build exactly what **build** says → run **gate** → commit with the exact subject →
+update STATE.md`. One task at a time, in plan order. Complete code only: no placeholders, no empty
+`catch`, no sleeps (poll with a deadline). If a task is marked ◆, append a numbered plan to
+`STATE.md` before writing code.
 
-## Commands
+Two failures of the same gate: `git reset --hard HEAD`, run the task's **rollback**, mark BLOCKED,
+skip its `blocks` chain, continue with the next independent task. A **[CORE]** task (P1.4, P1.5,
+P1.6, P3.2) BLOCKED → stop and report `STATE.md`.
 
-- `npm test` — runs every `test/sNN.test.js`; uses `data/test.db`, deleted at the start of each file.
-- `npm run demo` — deletes/rebuilds `data/world.db`, seeds, runs `f1`, prints the 8-section transcript.
-- `npm run mcp-smoke` — spawns the server on `MCP_PORT` (default 8790), asserts 4 checks, must exit.
-- `npm run golden-check` — S9 only; add this script to `package.json` at S9.
-- `node src/seed.js` — must be idempotent (`seed: ok (9 rows)` then `seed: ok (already seeded)`).
-- `node src/cli.js` — runs source directly; there is no build step.
+## Session record — `session-2/` (the folder in `STATE.md ## env` as `SESSION_DIR`)
 
-## Hard constraints (easy to violate)
+`STATE.md` remembers *where* the work is; `session-2/` remembers *why*. Nothing needed to resume
+may live only in the journal, and the journal must never be the place you look first.
 
-- **Only dependency is `better-sqlite3`.** No TypeScript, no build step, no MCP SDK, no ORM, no test
-  framework beyond `node:test`. No network calls in code; MCP binds loopback only.
-- **Money is integer rupees** — never float, never string. Rate math uses `Math.round`.
-- **Never edit `test/` or `GOLDEN/` after that step's gate has passed.** If a test seems wrong, write
-  it to `BLOCKERS.md` and stop — do not change the test. Never edit `GOLDEN/demo.txt` to match output.
-- **Never invent a value.** Every amount, qty, id, token, rule id, seq number, and string is exact.
-- The token is the only way in: `agent_id` and `authority` come from the token lookup, never the caller.
+- **`LOG.md`** — after every task commit, one six-line entry: id, status, gate result, sha, one line
+  of what happened, next task. At each sitting boundary (after P1.9, P4.1, P5.2) a `## Checkpoint`
+  block: tasks done, gates green, BLOCKED list, remaining estimate, next command.
+- **`DECISIONS.md`** — before the code, for every choice not already in `PLAN.md` §3: numbered
+  `D-0NN`, context, options, chose, because (with the strongest counter-argument), gave up,
+  reversible. A choice that contradicts `PLAN.md` also goes in `STATE.md ## deviations`.
+- **`THINKING.md`** — a ◆ task's numbered plan before you start it, and the root cause of every
+  failed gate. Bullets, 20 lines per task.
 
-## Deliberate traps — do not "fix" these
+Append only never rewrite an entry. Six lines per LOG entry, no code, no restating the task. During
+work these files are write-only; read them only when resuming after an interruption and `STATE.md`
+is not enough. Inside a single long task, add `- t+30:` one-liners so a killed session shows where it
+died. A new session copies the three templates to `session-<n>/` and points `SESSION_DIR` at it.
 
-- **Only two alerts fire** (A-1 `INV-QTY-MATCH` @ seq 10, A-2 `INV-NET-BASE` @ seq 11).
-  `INV-TAX-BASE` correctly passes because tax was derived from the already-broken net. Do not invent a third.
-- **The payment is never rewritten.** `PAY-1042` stays at 95580; the transcript names it as a
-  consequence needing re-issue. Repair restores `INV-1042` only.
-- Attribution blames **`first_bad_seq`** (seq 10, BillingBot, confidence 1.0), never `MAX(seq)`/PayBot.
-- Only re-evaluate rules for the entity the write touched, and open **one alert per (rule, entity)**.
+## Never
 
-## Pre-decided spec gaps (already resolved — do not stop for these)
+- Edit `PLAN.md`. Reality disagreeing with it goes in `STATE.md ## deviations`.
+- Edit `test/s01..s11` or `GOLDEN/demo.txt` to make a gate green. Only exception: the trigger-line
+  edits named in P1.9, logged in `STATE.md`.
+- Skip the `session-2/LOG.md` entry, or rewrite an old one. The journal is the only record of a
+  decision that was later reversed.
+- Change an expected `pass N` to match output. Recount; if it is still wrong, read the failing file.
+- Add a dependency beyond D12 (`better-sqlite3`, `@modelcontextprotocol/server`, `zod` only if
+  P2.1 proves it is required). No dev dependencies; tests use `node:test`.
+- Add a REST API, a dashboard, a UI, a second scenario, a third f1 alert, TypeScript, or a build step.
+- Put a secret in a file, a log line, a commit, or chat. `.secrets/` and `.env` stay untracked.
+- Destroy a Fly volume, or touch production data outside the plan's commands.
 
-1. Create `src/schema.sql` at S1 (verbatim from spec §2) even though §12 lists it under S2.
-2. `alerts` has **no** `closed_at` column despite §6 — closing sets `status='closed'`.
-3. `mark_paid` needs one explicit exception in `gateway.js` letting AG-PAY write `invoices.status`;
-   reject every other off-permission write.
-4. Row-creating writes: target table from entity prefix (`ORD-`/`PO-`/`RCPT-`/`INV-`/`PAY-`), except
-   field `note` → always `audit_notes`. See the `agent.md` gap list for required-column defaults.
-5. Add the `golden-check` npm script at S9.
+## Non-negotiables (a task that violates one is wrong)
 
-Record which gap you applied in that step's `.overnight/STATE.md` line. Any *other* gap/contradiction →
-`BLOCKERS.md` and stop.
+- No LLM in detection, attribution or repair. Deterministic rules only; a model may ask, never decide.
+- Money is integer rupees. Rates are data on the purchase order; no literal rate in a rule.
+- The ledger is append-only. Repairs are new rows. Reset archives the old world and is behind
+  `ALLOW_RESET`.
+- Identity comes from the token, never from a caller-supplied id.
+- Attribution blames `first_bad_seq`, never the last writer.
+- The payment is never rewritten: flagged, named as downstream, left for a human to re-issue.
+- Exactly two alerts on f1; `INV-TAX-BASE` passes by construction.
+- The interface is the chat and the terminal transcript. No UI.
 
-## Never touch
+## The demo contract (if these stop holding, stop working)
 
-`rewind-case-file.pdf`, `build_pdf.py`, `fonts/`, `preview/`, `.git/config`. Keep `.overnight/`,
-`node_modules/`, and `data/*.db` in `.gitignore`.
+BillingBot at seq 10, confidence 1.0 · repair writes seq 29–32 · `15 preserved / 3 recomputed /
+1 repaired / 0 lost` over a 19-write window · receipt 32 rows verified · tamper at seq 12 is
+reported broken at seq 12. f3 is `15/1/1/0` over window 17 (D2), not the overnight spec's 17 preserved.
 
-## Done means
+## Style
 
-`npm test` green · `npm run demo` prints 8 sections · `npm run mcp-smoke` prints `mcp-smoke: 4/4` ·
-11 `S<n>:` commits + 11 `gate-S<n>` tags · `.overnight/STATE.md` has 11 step lines.
+ESM, Node 24, plain JavaScript, two-space indent, single quotes, no semicolon-free style changes to
+existing files. Match the surrounding file. Import `node:` builtins with the prefix. Every error
+message names the thing that failed and the value that broke it. Commit subjects come from the plan;
+one commit per task.
+
+## Where things are
+
+`src/` server, gateway, rules, repair, receipt, tools · `migrations/` numbered, forward-only ·
+`test/` in-process tests (`s01..s22`) · `seam/` HTTP tests against a real process or container ·
+`scripts/` gate, seam runner, operator probes · `docs/` transfer.md, CONTEXT.md, sdk-notes.md ·
+`session-2/` the why-log: LOG, DECISIONS, THINKING · `STATE.md` the only memory that survives a
+context reset.

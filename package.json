@@ -3,12 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "test": "node --test",
     "demo": "node src/cli.js",
     "mcp": "node src/mcp.js",
     "mcp-smoke": "node scripts/mcp-smoke.js",
-    "golden-check": "node scripts/golden-check.js"
+    "golden-check": "node scripts/golden-check.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test:seam": "node scripts/run-seam.mjs process",
+    "test:seam:container": "node scripts/run-seam.mjs container",
+    "verify": "npm test && npm run mcp-smoke && npm run golden-check",
+    "verify:all": "npm run verify && npm run test:seam",
+    "token:rotate": "node --env-file-if-exists=.env scripts/rotate-token.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0"

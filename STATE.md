@@ -1,0 +1,26 @@
+# Rewind — state
+
+## tasks
+P0.1 | PASS | 2b054b8
+
+## failures
+
+## env
+SESSION_DIR=session-2
+DOCKER=absent
+FLY=absent
+BASH=absent
+SDK=available-2.4.0
+SCHEMA_BRIDGE=pending
+NEEDS_BUILD_TOOLS=unknown
+DEPLOY_APP=
+DEPLOY_URL=PENDING_HUMAN
+
+## resume
+P1.1 — node scripts/gate.mjs "node --test test/s12-config.test.js && npm test" "pass 4" "pass 53" "fail 0"
+
+## deviations
+- D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
+- D-012: `docker` absent → P0.2 gate SKIPPED; P4.2/P4.3 will take the plan's SKIPPED paths; P4.1 writes the Dockerfile but skips its gate.
+- D-013: session-1 artifacts (`report.md`, `session-rewind-1.md`) moved to `docs/session-1/`; `docs/session-1-export.md` kept.
+- D-014: `.opencode/` is orchestrator scaffolding (worktrees/state) and is gitignored; `session-2/` and `STATE.md` remain tracked.
