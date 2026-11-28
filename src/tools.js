@@ -154,6 +154,10 @@ function getActionLog(db, args = {}) {
     clauses.push('agent_id = ?');
     params.push(String(args.agent_id));
   }
+  if (args.field !== undefined && args.field !== null) {
+    clauses.push('field = ?');
+    params.push(String(args.field));
+  }
 
   let sql = 'SELECT * FROM ledger';
   if (clauses.length > 0) sql += ` WHERE ${clauses.join(' AND ')}`;
@@ -308,12 +312,13 @@ export const tools = [
   {
     name: 'get_action_log',
     description:
-      'Read the ledger, optionally filtered by entity, agent_id and limit.',
+      'Read the ledger, optionally filtered by entity, agent_id, field and limit.',
     inputSchema: {
       type: 'object',
       properties: {
         entity: { type: 'string', description: 'Row id to filter on, e.g. INV-1042.' },
         agent_id: { type: 'string', description: 'Agent id to filter on, e.g. AG-BILL.' },
+        field: { type: 'string', description: 'Column name to filter on, e.g. qty.' },
         limit: { type: 'integer', minimum: 0, description: 'Maximum rows to return.' },
       },
       additionalProperties: false,
