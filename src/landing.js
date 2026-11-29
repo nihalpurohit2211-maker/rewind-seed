@@ -121,8 +121,9 @@ export function renderLanding(db, config) {
   <nav>
     <a href="/health?deep=1">Health</a>
     <a href="/proof">Proof</a>
-    <a href="/mcp">MCP</a>
+    <a href="/mcp">POST /mcp</a>
   </nav>
+  <p class="muted">the MCP endpoint answers POST only</p>
 </main>
 </body>
 </html>

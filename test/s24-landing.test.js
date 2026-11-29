@@ -76,11 +76,16 @@ test('GET / returns the landing page with the seeded row count and /proof', asyn
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /^text\/html/);
   assert.ok(body.includes('Rewind'), 'the page names the product');
-  assert.ok(
-    body.includes(String(rows)),
-    `the page shows the actual row count (${rows})`
+  assert.match(
+    body,
+    new RegExp('<dt>Ledger rows</dt>\\s*<dd>' + rows + '</dd>'),
+    `the Ledger rows cell shows the actual row count (${rows})`
   );
   assert.ok(body.includes('/proof'), 'the page links to /proof');
+  assert.ok(
+    body.includes('POST /mcp'),
+    'the page labels the MCP endpoint as POST-only'
+  );
 });
 
 test('GET /nope remains the 404 JSON', async (t) => {
