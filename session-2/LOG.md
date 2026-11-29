@@ -106,3 +106,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-026 (zod bridge: registerTool requires StandardSchemaWithJSON), D-027 (prebuilt better-sqlite3 preserved through the install)
   - next: P2.2
 
+- T-P2.2 — PASS — 7999683
+  - gate: `node scripts/gate.mjs "npm run verify" "pass 86" "fail 0" "mcp-smoke: 4/4" "golden: ok"` → pass 86, fail 0, mcp-smoke: 4/4, golden: ok
+  - did: official SDK v2 transport (`createApp`/`buildServer`), write-tool bearer + `/mcp/<secret>` auth with timing-safe compare, 1 MiB/415/400 gates, `toZod` bridge emitting the original JSON Schema, `server.js` start + fixture warning, s21 (2 tests); mcp-smoke spawns `src/server.js`
+  - decided: D-028 (zod validator + verbatim JSON Schema, SSE unwrap), D-029 (health keeps `ok:true`), D-030 (non-awaited server.js import)
+  - next: P2.3
+
