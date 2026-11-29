@@ -2,6 +2,7 @@
 
 ## tasks
 P0.1 | PASS | 2b054b8
+P0.2 | SKIPPED | eb82a7a
 
 ## failures
 

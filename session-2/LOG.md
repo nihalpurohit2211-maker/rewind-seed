@@ -14,3 +14,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - did: moved session-1 docs, added gate.mjs/gate.sh, engines, STATE.md, gitignore
   - decided: D-011, D-012, D-013, D-014
   - next: P0.2
+
+- T-P0.2 — SKIPPED — eb82a7a
+  - gate: skipped (docker absent)
+  - did: recorded DOCKER=absent and P0.2 SKIPPED in STATE.md
+  - decided: D-012
+  - next: P1.1
