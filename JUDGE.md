@@ -24,4 +24,4 @@ The payment is never rewritten: ₹95,580 left an account, and silently restatin
 
 ### Q6 — What does a restart do, and what does production mean here?
 
-The database is one SQLite file on a persistent volume with WAL on and a busy timeout, so a restart re-opens the same world and the ledger, alerts and agents survive. Production here means one Fly machine, one volume, an HTTP health check and a graceful SIGTERM, with no high availability and no horizontal scale. Prove it with `node --test seam/03-restart.seam.mjs`.
+The database is one SQLite file on a persistent volume with WAL on and a busy timeout, so a restart re-opens the same world and the ledger, alerts and agents survive. Production here means one Fly machine, one volume, an HTTP health check that probes `/health?deep=1`, and a graceful SIGTERM, with no high availability and no horizontal scale. The server serves a landing page at `/` and a read-only `/proof`, refuses a disallowed `Origin` or `Host` with `403`, and gates `run_scenario` and `reset_demo_data` behind `ALLOW_RESET`. Prove it with `node --test seam/03-restart.seam.mjs`.

@@ -34,6 +34,12 @@ The nine MCP tools, defined once in `src/tools.js` (spec §15):
 
 Reads carry `readOnlyHint: true`; `destructiveHint: true` is set only on `quarantine_agent`, `release_agent` and `reset_demo_data`. Bad input returns `isError: true` plus a sentence; a stack trace is a bug.
 
+Writes may target only the columns in `src/gateway.js`: `po_id` and the two rate columns (`discount_rate`, `tax_rate`) are rejected as not writable, while `approved_total` remains writable because f1 seq 16 and the seed need it (see Limits). `run_scenario` and `reset_demo_data` are refused with `reset disabled (ALLOW_RESET=false)` unless `ALLOW_RESET=true`.
+
+## HTTP surface
+
+`GET /` serves a landing page rendered from the same deep health snapshot the operator sees. `GET /proof` is a read-only exhibit with no inputs, no controls and no write path. A disallowed `Origin` or `Host` header is refused with `403` before any routing, so a hostile page or a DNS-rebinding request cannot reach the server. `GET /health` returns a shallow snapshot; `GET /health?deep=1` walks the whole hash chain.
+
 ## The demo
 
 `npm run demo` deletes `data/world.db`, applies the schema, seeds the world through the gateway (ledger seq 1–9), replays scenario `f1` (seq 10–28), attributes alert A-1, repairs `INV-1042` (seq 29–32), mints a receipt over seq 1–32, and prints eight sections to stdout:
@@ -55,6 +61,8 @@ The payment is never rewritten. **`PAY-1042` stays at ₹95,580.** Money that le
 
 On scenario `f1`, exactly **two** alerts fire: A-1 `INV-QTY-MATCH` at seq 10 and A-2 `INV-NET-BASE` at seq 11. `INV-TAX-BASE` correctly passes, because the tax was derived from the already-broken net (18% of ₹81,000 really is ₹14,580). A rule cannot catch an error derived consistently from another error. Do not "fix" this by inventing a third alert; the repair still rewrites the tax because replay recomputes it from the repaired net.
 
+`INV-ONE-PAYMENT` resolves a `PAY-` entity to the invoice it pays, so a direct payment check counts the same rows that health and attribution do.
+
 ## Verify
 
 ```bash
@@ -62,15 +70,15 @@ npm run verify:all
 npm run test:seam:container
 ```
 
-`npm run verify:all` is `npm test` (89 in-process tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
+`npm run verify:all` is `npm test` (108 in-process tests — 89 original plus 19 Wave-1/2 regression tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
 
-Local: `npm run verify:all` runs 89 in-process tests plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
+Local: `npm run verify:all` runs 108 in-process tests (89 original plus 19 Wave-1/2 regression tests) plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
 
 ## Deploy
 
 `DEPLOY.md` is the runbook: one Fly machine, one volume, HTTP health check, graceful `SIGTERM`, a live restart proof, backup, rollback and credential rotation.
 
-Live URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; `GET /health?deep=1` → `intact: true`, and after `run_scenario f1` → `rows: 28`, `alerts.open: 2`).
+Live URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; the Fly health check probes `GET /health?deep=1` → `intact: true`, and after `run_scenario f1` → `rows: 28`, `alerts.open: 2`).
 
 ## Configuration
 
