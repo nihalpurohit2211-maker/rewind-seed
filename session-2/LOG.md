@@ -148,3 +148,15 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-040, D-041
   - next: P4.1
 
+- T-P4.1 — SKIPPED — b82e9f366e9e26f638b7e3268153fc3b2b2e9b5e
+  - gate: SKIPPED — `DOCKER=absent`; Dockerfile/.dockerignore byte-match PLAN.md 564-586/588, every COPY source exists, `npm test` → pass 89, fail 0
+  - did: `Dockerfile` (multi-stage `node:24-bookworm-slim`, builder `python3 make g++` + `npm ci --omit=dev`, runtime `node` user, `/data` volume, 8080, SIGTERM, fetch healthcheck) and `.dockerignore` exactly per plan
+  - decided: none (D-012 already records DOCKER=absent); no deviation
+  - next: P4.2
+
+## Checkpoint - sitting boundary after P4.1
+- tasks done: P0.1, P1.1-P3.4, P4.1 (P0.2 SKIPPED: docker absent; P4.1 SKIPPED: docker absent)
+- gates green: last full gate `npm run verify` pass 89 / fail 0 / mcp-smoke 4/4 / golden ok (P2.3); seam S1-S5 green in process mode (P3.4); P4.1 gate SKIPPED by DOCKER=absent
+- BLOCKED: none; SKIPPED: P0.2, P4.1
+- remaining: 4 tasks, P4.2, P4.3, P5.1, P5.2 (container/deploy gates will stay SKIPPED: DOCKER=absent, FLY=absent)
+- next command: `git status --short` then P4.2 — add `MODE==='container'` harness branches, skip the gate, mark SKIPPED
