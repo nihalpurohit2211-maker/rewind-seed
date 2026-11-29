@@ -21,7 +21,6 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /health
-    maxShutdownDelaySeconds: 15
     envVars:
       - key: REWIND_ENV
         value: production
