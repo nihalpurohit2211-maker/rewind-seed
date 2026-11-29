@@ -160,3 +160,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - BLOCKED: none; SKIPPED: P0.2, P4.1
 - remaining: 4 tasks, P4.2, P4.3, P5.1, P5.2 (container/deploy gates will stay SKIPPED: DOCKER=absent, FLY=absent)
 - next command: `git status --short` then P4.2 — add `MODE==='container'` harness branches, skip the gate, mark SKIPPED
+
+- T-P4.2 — SKIPPED — 6bb1163a96cffed9e78f212f318c93ed7d0ed9bb
+  - gate: SKIPPED — `DOCKER=absent`; did not run `npm run test:seam:container`; process seam `node scripts/run-seam.mjs process` -> pass 10, fail 0
+  - did: `MODE==='container'` branches in `start`/`stop`/`restart`/`runScript`/`cleanup` (named volume, `docker run` prod env without REWIND_ENV/--user, `docker stop -t 15` + inspect exit, `docker kill`, stopped-container `docker run --rm`, `docker logs -f`); removed the run-seam container placeholder
+  - decided: D-043, D-044 (D-042 recorded in STATE deviations)
+  - next: P4.3

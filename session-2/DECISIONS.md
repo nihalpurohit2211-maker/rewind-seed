@@ -251,3 +251,19 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: deterministic per-child write ordering.
   - reversible: yes.
 
+- D-043 — container mode passes explicit token values to `docker run`, not bare `-e NAME` (P4.2)
+  - context: the plan writes `-e TOKEN_SECRET -e ADMIN_TOKEN`, which copies the *host* environment; the harness's admin bearer is the `ADMIN` constant and the secret is `SECRET`, neither of which is exported by the parent test process.
+  - options: export ADMIN/SECRET into `process.env` and use bare `-e` | pass `-e TOKEN_SECRET=${SECRET} -e ADMIN_TOKEN=${ADMIN}` | generate fresh container tokens and thread them through `h`.
+  - chose: explicit `-e NAME=<value>` built from the exported constants, in both `docker run` and the stopped-container `docker run --rm`.
+  - because: S1-S5 authenticate with `ADMIN`/`SECRET`, so the container must receive exactly those values; counter-argument: the plan's literal flag has no value. Bare `-e` would start the image with no secret at all.
+  - gave up: literal reproduction of the shorthand flag.
+  - reversible: yes.
+
+- D-044 — container server output is a `docker logs -f` child feeding `h.out` (P4.2)
+  - context: the plan says "server output = `docker logs`"; a failed start must report why and S4 asserts `h.out` leaked no secret, but S4 reads `h.out` before `cleanup`.
+  - options: read `docker logs` only on failure | read it in `cleanup` | follow `docker logs -f` into `h.out` from `start`.
+  - chose: spawn `docker logs -f <name>`, append stdout/stderr to `h.out`, and re-follow after `docker start`; kill the follower in `cleanup`.
+  - because: it keeps `h.out` live and identical in spirit to the process-mode stdout/stderr capture, so the S4 secret assertion sees real output; counter-argument: one more child to manage.
+  - gave up: a single point-in-time log read.
+  - reversible: yes.
+
