@@ -28,6 +28,13 @@ DEPLOY_URL=PENDING_HUMAN
 ## resume
 P1.9 — node scripts/gate.mjs "npm test && npm run mcp-smoke && npm run golden-check" "pass 84" "fail 0" "mcp-smoke: 4/4" "golden: ok"
 
+### P1.9 plan
+- Migration 0003 exports the trigger SQL; reset.js imports it.
+- seedSync (sync core) so reset's transaction can seed and roll back on throw.
+- Archive via VACUUM INTO outside the transaction; prune to newest 5.
+- One transaction: drop triggers, wipe tables, seed, recreate; finally re-check count 2.
+- Tools gate reset behind config.allowReset; only DROP TRIGGER lines added to frozen tests.
+
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
 - D-012: `docker` absent → P0.2 gate SKIPPED; P4.2/P4.3 will take the plan's SKIPPED paths; P4.1 writes the Dockerfile but skips its gate.

@@ -65,7 +65,10 @@ const SEED_EVENTS = [
   { tool: 'update_invoice', entity: 'INV-1042', field: 'tax', value: 2916, source_doc: 'PO-1042' },
 ];
 
-export async function seed(db) {
+// The seed body is fully synchronous. `seedSync` exists so resetWorld can run
+// it inside its own transaction: a throw must roll the reset back, and an async
+// function would turn a throw into a rejected promise the transaction never sees.
+export function seedSync(db) {
   // Spec §3 note: idempotency is decided by the ledger. If any event has been
   // recorded, the world is already seeded; change nothing.
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM ledger').get();
@@ -132,6 +135,10 @@ export async function seed(db) {
 
   const rows = db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n;
   return { seeded: true, rows };
+}
+
+export async function seed(db) {
+  return seedSync(db);
 }
 
 const isMain =

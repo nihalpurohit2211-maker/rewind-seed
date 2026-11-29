@@ -16,30 +16,18 @@
 // from this module.
 // ---------------------------------------------------------------------------
 
-import { seed } from './seed.js';
 import { runScenario } from './agents.js';
 import { repair } from './repair.js';
 import { verifyChain } from './receipt.js';
 import { rules } from './rules.js';
+import { resetWorld } from './reset.js';
+import { loadConfig } from './config.js';
 
 // The entity the health check reports on. The seed always contains it; the
 // fallback keeps a reset/empty world from throwing.
 const HEALTH_ENTITY = 'INV-1042';
 
-// Tables cleared by reset_demo_data / run_scenario, in a fixed order. There are
-// no foreign keys in the schema, so order is only for readability.
-const RESET_TABLES = [
-  'incidents',
-  'alerts',
-  'audit_notes',
-  'payments',
-  'invoices',
-  'receipts',
-  'purchase_orders',
-  'orders',
-  'ledger',
-  'agents',
-];
+const RESET_DISABLED = 'reset disabled (ALLOW_RESET=false)';
 
 // ---------------------------------------------------------------------------
 // Result helpers
@@ -58,26 +46,6 @@ function fail(text) {
     content: [{ type: 'text', text }],
     isError: true,
   };
-}
-
-// ---------------------------------------------------------------------------
-// World reset (reset_demo_data, and the prefix of run_scenario)
-//
-// Deletes every row, restarts the ledger sequence, then seeds. seed() is
-// idempotent and refuses to touch a non-empty ledger, so the delete must come
-// first. This rebuilds the exact same world a fresh `npm run demo` inherits.
-// ---------------------------------------------------------------------------
-
-async function resetWorld(db) {
-  const clear = db.transaction(() => {
-    for (const table of RESET_TABLES) {
-      db.prepare(`DELETE FROM ${table}`).run();
-    }
-    db.prepare("DELETE FROM sqlite_sequence WHERE name = 'ledger'").run();
-  });
-  clear();
-
-  return seed(db);
 }
 
 // ---------------------------------------------------------------------------
@@ -202,13 +170,15 @@ function getActionLog(db, args = {}) {
 // Write handlers
 // ---------------------------------------------------------------------------
 
-async function runScenarioTool(db, args = {}) {
+async function runScenarioTool(db, args = {}, config = loadConfig()) {
+  if (!config.allowReset) return fail(RESET_DISABLED);
+
   const id = args.id;
   if (id !== 'f1' && id !== 'f2' && id !== 'f3') {
     return fail('id must be one of f1, f2, or f3.');
   }
 
-  await resetWorld(db);
+  resetWorld(db, { archiveDir: config.archiveDir });
   const summary = runScenario(db, id);
 
   return ok(`Scenario ${summary.id} ran: ${summary.writes} writes.`, summary);
@@ -270,8 +240,10 @@ function releaseAgent(db, args = {}) {
   return setAgentStatus(db, args, 'active', 'released');
 }
 
-async function resetDemoData(db) {
-  const result = await resetWorld(db);
+async function resetDemoData(db, config = loadConfig()) {
+  if (!config.allowReset) return fail(RESET_DISABLED);
+
+  const result = resetWorld(db, { archiveDir: config.archiveDir });
   return ok(`Demo data reset: ${result.rows} seed rows.`, {
     seeded: result.seeded,
     rows: result.rows,
@@ -350,7 +322,8 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: WRITE,
-    handler: (db, args) => runScenarioTool(db, args),
+    handler: (db, args, config = loadConfig()) =>
+      runScenarioTool(db, args, config),
   },
   {
     name: 'quarantine_agent',
@@ -400,7 +373,8 @@ export const tools = [
     description: 'Rebuild and seed the demo world from scratch.',
     inputSchema: NO_ARGS,
     annotations: DESTRUCTIVE,
-    handler: (db) => resetDemoData(db),
+    handler: (db, args, config = loadConfig()) =>
+      resetDemoData(db, config),
   },
 ];
 

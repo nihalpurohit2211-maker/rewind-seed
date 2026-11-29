@@ -64,6 +64,7 @@ test('a forged row 5 prev_hash is detected at seq 5', async (t) => {
   const row = db.prepare('SELECT * FROM ledger WHERE seq = 5').get();
   const forgedPrev = 'f'.repeat(64);
   const forgedHash = rowHash({ ...row, prev_hash: forgedPrev });
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
   db.prepare('UPDATE ledger SET prev_hash = ?, hash = ? WHERE seq = 5').run(
     forgedPrev,
     forgedHash
@@ -79,6 +80,7 @@ test('tampering seq 12 reports rows 12 and window 32', async (t) => {
   const db = await freshRepaired();
   t.after(() => db.close());
 
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
   db.prepare("UPDATE ledger SET new = '999999' WHERE seq = 12").run();
 
   const result = verifyReceipt(db, 1, 32);

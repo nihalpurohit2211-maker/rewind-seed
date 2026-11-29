@@ -10,6 +10,7 @@ import { open } from '../src/db.js';
 import { seed, FIXTURE_TOKENS } from '../src/seed.js';
 import { write } from '../src/gateway.js';
 import { hashToken, authorityOf } from '../src/tokens.js';
+import { migrations } from '../migrations/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
@@ -80,7 +81,7 @@ test('a v1 database with plaintext tokens is upgraded on open and still authenti
 
   const db = open(path);
   opened.push(db);
-  assert.equal(db.pragma('user_version', { simple: true }), 2);
+  assert.equal(db.pragma('user_version', { simple: true }), migrations.at(-1).id);
 
   const stored = db.prepare("SELECT token FROM agents WHERE id = 'AG-LEGACY'").get();
   assert.match(stored.token, /^h1:[0-9a-f]{64}$/);

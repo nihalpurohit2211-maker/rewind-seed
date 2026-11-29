@@ -69,6 +69,7 @@ test('the incident stores the minted receipt id', async () => {
 test('tampering seq 12 is detected at seq 12 and minting throws', async () => {
   const db = await freshRepaired();
 
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
   db.prepare("UPDATE ledger SET new = '999999' WHERE seq = 12").run();
 
   const verified = verifyReceipt(db, 1, 32);
@@ -95,6 +96,7 @@ test('a broken prev_hash link is detected at the right seq', async () => {
   const row = db.prepare('SELECT * FROM ledger WHERE seq = 15').get();
   const forgedPrev = 'f'.repeat(64);
   const forgedHash = computeRowHash({ ...row, prev_hash: forgedPrev });
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
   db.prepare('UPDATE ledger SET prev_hash = ?, hash = ? WHERE seq = 15').run(
     forgedPrev,
     forgedHash

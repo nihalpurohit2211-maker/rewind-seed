@@ -29,3 +29,12 @@ Append only. The ◆ tasks' numbered plans and the root cause of failed gates. B
 6. Rotation prints the new plaintext once to stdout, stores only its hash, logs `token.rotated` with `agent_id`, and exits 1 for an unknown agent.
 7. Trade-off: rotating changes only future authority prefixes; old rows cannot be scrubbed without breaking the chain.
 8. Frozen-test edits: `test/s03.test.js:26,57,61`, `test/s05.test.js:83-91` and `test/s07.test.js:46` change only the literal authority expectation; `test/s13-migrate.test.js:27,48` now assert `migrations.at(-1).id`, so a new migration does not need a test edit (logged in STATE.md).
+
+## P1.9 — append-only ledger and archived reset
+1. Assumption: migration 0003 owns the two trigger DDL and exports the SQL strings; reset.js imports them, so migration and recreate cannot diverge.
+2. seed.js gains a synchronous `seedSync` core; the existing async `seed` wraps it, letting resetWorld run it inside one transaction so a throw rolls back the whole reset.
+3. resetWorld archives with `VACUUM INTO` outside any transaction only for a file DB with `archiveDir`; name is UTC compact ts + 4 random hex, prune keeps the newest 5 by mtime.
+4. Step 2 is one transaction: drop both triggers, delete every user table + sqlite_sequence, `seedSync`, recreate both triggers; a `finally` re-checks `count(*) = 2` and throws `reset: append-only triggers missing` otherwise.
+5. tools.js gates `reset_demo_data` and `run_scenario` on `config.allowReset` (third handler arg defaulting to `loadConfig()`), calls resetWorld first, keeps the existing success shapes.
+6. Frozen-test edit is only `db.exec('DROP TRIGGER IF EXISTS ledger_no_update')` before the six tamper UPDATEs in s08/s16/s18; no assertion or test-count change.
+7. s20 proves UPDATE/DELETE abort, then resetWorld on a file DB writes one openable archive holding the old head and leaves a seq-1..9 verified chain with both triggers back; temp dir closed in `after`.

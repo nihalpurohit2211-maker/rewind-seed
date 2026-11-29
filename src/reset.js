@@ -1,0 +1,138 @@
+// ---------------------------------------------------------------------------
+// World reset (D3)
+//
+// A reset is explicit and archived. Before touching the live world, a file
+// database is copied with `VACUUM INTO` (outside any transaction), so the old
+// ledger survives as a readable archive. The wipe itself is one transaction:
+// the append-only triggers are dropped only inside it, every user table is
+// emptied, the seed is replayed, and the triggers are recreated before commit.
+// A throw anywhere rolls the wipe back and the `finally` re-checks the triggers.
+// ---------------------------------------------------------------------------
+
+import {
+  mkdirSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { seedSync } from './seed.js';
+import { log } from './log.js';
+import {
+  CREATE_UPDATE_TRIGGER,
+  CREATE_DELETE_TRIGGER,
+} from '../migrations/0003_ledger_append_only.js';
+
+const ARCHIVE_KEEP = 5;
+
+const CREATE_UPDATE_IF_MISSING = CREATE_UPDATE_TRIGGER.replace(
+  'CREATE TRIGGER ledger_no_update',
+  'CREATE TRIGGER IF NOT EXISTS ledger_no_update'
+);
+const CREATE_DELETE_IF_MISSING = CREATE_DELETE_TRIGGER.replace(
+  'CREATE TRIGGER ledger_no_delete',
+  'CREATE TRIGGER IF NOT EXISTS ledger_no_delete'
+);
+
+// UTC, filename-safe: 2026-11-29T12:34:56.789Z -> 20261129T123456789.
+function compactUtcStamp(date = new Date()) {
+  return date.toISOString().replace(/[-:.]/g, '').replace('Z', '');
+}
+
+function userTables(db) {
+  return db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    )
+    .all()
+    .map((row) => row.name);
+}
+
+function triggerCount(db) {
+  return db
+    .prepare(
+      "SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name LIKE 'ledger_no_%'"
+    )
+    .get().n;
+}
+
+function dropTriggers(db) {
+  db.exec(
+    'DROP TRIGGER IF EXISTS ledger_no_update; DROP TRIGGER IF EXISTS ledger_no_delete;'
+  );
+}
+
+function createTriggers(db) {
+  db.exec(`${CREATE_UPDATE_TRIGGER}; ${CREATE_DELETE_TRIGGER};`);
+}
+
+function ensureTriggers(db) {
+  db.exec(`${CREATE_UPDATE_IF_MISSING}; ${CREATE_DELETE_IF_MISSING};`);
+}
+
+function pruneArchives(archiveDir, keep = ARCHIVE_KEEP) {
+  const files = readdirSync(archiveDir)
+    .filter((name) => /^world-.*\.db$/.test(name))
+    .map((name) => {
+      const path = join(archiveDir, name);
+      return { path, mtime: statSync(path).mtimeMs };
+    })
+    .sort((a, b) => b.mtime - a.mtime || b.path.localeCompare(a.path));
+
+  for (const file of files.slice(keep)) {
+    unlinkSync(file.path);
+  }
+}
+
+function archiveWorld(db, archiveDir) {
+  mkdirSync(archiveDir, { recursive: true });
+  const stamp = compactUtcStamp();
+  const suffix = randomBytes(2).toString('hex');
+  const target = join(archiveDir, `world-${stamp}-${suffix}.db`);
+
+  // VACUUM INTO must run outside a transaction and fails if the file exists.
+  db.prepare('VACUUM INTO ?').run(target);
+  pruneArchives(archiveDir);
+  return target;
+}
+
+/**
+ * Archive (file DBs only) and rebuild the demo world in place.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {{ archiveDir?: string }} [options]
+ * @returns {{ ok: true, seeded: boolean, rows: number }}
+ */
+export function resetWorld(db, { archiveDir } = {}) {
+  if (archiveDir && db.name !== ':memory:') {
+    archiveWorld(db, archiveDir);
+  }
+
+  let result;
+  try {
+    const reset = db.transaction(() => {
+      dropTriggers(db);
+      for (const table of userTables(db)) {
+        db.prepare(`DELETE FROM ${table}`).run();
+      }
+      db.prepare('DELETE FROM sqlite_sequence').run();
+      const seeded = seedSync(db);
+      createTriggers(db);
+      return seeded;
+    });
+    result = reset.immediate();
+  } finally {
+    // A throwing seed rolls the transaction back (triggers included), but never
+    // trust that: recreate any trigger that is missing before re-checking.
+    ensureTriggers(db);
+    if (triggerCount(db) !== 2) {
+      throw new Error('reset: append-only triggers missing');
+    }
+  }
+
+  log('info', 'reset.done');
+  return { ok: true, seeded: result.seeded, rows: result.rows };
+}
+
+export default resetWorld;

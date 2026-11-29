@@ -47,6 +47,7 @@ test('tampering seq 12 reports the chain broken at seq 12', async (t) => {
   const db = await freshF1();
   t.after(() => db.close());
 
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
   db.prepare("UPDATE ledger SET new = '999999' WHERE seq = 12").run();
 
   const chain = verifyChain(db);
@@ -59,6 +60,7 @@ test('get_system_health reports the broken seq in its text', async (t) => {
   const db = await freshF1();
   t.after(() => db.close());
 
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
   db.prepare("UPDATE ledger SET new = '999999' WHERE seq = 12").run();
 
   const tool = tools.find((candidate) => candidate.name === 'get_system_health');
