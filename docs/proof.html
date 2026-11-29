@@ -64,6 +64,9 @@
   dl.kv dd { margin: 0; font-family: var(--mono); }
   footer { max-width: 1180px; margin: 0 auto; border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 0.76rem; }
   .renderline { margin: 0; }
+  .cmd-block { margin: 12px 0 0; }
+  .cmd-block figcaption { color: var(--muted); font-size: 0.78rem; margin-bottom: 4px; }
+  pre.cmd { margin: 0; padding: 9px 11px; background: #0a0f15; border: 1px solid var(--line-strong); border-radius: 7px; overflow-x: auto; font-family: var(--mono); font-size: 0.8rem; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -406,8 +409,40 @@
   <p class="legend">No alerts are open. PAY-1042 remains flagged as downstream — the payment is never rewritten; a human must re-issue or credit it.</p>
   <p class="legend">PAY-1042 paid 95,580 against a corrected payable of 19,116 — 76,464 overpaid. The payment row is append-only and is not rewritten; a human must re-issue or credit it.</p>
 </section>
+
+<section class="band">
+  <div class="band-head">
+    <h2>6 · How to reproduce these numbers</h2>
+    <div class="note">five copyable commands · no buttons, no inputs, no write path on this page</div>
+  </div>
+  <p class="legend">Every figure above is reproducible from a terminal. Copy a command; nothing here executes.</p>
+  <figure class="cmd-block">
+    <figcaption>Prints the 32-row transcript deterministically from a fresh local world.</figcaption>
+    <pre class="cmd">npm run demo</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>The live ledger: row count, open alerts and whether the hash chain is intact.</figcaption>
+    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/health?deep=1</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>This page, rendered from the live database at request time.</figcaption>
+    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/proof</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>Resets the live world and replays f1; set <span class="mono">$admin</span> from your secret store first — the token rides in the header, never in this page.</figcaption>
+    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/mcp \
+  -H "Authorization: Bearer $admin" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_scenario","arguments":{"id":"f1"}}}'</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>The eight pre-demo checks: tests, seam, golden, origin, host, receipt, quarantine, routes.</figcaption>
+    <pre class="cmd">node scripts/preflight.mjs</pre>
+  </figure>
+</section>
   <footer>
-    <p class="renderline">rendered <span class="mono">2026-11-29T13:22:22.902Z</span> from <span class="mono">proof.db</span></p>
+    <p class="renderline">rendered <span class="mono">2026-11-29T14:12:30.645Z</span> from <span class="mono">proof.db</span></p>
     <p>Read-only exhibit · inline CSS only · no inputs and no write path · every value read from the database at request time.</p>
   </footer>
 </div>
