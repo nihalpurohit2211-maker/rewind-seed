@@ -1,0 +1,14 @@
+﻿# deps evidence
+$ node --version
+v24.18.0
+node_exit=0
+$ npm --version
+11.16.0
+npm_exit=0
+$ npm ls --depth=0
+rewind@0.1.0 C:\Users\Intel\Desktop\projects\rewind
++-- @modelcontextprotocol/server@2.4.0
++-- better-sqlite3@13.2.0
+`-- zod@4.6.7
+
+npmls_exit=0

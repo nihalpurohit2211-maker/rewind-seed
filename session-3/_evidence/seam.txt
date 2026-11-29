@@ -1,0 +1,26 @@
+﻿# npm run test:seam
+$ npm run test:seam
+
+> rewind@0.1.0 test:seam
+> node scripts/run-seam.mjs process
+
+Ô£ö harness: health, tools/list without initialize, graceful stop (1214.0235ms)
+Ô£ö S1: f1 repair cycle over HTTP (1490.8922ms)
+Ô£ö S2.1: trigger refuses, demo tamper breaks health at seq 12 (3149.2488ms)
+Ô£ö S2.2: offline verifier passes before tamper and fails at seq 12 (3201.2811ms)
+Ô£ö S3.1: graceful restart preserves the whole world (2423.6252ms)
+Ô£ö S3.2: SIGKILL loses no rows and the repair still works (2484.4383ms)
+Ô£ö S4.1: every write tool needs the admin bearer over HTTP (1599.9753ms)
+Ô£ö S4.2: the gateway refuses unknown, unpermitted and quarantined writers (2287.3493ms)
+Ô£ö S5.1: twenty parallel repairs produce exactly one repair (1730.153ms)
+Ô£ö S5.2: 200 cross-process writes serialize with a contiguous chain (2539.4839ms)
+Ôä╣ tests 10
+Ôä╣ suites 0
+Ôä╣ pass 10
+Ôä╣ fail 0
+Ôä╣ cancelled 0
+Ôä╣ skipped 0
+Ôä╣ todo 0
+Ôä╣ duration_ms 23381.3215
+
+===EXITCODE=0===

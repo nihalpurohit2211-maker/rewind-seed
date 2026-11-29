@@ -1,0 +1,188 @@
+﻿# Live probes against https://rewind-ledger.fly.dev (no auth, read-only, --max-time 20)
+started_utc=2026-11-29T11:06:18.8967114Z
+
+===== health =====
+$ curl.exe --max-time 20 -X GET https://rewind-ledger.fly.dev/health
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:24 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR1EH8A6W6FC32R1MJSKR-sin
+--- response body ---
+{"status":"ok","ok":true,"version":"0.1.0","env":"production","schema_version":3,"uptime_s":3,"db":{"journal_mode":"wal"},"rules":{"total":7,"failing":0},"alerts":{"open":0},"ledger":{"rows":9,"head_seq":9,"head_hash":"44c53563cf5eebd9e2e6be4269986c6c707a07a115541a1dd1e84e8582009d96","intact":null},"auth":{"writes":"bearer","fixture_agents":6},"counters":{"writes_ok":0,"writes_rejected":0,"mcp_denied":0}}
+[curl_exit=0]
+
+===== health_deep =====
+$ curl.exe --max-time 20 -X GET https://rewind-ledger.fly.dev/health?deep=1
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:24 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR5N9EYJRK0XZAR5P6YDJ-sin
+--- response body ---
+{"status":"ok","ok":true,"version":"0.1.0","env":"production","schema_version":3,"uptime_s":3,"db":{"journal_mode":"wal"},"rules":{"total":7,"failing":0},"alerts":{"open":0},"ledger":{"rows":9,"head_seq":9,"head_hash":"44c53563cf5eebd9e2e6be4269986c6c707a07a115541a1dd1e84e8582009d96","intact":true},"auth":{"writes":"bearer","fixture_agents":6},"counters":{"writes_ok":0,"writes_rejected":0,"mcp_denied":0}}
+[curl_exit=0]
+
+===== GET_mcp =====
+$ curl.exe --max-time 20 -X GET https://rewind-ledger.fly.dev/mcp
+STATUS=405
+--- response headers ---
+HTTP/1.1 405 Method Not Allowed
+mcp-protocol-version: 2026-07-28
+allow: POST
+date: Sun, 29 Nov 2026 11:06:25 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR60EX03G1SQMDM4C7902-sin
+--- response body ---
+(empty)
+[curl_exit=0]
+
+===== DELETE_mcp =====
+$ curl.exe --max-time 20 -X DELETE https://rewind-ledger.fly.dev/mcp
+STATUS=405
+--- response headers ---
+HTTP/1.1 405 Method Not Allowed
+mcp-protocol-version: 2026-07-28
+allow: POST
+date: Sun, 29 Nov 2026 11:06:25 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR6CYNABVF36P1S6B3PZC-sin
+--- response body ---
+(empty)
+[curl_exit=0]
+
+===== POST_discover_modern =====
+$ curl.exe --max-time 20 -X POST -H Content-Type: application/json -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\live-disc.json https://rewind-ledger.fly.dev/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:26 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR6W60FYMPRKWPNBA8CWX-sin
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":1}
+[curl_exit=0]
+
+===== POST_initialize_legacy =====
+$ curl.exe --max-time 20 -X POST -H Content-Type: application/json --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\live-init.json https://rewind-ledger.fly.dev/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:26 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR79H9A601QK8PHRNB30B-sin
+--- response body ---
+{"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"rewind","version":"0.1.0"}},"jsonrpc":"2.0","id":2}
+[curl_exit=0]
+
+===== POST_tools_list_legacy =====
+$ curl.exe --max-time 20 -X POST -H Content-Type: application/json --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\live-tl.json https://rewind-ledger.fly.dev/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:27 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR7SZBAJYY8YN28G2XW88-sin
+--- response body ---
+{"result":{"tools":[{"name":"list_agents","description":"List every agent with its id, name, role, status and permissions.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_system_health","description":"Evaluate the seven invoice invariants and report PASS/FAIL for each.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_alerts","description":"List every alert with its rule, entity, first bad seq and status.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_action_log","description":"Read the ledger, optionally filtered by entity, agent_id, field and limit.","inputSchema":{"type":"object","properties":{"entity":{"type":"string","description":"Row id to filter on, e.g. INV-1042."},"agent_id":{"type":"string","description":"Agent id to filter on, e.g. AG-BILL."},"field":{"type":"string","description":"Column name to filter on, e.g. qty."},"limit":{"type":"integer","minimum":0,"description":"Maximum rows to return."}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"run_scenario","description":"Reset the demo world, then run scenario f1, f2 or f3 deterministically.","inputSchema":{"type":"object","properties":{"id":{"type":"string","enum":["f1","f2","f3"],"description":"Scenario id."}},"required":["id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false}},{"name":"quarantine_agent","description":"Set an agent status to quarantined so its writes are rejected.","inputSchema":{"type":"object","properties":{"agent_id":{"type":"string","description":"Agent id, e.g. AG-BILL."}},"required":["agent_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}},{"name":"rollback_agent","description":"Repair the field named by an open alert without discarding other writes.","inputSchema":{"type":"object","properties":{"alert_id":{"type":"string","description":"Alert id, e.g. A-1."}},"required":["alert_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false}},{"name":"release_agent","description":"Set an agent status back to active.","inputSchema":{"type":"object","properties":{"agent_id":{"type":"string","description":"Agent id, e.g. AG-BILL."}},"required":["agent_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}},{"name":"reset_demo_data","description":"Rebuild and seed the demo world from scratch.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}}]},"jsonrpc":"2.0","id":3}
+[curl_exit=0]
+LIVE_TOOL_COUNT=9
+LIVE_TOOL_NAMES=list_agents, get_system_health, get_alerts, get_action_log, run_scenario, quarantine_agent, rollback_agent, release_agent, reset_demo_data
+
+===== POST_get_alerts_legacy =====
+$ curl.exe --max-time 20 -X POST -H Content-Type: application/json --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\live-fc.json https://rewind-ledger.fly.dev/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:27 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR8DPXANVFBWXHWBRTM4S-sin
+--- response body ---
+{"result":{"content":[{"type":"text","text":"No alerts."}],"structuredContent":{"alerts":[]},"isError":false},"jsonrpc":"2.0","id":4}
+[curl_exit=0]
+LIVE_GET_ALERTS_TEXT:
+No alerts.
+
+===== ORIGIN_discover =====
+$ curl.exe --max-time 20 -X POST -H Content-Type: application/json -H Origin: https://evil.example -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\live-disc.json https://rewind-ledger.fly.dev/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:28 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR8XMDX1N13YYD3V42MV4-sin
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":1}
+[curl_exit=0]
+
+===== ORIGIN_initialize =====
+$ curl.exe --max-time 20 -X POST -H Content-Type: application/json -H Origin: https://evil.example --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\live-init.json https://rewind-ledger.fly.dev/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+date: Sun, 29 Nov 2026 11:06:28 GMT
+connection: keep-alive
+keep-alive: timeout=5
+transfer-encoding: chunked
+server: Fly/9bb2ac9a88 (2026-11-23)
+via: 1.1 fly.io
+fly-request-id: 01M8KFR99PS4K8A13Q5AJZK16K-sin
+--- response body ---
+{"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"rewind","version":"0.1.0"}},"jsonrpc":"2.0","id":2}
+[curl_exit=0]
+
+finished_utc=2026-11-29T11:06:27.6313794Z

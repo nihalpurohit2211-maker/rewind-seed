@@ -1,0 +1,33 @@
+﻿REWIND ÔÇö demo transcript
+world: Lumen Supply Co. ┬À 10 tables ┬À fault seeded at seq 10
+------------------------------------------------------------
+world Lumen Supply Co. ┬À 10 tables ┬À seed 9 rows ┬À scenario 19 writes
+1. HEALTH
+INV-QTY-MATCH        FAIL  INV-1042.qty  first bad seq 10
+INV-NET-BASE         FAIL  INV-1042.net  first bad seq 11
+INV-DISCOUNT-BASE    PASS
+INV-TAX-BASE         PASS
+INV-ONE-PAYMENT      PASS
+INV-CREDIT-SIGN      PASS
+INV-ENTITY-SOURCE    PASS
+2. ATTRIBUTION
+alert A-1 ┬À BillingBot ┬À seq 10 ┬À confidence 1.0
+INV-1042.qty 40 ÔåÆ 180 broke INV-QTY-MATCH
+3. EVIDENCE
+seq 6  AG-SEED   (first write) 40
+seq 10 AG-BILL   40 ÔåÆ 180
+seq 29 AG-REPAIR 180 ÔåÆ 40
+4. REPAIR
+invoices.qty     180 ÔåÆ 40
+invoices.net     81000 ÔåÆ 16200
+invoices.tax     14580 ÔåÆ 2916
+invoices.payable 95580 ÔåÆ 19116
+Recomputed 3. Preserved 15. Lost 0. Repaired 1.
+5. COUNTERFACTUAL
+a snapshot restore would have lost 15 writes
+6. HEALTH AFTER
+all seven rules PASS
+7. RECEIPT
+sha256:28477b999b9c5119b854f89f23b64b5fe28500f77ec12feb879c629e232c3c7f ┬À rows 32 ┬À verified true
+8. CONSEQUENCE
+PAY-1042 was issued for Ôé╣95,580 against the broken payable. Not rewritten; re-issue it.

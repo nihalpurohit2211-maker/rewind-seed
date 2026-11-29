@@ -1,0 +1,9 @@
+﻿# npm run golden-check (run 1)
+$ npm run golden-check
+
+> rewind@0.1.0 golden-check
+> node scripts/golden-check.js
+
+golden: ok
+
+===EXITCODE=0===

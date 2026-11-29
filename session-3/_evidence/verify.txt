@@ -1,0 +1,119 @@
+﻿# npm run verify
+$ npm run verify
+
+> rewind@0.1.0 verify
+> npm test && npm run mcp-smoke && npm run golden-check
+
+
+> rewind@0.1.0 test
+> node --test
+
+Ô£ö schema applies and creates ten user tables (24.1901ms)
+Ô£ö INV-1042 unit_price is 450 (3.409ms)
+Ô£ö INV-1042 discount is 1800 (1.0015ms)
+Ô£ö INV-1042 net is 16200 (0.8625ms)
+Ô£ö INV-1042 tax is 2916 (0.7955ms)
+Ô£ö INV-1042 payable is 19116 (0.9202ms)
+Ô£ö INV-1017 net is 8100 (0.8157ms)
+Ô£ö INV-1017 payable is 9558 (0.8699ms)
+Ô£ö seed twice leaves the same total row count (22.9512ms)
+Ô£ö seed writes exactly nine ledger rows through AG-SEED (49.5876ms)
+Ô£ö seed hash chain starts at 64 zeros and links each row (20.3387ms)
+Ô£ö write with tok_bill_c4a9 appends seq 10 as AG-BILL (19.1729ms)
+Ô£ö unknown token is rejected (29.6333ms)
+Ô£ö quarantined agent is rejected (31.7149ms)
+Ô£ö unpermitted field is rejected (15.4684ms)
+Ô£ö consecutive writes are seq-monotonic (17.2347ms)
+Ô£ö computeRowHash from a stored ledger row matches the stored hash (19.1683ms)
+Ô£ö a freshly seeded world has zero alerts and every rule passes (55.6561ms)
+Ô£ö f1 raises exactly A-1 qty @10 and A-2 net @11; INV-TAX-BASE does not fire (68.1076ms)
+Ô£ö f2 raises A-1 discount @10 and A-2 net @11 (net is not evaluated at 10) (88.7349ms)
+Ô£ö f3 raises exactly one alert: A-1 INV-TAX-BASE @10 (53.9946ms)
+Ô£ö a repeated failure does not duplicate an alert for the same (rule, entity) (62.1473ms)
+Ô£ö fail -> close -> fail reopens the same alert id; a fresh pair gets the next A-n (30.7841ms)
+Ô£ö a passing re-evaluation closes the open alert (status only, no closed_at) (23.6032ms)
+Ô£ö INV-ONE-PAYMENT opens on a second payment resolved from source_doc (58.3638ms)
+Ô£ö INV-ENTITY-SOURCE opens when an invoice money write cites the wrong PO (19.1386ms)
+Ô£ö f1 appends exactly 19 writes at seq 10..28 with the ┬º4 values (115.9411ms)
+Ô£ö f1 note writes land in audit_notes keyed by the ledger entity (73.6155ms)
+Ô£ö f1 leaves the broken payable and the payment at 95580, and marks the invoice paid (59.1837ms)
+Ô£ö f1 raises exactly A-1 qty @10 and A-2 net @11 (51.1633ms)
+Ô£ö f2 smoke: runs and raises discount @10 and net @11 (59.7376ms)
+Ô£ö f3 smoke: runs and raises exactly one alert, INV-TAX-BASE @10 (52.4488ms)
+Ô£ö f1 A-1 attributes to BillingBot at seq 10 with confidence 1.0 (103.362ms)
+Ô£ö batch ambiguity: two rows for the entity sharing one `at` yields 0.8 (8.2879ms)
+Ô£ö no baseline: first-ever write to the entity yields 0.5 (5.6586ms)
+Ô£ö repair restores INV-1042 at seqs 29-32 through AG-REPAIR (131.3358ms)
+Ô£ö after repair every rule passes and the counterfactual is 15 / 3 / 0 (103.5846ms)
+Ô£ö a second repair of A-1 is inert: no new writes and the payment is untouched (80.381ms)
+Ô£ö verifyReceipt(1,32) verifies the whole chain (135.9248ms)
+Ô£ö mintReceipt(1,32) returns 32 rows, a 64-hex head hash and a deterministic id (83.1338ms)
+Ô£ö the incident stores the minted receipt id (92.6956ms)
+Ô£ö tampering seq 12 is detected at seq 12 and minting throws (90.6106ms)
+Ô£ö a broken prev_hash link is detected at the right seq (72.7872ms)
+Ô£ö demo transcript prints all eight sections and the key lines (574.8725ms)
+Ô£ö golden-check reports a clean match against GOLDEN/demo.txt (741.1234ms)
+Ô£ö mcp-smoke passes all four checks over loopback (2082.8439ms)
+Ô£ö tools.js exposes exactly the nine tools with the required annotations (3.3857ms)
+Ô£ö tools over HTTP reproduce the ┬º10 numbers and preserve the payment (1861.4402ms)
+Ô£ö README documents the demo, the payment limitation and the commands (1.5029ms)
+Ô£ö development defaults are valid (4.0402ms)
+Ô£ö production without secrets names TOKEN_SECRET and ADMIN_TOKEN (2.1806ms)
+Ô£ö PORT falls back to MCP_PORT and rejects non-integers (0.9188ms)
+Ô£ö ALLOW_RESET defaults false in production and true otherwise (3.0519ms)
+Ô£ö fresh file database migrates to the last migration and has 10 tables (44.3944ms)
+Ô£ö legacy v0 database with baseline tables is adopted and its ledger row survives (84.4202ms)
+Ô£ö v0 database with an unknown table is refused (67.2664ms)
+Ô£ö reopening the same file is a no-op (33.3966ms)
+Ô£ö a failing migration rolls back the version and its DDL (8.0088ms)
+Ô£ö a failure inside the write rolls back the world row, ledger and alerts (120.4063ms)
+Ô£ö each rejection reason leaves the ledger unchanged and is logged (193.7802ms)
+Ô£ö 100 sequential writes are contiguous and verify as a receipt (359.0209ms)
+Ô£ö an injected mid-repair failure rolls back every write (126.1812ms)
+Ô£ö after the trigger is dropped, repair commits seqs 29-32 and the contract holds (110.6088ms)
+Ô£ö rollback_agent maps a thrown repair to isError with the rollback prefix (94.3838ms)
+Ô£ö invalid windows throw: inverted, from 0, beyond head (157.0414ms)
+Ô£ö an empty ledger rejects every window (6.5992ms)
+Ô£ö a partial window 5..20 verifies and reports window 16 (64.675ms)
+Ô£ö a forged row 5 prev_hash is detected at seq 5 (69.0158ms)
+Ô£ö tampering seq 12 reports rows 12 and window 32 (81.6017ms)
+Ô£ö mint and verify agree on a valid full window (84.4412ms)
+Ô£ö f1 counterfactual is 15 / 3 / 1 / 0 over window 19 (101.7555ms)
+Ô£ö f3 is 15 / 1 / 1 / 0 over window 17, tax then payable (64.4681ms)
+Ô£ö the counterfactual identity holds over f1, f2 and f3 (182.6029ms)
+Ô£ö a seeded ledger verifies intact at seq 9 (41.9482ms)
+Ô£ö an f1 ledger verifies intact at seq 28 (63.5131ms)
+Ô£ö tampering seq 12 reports the chain broken at seq 12 (35.0779ms)
+Ô£ö get_system_health reports the broken seq in its text (46.6388ms)
+Ô£ö after seed every agents.token is a keyed hash and none is plaintext (68.8699ms)
+Ô£ö a fixture plaintext token authenticates and the ledger stores only a hash prefix (35.6313ms)
+Ô£ö a v1 database with plaintext tokens is upgraded on open and still authenticates (78.8781ms)
+Ô£ö rotating AG-PAY rejects the old token and accepts the new one (327.3825ms)
+Ô£ö UPDATE ledger is rejected as append-only (62.4543ms)
+Ô£ö DELETE FROM ledger is rejected as append-only (38.1174ms)
+Ô£ö resetWorld archives the file DB, then rebuilds a verified 9-row ledger with both triggers (76.7594ms)
+Ô£ö bearer mode refuses an untokened write, accepts bearer and path secret, leaves reads open (375.6858ms)
+Ô£ö open mode lets the same write tool through without a token (230.3333ms)
+Ô£ö shallow /health has every pinned key with intact null (227.6329ms)
+Ô£ö deep /health verifies the f1+repair chain intact (173.5725ms)
+Ô£ö spawned server shuts down gracefully and /__shutdown is production-404 (1363.1076ms)
+Ôä╣ tests 89
+Ôä╣ suites 0
+Ôä╣ pass 89
+Ôä╣ fail 0
+Ôä╣ cancelled 0
+Ôä╣ skipped 0
+Ôä╣ todo 0
+Ôä╣ duration_ms 14888.4895
+
+> rewind@0.1.0 mcp-smoke
+> node scripts/mcp-smoke.js
+
+mcp-smoke: 4/4
+
+> rewind@0.1.0 golden-check
+> node scripts/golden-check.js
+
+golden: ok
+
+===EXITCODE=0===

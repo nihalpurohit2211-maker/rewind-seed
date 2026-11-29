@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rewind · operational proof</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #16181d;
+  --muted: #5b6270;
+  --line: #d8dce2;
+  --line-strong: #c3c9d2;
+  --green: #167a3a;
+  --green-bg: #eaf6ee;
+  --red: #b42318;
+  --red-bg: #fdecea;
+  --amber: #9a5b00;
+  --amber-bg: #fff4dc;
+  --blue: #1d4ed8;
+  --blue-bg: #eef3ff;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+body { padding: 18px 20px 40px; }
+.wrap { max-width: 1280px; margin: 0 auto; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+.ok { color: var(--green); }
+.warn { color: var(--amber); }
+.fail { color: var(--red); }
+.info { color: var(--blue); }
+.masthead { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; margin-bottom: 12px; }
+.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.logo { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.sub { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; background: #fbfcfd; color: var(--muted); }
+.chip b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
+.chip.ok { border-color: #b7dfc2; background: var(--green-bg); color: var(--green); }
+.chip.warn { border-color: #f0d29a; background: var(--amber-bg); color: var(--amber); }
+.chip.fail { border-color: #f3b8b2; background: var(--red-bg); color: var(--red); }
+.renderline { margin-top: 8px; color: var(--muted); font-size: 11px; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 9px 10px; min-height: 64px; }
+.tile .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.tile .v { font-size: 20px; font-family: var(--mono); font-weight: 600; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .s { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.band { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; }
+.band h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.06em; }
+.band h3 { font-size: 12px; margin: 12px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.band-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.band-note { color: var(--muted); font-size: 11px; }
+.window-label { border-left: 3px solid var(--blue); padding: 2px 0 2px 8px; margin: 0 0 6px; color: var(--blue); font-size: 11px; }
+.hidden-note { margin-top: 6px; color: var(--muted); font-size: 11px; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.grid th { text-align: left; font-weight: 600; color: var(--muted); background: #f8f9fb; border-bottom: 1px solid var(--line-strong); padding: 5px 7px; white-space: nowrap; }
+table.grid td { border-bottom: 1px solid var(--line); padding: 4px 7px; vertical-align: top; }
+table.grid tbody tr { height: 30px; }
+table.grid tbody tr:hover td { background: #f2f5fa; }
+table.grid tbody tr.js-hover td { background: #eaf0fa; }
+table.grid td.num, table.grid th.num { text-align: right; font-family: var(--mono); }
+table.grid tr.win td:first-child { border-left: 3px solid var(--blue); }
+table.grid tr.win td { background: #fbfdff; }
+table.grid tr.win:hover td { background: #eef4ff; }
+table.grid tr.broken td { background: var(--amber-bg); }
+table.grid tr.broken td:first-child { border-left: 3px solid var(--amber); }
+table.grid tr.broken:hover td { background: #ffedc2; }
+.pill { display: inline-block; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; font-size: 10px; line-height: 16px; font-family: var(--mono); font-weight: 600; }
+.pill.pass { color: var(--green); background: var(--green-bg); }
+.pill.fail { color: var(--red); background: var(--red-bg); }
+.pill.repair { color: var(--amber); background: var(--amber-bg); }
+.cols { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0; font-size: 12px; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; font-family: var(--mono); word-break: break-all; }
+.chain { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; margin: 4px 0 8px; }
+.step { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; min-width: 120px; background: #fbfcfd; }
+.step + .step { margin-left: 14px; position: relative; }
+.step + .step::before { content: "→"; position: absolute; left: -13px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.step .s1 { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.step .s2 { font-family: var(--mono); font-weight: 600; }
+.step .s3 { font-size: 11px; }
+.step.fail { border-color: #f3b8b2; background: var(--red-bg); }
+.step.pass { border-color: #b7dfc2; background: var(--green-bg); }
+.step.warn { border-color: #f0d29a; background: var(--amber-bg); }
+.sentence { margin: 6px 0 0; color: var(--muted); }
+ul.issues { margin: 0; padding-left: 16px; }
+ul.issues li { margin: 3px 0; }
+footer { max-width: 1280px; margin: 0 auto; border-top: 1px solid var(--line); padding-top: 10px; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; gap: 3px; }
+@media (max-width: 980px) {
+  .cols { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="masthead">
+  <div class="brand">
+    <div class="logo">Rewind</div>
+    <div class="sub">Who broke this number, at which write, was it repaired at field level, and can you prove it later.</div>
+  </div>
+  <div class="chips">
+    <span class="chip">gateway mode <b>open</b></span>
+    <span class="chip">ledger rows <b>28</b></span>
+    <span class="chip warn">rules <b>5/7</b></span>
+    <span class="chip warn">open alerts <b>2</b></span>
+    <span class="chip ok">chain <b>intact</b></span>
+    <span class="chip">schema <b>v3</b></span>
+  </div>
+  <div class="renderline">rendered <span class="mono">2026-11-29T11:24:59.258Z</span> from <span class="mono">session-3/_evidence/proof-mid.db</span> · static snapshot, not live · local clock <span id="clock" class="mono">--:--:--</span></div>
+</header>
+
+<section class="tiles">
+  <div class="tile"><div class="k">total gateway writes</div><div class="v">28</div><div class="s">ledger rows at mid-incident</div></div>
+  <div class="tile"><div class="k">active agents</div><div class="v">6</div><div class="s">6 total agents</div></div>
+  <div class="tile"><div class="k">invariants passing</div><div class="v">5/7</div><div class="s">2 failing at this snapshot</div></div>
+  <div class="tile"><div class="k">open alerts</div><div class="v">2</div><div class="s">A-1, A-2</div></div>
+  <div class="tile"><div class="k">quarantined agents</div><div class="v">0</div><div class="s">none</div></div>
+  <div class="tile" title="f9eaa075e303c4629eaab080166aafd19bb6bb4be01ce624802a0be2bfe94e77"><div class="k">chain head</div><div class="v mono">f9eaa075e303…</div><div class="s mono">seq 28</div></div>
+</section>
+
+<section class="band">
+  <div class="band-head">
+    <h2>1 · Gateway write stream</h2>
+    <div class="band-note">28 rows in the snapshot · 2 fault row(s) · 0 repair row(s)</div>
+  </div>
+  <div class="window-label">f1 fault window · seq 10–28 · 19 writes · A-1 first_bad_seq 10 · A-2 first_bad_seq 11</div>
+  <table class="grid ledger">
+    <thead><tr><th class="num">seq</th><th>actor</th><th>entity</th><th>field</th><th>old</th><th>new</th><th>source_doc</th><th>status</th></tr></thead>
+    <tbody><tr class="">
+        <td class="num">1</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">PO-1042</td>
+        <td class="mono">qty</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">40</td>
+        <td class="mono">ORD-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">2</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">PO-1042</td>
+        <td class="mono">unit_price</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">450</td>
+        <td class="mono">ORD-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">3</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">PO-1042</td>
+        <td class="mono">approved_total</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">18000</td>
+        <td class="mono">ORD-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">4</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">unit_price</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">450</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">5</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">RCPT-1042</td>
+        <td class="mono">qty</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">40</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">6</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">qty</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">40</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">7</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">discount</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">1800</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">8</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">net</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">16200</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="">
+        <td class="num">9</td>
+        <td><span class="mono">AG-SEED</span> <span class="muted mono">h1:fd95b</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">tax</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">2916</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">10</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">qty</td>
+        <td class="mono">40</td>
+        <td class="mono">180</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill fail">FAIL</span></td>
+      </tr><tr class="win">
+        <td class="num">11</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">net</td>
+        <td class="mono">16200</td>
+        <td class="mono">81000</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill fail">FAIL</span></td>
+      </tr><tr class="win">
+        <td class="num">12</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">tax</td>
+        <td class="mono">2916</td>
+        <td class="mono">14580</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">13</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">payable</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">95580</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">14</td>
+        <td><span class="mono">AG-PAY</span> <span class="muted mono">h1:84b80</span></td>
+        <td class="mono">PAY-1042</td>
+        <td class="mono">amount</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">95580</td>
+        <td class="mono">INV-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">15</td>
+        <td><span class="mono">AG-ORD</span> <span class="muted mono">h1:e351c</span></td>
+        <td class="mono">RCPT-1017</td>
+        <td class="mono">qty</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">10</td>
+        <td class="mono">PO-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">16</td>
+        <td><span class="mono">AG-ORD</span> <span class="muted mono">h1:e351c</span></td>
+        <td class="mono">PO-1017</td>
+        <td class="mono">approved_total</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">9000</td>
+        <td class="mono">ORD-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">17</td>
+        <td><span class="mono">AG-AUD</span> <span class="muted mono">h1:ba890</span></td>
+        <td class="mono">INV-1017</td>
+        <td class="mono">note</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">quarter close reviewed</td>
+        <td class="mono">INV-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">18</td>
+        <td><span class="mono">AG-AUD</span> <span class="muted mono">h1:ba890</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">note</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">ledger spot check</td>
+        <td class="mono">INV-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">19</td>
+        <td><span class="mono">AG-ORD</span> <span class="muted mono">h1:e351c</span></td>
+        <td class="mono">PO-1017</td>
+        <td class="mono">unit_price</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">900</td>
+        <td class="mono">ORD-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">20</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1017</td>
+        <td class="mono">discount</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">900</td>
+        <td class="mono">PO-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">21</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1017</td>
+        <td class="mono">net</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">8100</td>
+        <td class="mono">PO-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">22</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1017</td>
+        <td class="mono">tax</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">1458</td>
+        <td class="mono">PO-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">23</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted mono">h1:2162f</span></td>
+        <td class="mono">INV-1017</td>
+        <td class="mono">payable</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">9558</td>
+        <td class="mono">PO-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">24</td>
+        <td><span class="mono">AG-AUD</span> <span class="muted mono">h1:ba890</span></td>
+        <td class="mono">PO-1017</td>
+        <td class="mono">note</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">freight confirmed</td>
+        <td class="mono">PO-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">25</td>
+        <td><span class="mono">AG-ORD</span> <span class="muted mono">h1:e351c</span></td>
+        <td class="mono">RCPT-1042</td>
+        <td class="mono">qty</td>
+        <td class="mono">40</td>
+        <td class="mono">40</td>
+        <td class="mono">PO-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">26</td>
+        <td><span class="mono">AG-AUD</span> <span class="muted mono">h1:ba890</span></td>
+        <td class="mono">INV-1017</td>
+        <td class="mono">note</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">filed</td>
+        <td class="mono">INV-1017</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">27</td>
+        <td><span class="mono">AG-AUD</span> <span class="muted mono">h1:ba890</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">note</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">filed</td>
+        <td class="mono">INV-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr><tr class="win">
+        <td class="num">28</td>
+        <td><span class="mono">AG-PAY</span> <span class="muted mono">h1:84b80</span></td>
+        <td class="mono">INV-1042</td>
+        <td class="mono">status</td>
+        <td class="mono"><span class="muted">(first write)</span></td>
+        <td class="mono">paid</td>
+        <td class="mono">INV-1042</td>
+        <td><span class="pill pass">PASS</span></td>
+      </tr></tbody>
+  </table>
+  
+</section>
+
+<section class="band">
+  <div class="band-head"><h2>2 · World + ledger state</h2><div class="band-note">mid-incident snapshot · broken invoice INV-1042 tinted amber</div></div>
+  <div class="cols">
+    <div class="col">
+      <h3>invoices</h3>
+      <table class="grid">
+        <thead><tr><th>id</th><th>po_id</th><th class="num">qty</th><th class="num">unit_price</th><th class="num">discount</th><th class="num">net</th><th class="num">tax</th><th class="num">payable</th><th>status</th></tr></thead>
+        <tbody><tr class="">
+        <td class="mono">INV-1017</td>
+        <td class="mono">PO-1017</td>
+        <td class="num">10</td>
+        <td class="num">₹900</td>
+        <td class="num">₹900</td>
+        <td class="num">₹8,100</td>
+        <td class="num">₹1,458</td>
+        <td class="num">₹9,558</td>
+        <td class="mono">open</td>
+      </tr><tr class="broken">
+        <td class="mono">INV-1042</td>
+        <td class="mono">PO-1042</td>
+        <td class="num">180</td>
+        <td class="num">₹450</td>
+        <td class="num">₹1,800</td>
+        <td class="num">₹81,000</td>
+        <td class="num">₹14,580</td>
+        <td class="num">₹95,580</td>
+        <td class="mono">paid</td>
+      </tr></tbody>
+      </table>
+      <h3>payments</h3>
+      <table class="grid">
+        <thead><tr><th>id</th><th>invoice_id</th><th class="num">amount</th><th>direction</th><th>paid_at</th></tr></thead>
+        <tbody><tr>
+        <td class="mono">PAY-1042</td>
+        <td class="mono">INV-1042</td>
+        <td class="num">₹95,580</td>
+        <td class="mono">debit</td>
+        <td class="mono">2026-11-28T00:01:04.000Z</td>
+      </tr></tbody>
+      </table>
+    </div>
+    <div class="col">
+      <h3>append-only ledger</h3>
+      <dl class="kv">
+        <dt>row count</dt><dd>28</dd>
+        <dt>head seq</dt><dd>28</dd>
+        <dt>head hash</dt><dd>f9eaa075e303c4629eaab080166aafd19bb6bb4be01ce624802a0be2bfe94e77</dd>
+        <dt>row 1 prev_hash</dt><dd>0000000000000000000000000000000000000000000000000000000000000000 <span class="ok">all zeros</span></dd>
+      </dl>
+      <h3>evidence · INV-1042.qty</h3>
+      <table class="grid">
+        <thead><tr><th>role</th><th class="num">seq</th><th>actor</th><th>old</th><th>new</th><th>source_doc</th></tr></thead>
+        <tbody>
+          <tr>
+      <td>first write</td>
+      <td class="num">6</td>
+      <td class="mono">AG-SEED</td>
+      <td class="mono"><span class="muted">(first write)</span></td>
+      <td class="mono">40</td>
+      <td class="mono">PO-1042</td>
+    </tr>
+          <tr>
+      <td>bad write</td>
+      <td class="num">10</td>
+      <td class="mono">AG-BILL</td>
+      <td class="mono">40</td>
+      <td class="mono">180</td>
+      <td class="mono">PO-1042</td>
+    </tr>
+          <tr>
+      <td>repair write</td>
+      <td class="num">29</td>
+      <td class="mono">AG-REPAIR</td>
+      <td class="mono">180</td>
+      <td class="mono">40</td>
+      <td class="mono">PO-1042</td>
+    </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="band-head"><h2>3 · Forensics + invariants</h2><div class="band-note">evaluated against INV-1042 at the mid-incident snapshot</div></div>
+  <div class="cols">
+    <div class="col">
+      <h3>seven invariants</h3>
+      <table class="grid rules">
+        <thead><tr><th>rule</th><th>state</th><th>detail</th></tr></thead>
+        <tbody><tr>
+        <td class="mono" title="Invoice quantity must equal the PO quantity and the received quantity.">INV-QTY-MATCH</td>
+        <td><span class="pill fail">FAIL</span></td>
+        <td class="muted">inv.qty 180, po.qty 40, rcpt.qty 40</td>
+      </tr><tr>
+        <td class="mono" title="Discount must equal the contracted rate times the PO value.">INV-DISCOUNT-BASE</td>
+        <td><span class="pill pass">PASS</span></td>
+        <td class="muted">discount 1800 vs 1800</td>
+      </tr><tr>
+        <td class="mono" title="Invoice net must equal the PO value less the discount.">INV-NET-BASE</td>
+        <td><span class="pill fail">FAIL</span></td>
+        <td class="muted">net 81000 vs 16200</td>
+      </tr><tr>
+        <td class="mono" title="Tax must equal the rate times the invoice net.">INV-TAX-BASE</td>
+        <td><span class="pill pass">PASS</span></td>
+        <td class="muted">tax 14580 vs 14580</td>
+      </tr><tr>
+        <td class="mono" title="An invoice may have at most one payment.">INV-ONE-PAYMENT</td>
+        <td><span class="pill pass">PASS</span></td>
+        <td class="muted">1 payment(s) against INV-1042</td>
+      </tr><tr>
+        <td class="mono" title="A credit must reduce the payable.">INV-CREDIT-SIGN</td>
+        <td><span class="pill pass">PASS</span></td>
+        <td class="muted">payable 95580 vs 95580 (credits 0)</td>
+      </tr><tr>
+        <td class="mono" title="A write to an invoice must cite that invoice&#39;s own PO as its source.">INV-ENTITY-SOURCE</td>
+        <td><span class="pill pass">PASS</span></td>
+        <td class="muted">9 ledger row(s) cite PO-1042</td>
+      </tr></tbody>
+      </table>
+    </div>
+    <div class="col">
+      <h3>attribution · open alerts</h3>
+      <table class="grid">
+        <thead><tr><th>alert</th><th>agent</th><th class="num">first_bad_seq</th><th class="num">confidence</th><th>why</th></tr></thead>
+        <tbody><tr>
+        <td class="mono">A-1</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted">BillingBot</span></td>
+        <td class="num">10</td>
+        <td class="num">1.0</td>
+        <td class="mono">INV-1042.qty 40 → 180 broke INV-QTY-MATCH</td>
+      </tr><tr>
+        <td class="mono">A-2</td>
+        <td><span class="mono">AG-BILL</span> <span class="muted">BillingBot</span></td>
+        <td class="num">11</td>
+        <td class="num">1.0</td>
+        <td class="mono">INV-1042.net 16200 → 81000 broke INV-NET-BASE</td>
+      </tr></tbody>
+      </table>
+      <h3>causal chain</h3>
+      <div class="chain"><div class="step fail"><div class="s1">seq 10 · bad write</div><div class="s2">INV-1042.qty 40 → 180</div><div class="s3">FAIL</div></div><div class="step fail"><div class="s1">seq 11 · derived</div><div class="s2">INV-1042.net 16200 → 81000</div><div class="s3">FAIL</div></div><div class="step pass"><div class="s1">seq 12 · tax</div><div class="s2">INV-1042.tax 2916 → 14580</div><div class="s3">PASS</div></div><div class="step warn"><div class="s1">seq 13 · derived</div><div class="s2">INV-1042.payable (first write) → 95580</div><div class="s3">carried</div></div><div class="step warn"><div class="s1">seq 14 · downstream</div><div class="s2">PAY-1042.amount (first write) → 95580</div><div class="s3">payment left</div></div></div>
+      <p class="sentence">Tax ₹14,580 = 18% × ₹81,000 (the already-broken net) = ₹14,580; INV-TAX-BASE passes by construction.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="band-head"><h2>4 · What the repair did + recovery modes</h2><div class="band-note">repair return: preserved 15 / recomputed 3 / repaired 1 / lost 0</div></div>
+  <h3>what the repair did · 4 write(s)</h3>
+  <table class="grid">
+    <thead><tr><th class="num">seq</th><th>actor</th><th>entity.field</th><th>old</th><th>new</th><th>status</th></tr></thead>
+    <tbody><tr>
+        <td class="num">29</td>
+        <td><span class="mono">AG-REPAIR</span> <span class="muted mono">h1:5b4f7</span></td>
+        <td class="mono">INV-1042.qty</td>
+        <td class="mono">180</td>
+        <td class="mono">40</td>
+        <td><span class="pill repair">REPAIR</span></td>
+      </tr><tr>
+        <td class="num">30</td>
+        <td><span class="mono">AG-REPAIR</span> <span class="muted mono">h1:5b4f7</span></td>
+        <td class="mono">INV-1042.net</td>
+        <td class="mono">81000</td>
+        <td class="mono">16200</td>
+        <td><span class="pill repair">REPAIR</span></td>
+      </tr><tr>
+        <td class="num">31</td>
+        <td><span class="mono">AG-REPAIR</span> <span class="muted mono">h1:5b4f7</span></td>
+        <td class="mono">INV-1042.tax</td>
+        <td class="mono">14580</td>
+        <td class="mono">2916</td>
+        <td><span class="pill repair">REPAIR</span></td>
+      </tr><tr>
+        <td class="num">32</td>
+        <td><span class="mono">AG-REPAIR</span> <span class="muted mono">h1:5b4f7</span></td>
+        <td class="mono">INV-1042.payable</td>
+        <td class="mono">95580</td>
+        <td class="mono">19116</td>
+        <td><span class="pill repair">REPAIR</span></td>
+      </tr></tbody>
+  </table>
+  <h3>recovery modes</h3>
+  <table class="grid recovery">
+    <thead><tr><th>mode</th><th>what survives</th><th>loss / residual</th><th>source</th></tr></thead>
+    <tbody>
+      <tr><td>snapshot restore</td><td>only writes up to the checkpoint</td><td class="fail">lost 15 write(s)</td><td class="mono">repair.snapshot_would_lose</td></tr>
+      <tr><td>field repair</td><td>every unrelated write; dependent fields replayed</td><td class="ok">lost 0</td><td class="mono">repair.lost</td></tr>
+      <tr><td>freeze-only</td><td>ledger untouched; no field corrected</td><td class="warn">payment wrong by ₹76,464 (₹95,580 − ₹19,116 = ₹76,464)</td><td class="mono">payment.amount − invoice.payable</td></tr>
+      <tr><td>nothing possible</td><td>the payment has already left</td><td class="fail">PAY-1042 already left: ₹95,580</td><td class="mono">payments row</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="band">
+  <div class="band-head"><h2>5 · Receipt + what is still wrong + MCP surface</h2><div class="band-note">post-repair snapshot · 32 ledger rows</div></div>
+  <div class="cols">
+    <div class="col">
+      <h3>receipt</h3>
+      <dl class="kv">
+        <dt>receipt id</dt><dd>R-1-32</dd>
+        <dt>from → to seq</dt><dd>1 → 32</dd>
+        <dt>rows verified</dt><dd>32</dd>
+        <dt>verified</dt><dd><span class="ok">true</span></dd>
+        <dt>alerts after repair</dt><dd><span class="ok">0 open</span> / 2 total</dd>
+        <dt>head hash</dt><dd>c0353f85515ee4b12eb5607511fa9fbbc2227577c95b42d0be1f0c9a26103588</dd>
+      </dl>
+      <h3>still wrong after repair</h3>
+      <ul class="issues"><li><b class="mono">PAY-1042</b> paid ₹95,580 against a corrected payable of ₹19,116 — <b class="warn">₹76,464 overpaid</b>. The payment row is append-only and is not rewritten; a human must re-issue or credit it.</li><li class="ok">No invariant fails on any invoice after repair.</li><li class="info"><span class="mono">INV-1042</span> status remains <span class="mono">paid</span>; the invoice fields are repaired, but the settlement record is not.</li></ul>
+    </div>
+    <div class="col">
+      <h3>MCP tools · write auth <span class="mono">open</span></h3>
+      <table class="grid tools">
+        <thead><tr><th>name</th><th>read/write</th><th>destructive</th><th>auth</th></tr></thead>
+        <tbody><tr>
+        <td class="mono">list_agents</td>
+        <td><span class="ok">read</span></td>
+        <td><span class="muted">no</span></td>
+        <td class="mono">—</td>
+      </tr><tr>
+        <td class="mono">get_system_health</td>
+        <td><span class="ok">read</span></td>
+        <td><span class="muted">no</span></td>
+        <td class="mono">—</td>
+      </tr><tr>
+        <td class="mono">get_alerts</td>
+        <td><span class="ok">read</span></td>
+        <td><span class="muted">no</span></td>
+        <td class="mono">—</td>
+      </tr><tr>
+        <td class="mono">get_action_log</td>
+        <td><span class="ok">read</span></td>
+        <td><span class="muted">no</span></td>
+        <td class="mono">—</td>
+      </tr><tr>
+        <td class="mono">run_scenario</td>
+        <td><span class="warn">write</span></td>
+        <td><span class="muted">no</span></td>
+        <td class="mono">open</td>
+      </tr><tr>
+        <td class="mono">quarantine_agent</td>
+        <td><span class="warn">write</span></td>
+        <td><span class="fail">yes</span></td>
+        <td class="mono">open</td>
+      </tr><tr>
+        <td class="mono">rollback_agent</td>
+        <td><span class="warn">write</span></td>
+        <td><span class="muted">no</span></td>
+        <td class="mono">open</td>
+      </tr><tr>
+        <td class="mono">release_agent</td>
+        <td><span class="warn">write</span></td>
+        <td><span class="fail">yes</span></td>
+        <td class="mono">open</td>
+      </tr><tr>
+        <td class="mono">reset_demo_data</td>
+        <td><span class="warn">write</span></td>
+        <td><span class="fail">yes</span></td>
+        <td class="mono">open</td>
+      </tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div>single gateway write path · token-resolved actors · zero LLM in the loop</div>
+  <div class="mono">regenerate: node session-3/render-proof.mjs</div>
+  <div class="muted">Static proof rendered from session-3/_evidence/proof-mid.db and session-3/_evidence/proof-post.db. The mid-incident chain is deterministic across runs; the post-repair receipt head is recomputed on every run and is expected to differ. Alerts are closed by the repair; the payment row is never rewritten.</div>
+</footer>
+</div>
+<script>
+(function () {
+  var clock = document.getElementById('clock');
+  function tick() {
+    if (!clock) return;
+    clock.textContent = new Date().toLocaleTimeString([], { hour12: false });
+  }
+  tick();
+  setInterval(tick, 1000);
+  var rows = document.querySelectorAll('table.grid tbody tr');
+  for (var i = 0; i < rows.length; i += 1) {
+    rows[i].addEventListener('mouseenter', function () {
+      this.classList.add('js-hover');
+    });
+    rows[i].addEventListener('mouseleave', function () {
+      this.classList.remove('js-hover');
+    });
+  }
+})();
+</script>
+</body>
+</html>

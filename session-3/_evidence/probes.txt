@@ -1,0 +1,353 @@
+﻿# Local server probes (JSON bodies sent via @file to avoid PS5.1 quote stripping)
+server_pid=9696 port=8099 ready=True
+ADMIN_TOKEN_USED=testadmintoken0000  (literal 'testadmintoken' is 14 chars; config.js rejects it -> see probe-startup-literal.txt)
+TOKEN_SECRET=loaded from .secrets\token_secret (value NOT printed)
+DB_PATH=C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\probe.db
+
+===== a_GET_mcp =====
+$ curl.exe -X GET http://127.0.0.1:8099/mcp
+STATUS=405
+--- response headers ---
+HTTP/1.1 405 Method Not Allowed
+MCP-Protocol-Version: 2026-07-28
+Allow: POST
+Date: Sun, 29 Nov 2026 11:05:18 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+(empty)
+[curl_exit=0]
+
+===== b_DELETE_mcp =====
+$ curl.exe -X DELETE http://127.0.0.1:8099/mcp
+STATUS=405
+--- response headers ---
+HTTP/1.1 405 Method Not Allowed
+MCP-Protocol-Version: 2026-07-28
+Allow: POST
+Date: Sun, 29 Nov 2026 11:05:19 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+(empty)
+[curl_exit=0]
+
+===== c_POST_discover_modern =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\disc.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:19 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":1}
+[curl_exit=0]
+
+===== d_POST_initialize_legacy =====
+$ curl.exe -X POST -H Content-Type: application/json --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\init.json http://127.0.0.1:8099/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:19 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"rewind","version":"0.1.0"}},"jsonrpc":"2.0","id":2}
+[curl_exit=0]
+
+===== e_POST_tools_list =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Method: tools/list -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\tl.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:19 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":3}
+[curl_exit=0]
+TOOL_COUNT=1
+TOOL_NAMES=
+
+===== f_POST_tools_call_bad_MCP_Name =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Method: tools/call -H MCP-Protocol-Version: 2026-07-28 -H MCP-Name: nope --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\fc.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:19 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":4}
+[curl_exit=0]
+JSONRPC_ERROR_CODE=-32602
+JSONRPC_ERROR_MESSAGE=Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta
+
+===== g_quarantine_no_auth =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Method: tools/call -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\q.json http://127.0.0.1:8099/mcp
+STATUS=401
+--- response headers ---
+HTTP/1.1 401 Unauthorized
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+WWW-Authenticate: Bearer
+Date: Sun, 29 Nov 2026 11:05:19 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","id":5,"error":{"code":-32001,"message":"unauthorized"}}
+[curl_exit=0]
+
+===== h_GET_health =====
+$ curl.exe -X GET http://127.0.0.1:8099/health
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"status":"ok","ok":true,"version":"0.1.0","env":"test","schema_version":3,"uptime_s":2,"db":{"journal_mode":"wal"},"rules":{"total":7,"failing":0},"alerts":{"open":0},"ledger":{"rows":32,"head_seq":32,"head_hash":"251e7cf2ce62e12a56c34c80abf5087a0f5d1caf2d5a84367c7c955a72783423","intact":null},"auth":{"writes":"bearer","fixture_agents":0},"counters":{"writes_ok":0,"writes_rejected":0,"mcp_denied":1}}
+[curl_exit=0]
+
+===== i_GET_health_deep =====
+$ curl.exe -X GET http://127.0.0.1:8099/health?deep=1
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"status":"ok","ok":true,"version":"0.1.0","env":"test","schema_version":3,"uptime_s":2,"db":{"journal_mode":"wal"},"rules":{"total":7,"failing":0},"alerts":{"open":0},"ledger":{"rows":32,"head_seq":32,"head_hash":"251e7cf2ce62e12a56c34c80abf5087a0f5d1caf2d5a84367c7c955a72783423","intact":true},"auth":{"writes":"bearer","fixture_agents":0},"counters":{"writes_ok":0,"writes_rejected":0,"mcp_denied":1}}
+[curl_exit=0]
+
+===== j1_initialize_with_evil_origin =====
+$ curl.exe -X POST -H Content-Type: application/json -H Origin: https://evil.example --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\init.json http://127.0.0.1:8099/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"rewind","version":"0.1.0"}},"jsonrpc":"2.0","id":2}
+[curl_exit=0]
+
+===== j2_discover_with_evil_origin =====
+$ curl.exe -X POST -H Content-Type: application/json -H Origin: https://evil.example -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\disc.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":1}
+[curl_exit=0]
+
+===== k_discover_with_evil_host =====
+$ curl.exe -X POST -H Content-Type: application/json -H Host: evil.example -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\disc.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":1}
+[curl_exit=0]
+
+===== l_get_alerts_authorized =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Method: tools/call -H MCP-Protocol-Version: 2026-07-28 -H Authorization: Bearer testadmintoken0000 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\fc.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta","data":{"envelope":{"missing":["_meta"]}}},"id":4}
+[curl_exit=0]
+GET_ALERTS_TEXT:
+
+
+===== m_text_plain_415 =====
+$ curl.exe -X POST -H Content-Type: text/plain --data-binary hello http://127.0.0.1:8099/mcp
+STATUS=415
+--- response headers ---
+HTTP/1.1 415 Unsupported Media Type
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"unsupported media type"}}
+[curl_exit=0]
+
+BIG_BODY_BYTES=2100059
+
+===== n_2mb_body_413 =====
+$ curl.exe -X POST -H Content-Type: application/json --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\big2mb.json http://127.0.0.1:8099/mcp
+STATUS=413
+--- response headers ---
+HTTP/1.1 100 Continue
+
+HTTP/1.1 413 Payload Too Large
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:20 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request too large"}}
+[curl_exit=0]
+
+===== shutdown =====
+SHUTDOWN_STATUS=202
+SHUTDOWN_ACTION=graceful exit
+SERVER_EXITED=True
+
+# ================= SUPPLEMENTAL PROBES =================
+# Purpose: modern 2026-07-28 path requires a _meta envelope, so the literal
+# a-n modern calls above 400 before reaching the tool. These use the legacy
+# (no MCP-Protocol-Version) path to count tools / read get_alerts, and add
+# positive controls for the Origin and Host checks.
+server_pid=1356 ready=True
+
+===== e2_legacy_tools_list =====
+$ curl.exe -X POST -H Content-Type: application/json --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\tl.json http://127.0.0.1:8099/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:58 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"result":{"tools":[{"name":"list_agents","description":"List every agent with its id, name, role, status and permissions.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_system_health","description":"Evaluate the seven invoice invariants and report PASS/FAIL for each.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_alerts","description":"List every alert with its rule, entity, first bad seq and status.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_action_log","description":"Read the ledger, optionally filtered by entity, agent_id, field and limit.","inputSchema":{"type":"object","properties":{"entity":{"type":"string","description":"Row id to filter on, e.g. INV-1042."},"agent_id":{"type":"string","description":"Agent id to filter on, e.g. AG-BILL."},"field":{"type":"string","description":"Column name to filter on, e.g. qty."},"limit":{"type":"integer","minimum":0,"description":"Maximum rows to return."}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"run_scenario","description":"Reset the demo world, then run scenario f1, f2 or f3 deterministically.","inputSchema":{"type":"object","properties":{"id":{"type":"string","enum":["f1","f2","f3"],"description":"Scenario id."}},"required":["id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false}},{"name":"quarantine_agent","description":"Set an agent status to quarantined so its writes are rejected.","inputSchema":{"type":"object","properties":{"agent_id":{"type":"string","description":"Agent id, e.g. AG-BILL."}},"required":["agent_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}},{"name":"rollback_agent","description":"Repair the field named by an open alert without discarding other writes.","inputSchema":{"type":"object","properties":{"alert_id":{"type":"string","description":"Alert id, e.g. A-1."}},"required":["alert_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false}},{"name":"release_agent","description":"Set an agent status back to active.","inputSchema":{"type":"object","properties":{"agent_id":{"type":"string","description":"Agent id, e.g. AG-BILL."}},"required":["agent_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}},{"name":"reset_demo_data","description":"Rebuild and seed the demo world from scratch.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}}]},"jsonrpc":"2.0","id":3}
+[curl_exit=0]
+LEGACY_TOOL_COUNT=9
+LEGACY_TOOL_NAMES=list_agents, get_system_health, get_alerts, get_action_log, run_scenario, quarantine_agent, rollback_agent, release_agent, reset_demo_data
+
+===== l2_legacy_get_alerts_authorized =====
+$ curl.exe -X POST -H Content-Type: application/json -H Authorization: Bearer testadmintoken0000 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\fc.json http://127.0.0.1:8099/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"result":{"content":[{"type":"text","text":"A-1 INV-QTY-MATCH INV-1042.qty first_bad_seq=10 status=closed\nA-2 INV-NET-BASE INV-1042.net first_bad_seq=11 status=closed"}],"structuredContent":{"alerts":[{"id":"A-1","rule_id":"INV-QTY-MATCH","entity":"INV-1042","field":"qty","first_bad_seq":10,"opened_at":"2026-11-28T00:01:00.000Z","status":"closed"},{"id":"A-2","rule_id":"INV-NET-BASE","entity":"INV-1042","field":"net","first_bad_seq":11,"opened_at":"2026-11-28T00:01:01.000Z","status":"closed"}]},"isError":false},"jsonrpc":"2.0","id":4}
+[curl_exit=0]
+LEGACY_GET_ALERTS_TEXT:
+A-1 INV-QTY-MATCH INV-1042.qty first_bad_seq=10 status=closed
+A-2 INV-NET-BASE INV-1042.net first_bad_seq=11 status=closed
+
+===== j3_legacy_tools_list_evil_origin =====
+$ curl.exe -X POST -H Content-Type: application/json -H Origin: https://evil.example --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\tl.json http://127.0.0.1:8099/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"result":{"tools":[{"name":"list_agents","description":"List every agent with its id, name, role, status and permissions.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_system_health","description":"Evaluate the seven invoice invariants and report PASS/FAIL for each.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_alerts","description":"List every alert with its rule, entity, first bad seq and status.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_action_log","description":"Read the ledger, optionally filtered by entity, agent_id, field and limit.","inputSchema":{"type":"object","properties":{"entity":{"type":"string","description":"Row id to filter on, e.g. INV-1042."},"agent_id":{"type":"string","description":"Agent id to filter on, e.g. AG-BILL."},"field":{"type":"string","description":"Column name to filter on, e.g. qty."},"limit":{"type":"integer","minimum":0,"description":"Maximum rows to return."}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"run_scenario","description":"Reset the demo world, then run scenario f1, f2 or f3 deterministically.","inputSchema":{"type":"object","properties":{"id":{"type":"string","enum":["f1","f2","f3"],"description":"Scenario id."}},"required":["id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false}},{"name":"quarantine_agent","description":"Set an agent status to quarantined so its writes are rejected.","inputSchema":{"type":"object","properties":{"agent_id":{"type":"string","description":"Agent id, e.g. AG-BILL."}},"required":["agent_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}},{"name":"rollback_agent","description":"Repair the field named by an open alert without discarding other writes.","inputSchema":{"type":"object","properties":{"alert_id":{"type":"string","description":"Alert id, e.g. A-1."}},"required":["alert_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false}},{"name":"release_agent","description":"Set an agent status back to active.","inputSchema":{"type":"object","properties":{"agent_id":{"type":"string","description":"Agent id, e.g. AG-BILL."}},"required":["agent_id"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}},{"name":"reset_demo_data","description":"Rebuild and seed the demo world from scratch.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true}}]},"jsonrpc":"2.0","id":3}
+[curl_exit=0]
+
+===== k2_legacy_initialize_evil_host =====
+$ curl.exe -X POST -H Content-Type: application/json -H Host: evil.example --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\init.json http://127.0.0.1:8099/mcp
+STATUS=200
+--- response headers ---
+HTTP/1.1 200 OK
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"rewind","version":"0.1.0"}},"jsonrpc":"2.0","id":2}
+[curl_exit=0]
+
+===== e3_modern_tools_list_meta_top =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Method: tools/list -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\m1.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32600,"message":"Bad Request: the request body is not a valid JSON-RPC message"},"id":31}
+[curl_exit=0]
+
+===== e4_modern_tools_list_meta_params =====
+$ curl.exe -X POST -H Content-Type: application/json -H MCP-Method: tools/list -H MCP-Protocol-Version: 2026-07-28 --data-binary @C:\Users\Intel\AppData\Local\Temp\lucentracode\m2.json http://127.0.0.1:8099/mcp
+STATUS=400
+--- response headers ---
+HTTP/1.1 400 Bad Request
+content-type: application/json
+MCP-Protocol-Version: 2026-07-28
+Date: Sun, 29 Nov 2026 11:05:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+--- response body ---
+{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): io.modelcontextprotocol/protocolVersion, io.modelcontextprotocol/clientCapabilities","data":{"envelope":{"missing":["io.modelcontextprotocol/protocolVersion","io.modelcontextprotocol/clientCapabilities"]}}},"id":32}
+[curl_exit=0]
+
+===== supplemental shutdown =====
+SHUTDOWN_STATUS=202
+SHUTDOWN_ACTION=graceful exit
+SERVER_EXITED=True

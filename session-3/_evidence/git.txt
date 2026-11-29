@@ -1,0 +1,9 @@
+﻿# git evidence
+$ git log -1 --format="%H %s"
+7dcdaf970af03aee56b9979107a1e78f4ddf50e7 chore: drop stray session transcript export, ignore session-ses_*.md
+
+$ git status --porcelain
+?? session-3/
+?? tasks/
+
+[exit codes] log/status captured

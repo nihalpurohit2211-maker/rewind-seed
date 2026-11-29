@@ -1,0 +1,30 @@
+﻿# test-case count
+rg is NOT installed on this machine; used Select-String instead (noted per instructions).
+$ Select-String -Path test\*.js -Pattern '^\s*test\(' | Measure-Object | Select -Expand Count
+TOTAL test( occurrences: 89
+
+# per-file counts
+s01.test.js: 1
+s02.test.js: 8
+s03.test.js: 8
+s04.test.js: 9
+s05.test.js: 6
+s06.test.js: 3
+s07.test.js: 3
+s08.test.js: 5
+s09.test.js: 2
+s10.test.js: 2
+s11.test.js: 2
+s12-config.test.js: 4
+s13-migrate.test.js: 5
+s14-gateway-tx.test.js: 3
+s15-repair-atomic.test.js: 3
+s16-receipt-edges.test.js: 6
+s17-counterfactual.test.js: 3
+s18-chain.test.js: 4
+s19-tokens.test.js: 4
+s20-reset.test.js: 3
+s21-mcp-auth.test.js: 2
+s22-server.test.js: 3
+
+selectstring_exit=

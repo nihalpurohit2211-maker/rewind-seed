@@ -1,0 +1,96 @@
+# Rewind audit evidence — consolidated summary
+# Repo: C:\Users\Intel\Desktop\projects\rewind
+# Date: 2026-11-29 (local). Node v24.18.0, npm 11.16.0, Windows PowerShell 5.1
+
+## Command | exit code | one-line result
+git log -1 --format="%H %s" / git status --porcelain | 0 | HEAD 7dcdaf97...; only untracked session-3/ and tasks/
+node --version                                             | 0 | v24.18.0
+npm --version                                              | 0 | 11.16.0
+npm ls --depth=0                                           | 0 | @modelcontextprotocol/server@2.4.0, better-sqlite3@13.2.0, zod@4.6.7
+npm run verify                                             | 0 | tests 89 pass 89 fail 0; mcp-smoke 4/4; golden: ok
+npm run test:seam                                          | 0 | tests 10 pass 10 fail 0
+npm run golden-check (run1)                                | 0 | golden: ok
+npm run golden-check (run2)                                | 0 | golden: ok (identical to run1 apart from header)
+node src/cli.js (run1)                                     | 0 | hash 28477b99...c3c7f
+node src/cli.js (run2)                                     | 0 | hash 251e7cf2...83423 (DIFFERS)
+node src/server.js ADMIN_TOKEN=testadmintoken              | 1 | config error: ADMIN_TOKEN must be 16+ chars (token is 14)
+docker --version                                           | n/a | command not found
+flyctl version                                             | n/a | command not found on PATH
+%USERPROFILE%\.fly\bin\flyctl.exe version                  | 0 | flyctl v0.5.19 windows/amd64
+rg -c "^\s*test\(" test                                    | n/a | rg not installed; Select-String used -> 89 test( occurrences
+Test-case count (Select-String)                            | 0 | 89 total across test/s01..s22
+
+## Exact test counts
+npm test / npm run verify : tests 89, pass 89, fail 0, cancelled 0, skipped 0, todo 0
+npm run test:seam         : tests 10, pass 10, fail 0, cancelled 0, skipped 0, todo 0
+
+## Golden hashes
+run1: 28477b999b9c5119b854f89f23b64b5fe28500f77ec12feb879c629e232c3c7f
+run2: 251e7cf2ce62e12a56c34c80abf5087a0f5d1caf2d5a84367c7c955a72783423
+golden/demo.txt line 31: aa16eccbc8360c31db3d8d8c9bfe65b8441dc84ab17290049b8c85406296104f
+They DIFFER. golden-check normalises [0-9a-f]{64} -> <HASH> in both sides
+(golden-check.js:21,51,52), so the hash is masked and never compared literally.
+See golden-analysis.txt.
+
+## Local HTTP status matrix (server on 127.0.0.1:8099, probe.db, bearer)
+a GET /mcp                                  405 (Allow: POST), empty
+b DELETE /mcp                               405, empty
+c POST server/discover + 2026-07-28         400 -32602 missing _meta
+d POST legacy initialize                    200 (protocolVersion 2025-06-18)
+e POST tools/list + 2026-07-28              400 -32602 missing _meta  (supplement e2 legacy -> 200, 9 tools)
+f POST tools/call MCP-Name:nope + 2026-07-28 400 JSON-RPC error -32602
+g POST quarantine_agent, NO Authorization   401 {"code":-32001,"message":"unauthorized"}
+h GET /health                               200 status ok, rows 32, intact null
+i GET /health?deep=1                        200 intact true, head_hash 251e7cf2...
+j1 legacy initialize + Origin evil          200  <-- Origin NOT enforced
+j2 discover + Origin evil                   400 (same _meta error; origin not the cause)
+j3 legacy tools/list + Origin evil          200  <-- positive control: Origin NOT enforced
+k discover + Host evil                      400 (same _meta error; host not the cause)
+k2 legacy initialize + Host evil            200  <-- positive control: Host NOT enforced
+l get_alerts + 2026-07-28                   400 -32602 missing _meta (supplement l2 legacy -> 200, text A-1/A-2)
+m POST Content-Type text/plain              415 -32600 unsupported media type
+n POST 2,100,059-byte body                  413 -32600 request too large
+POST /__shutdown + bearer                   202, graceful exit
+
+NOTE: the literal ADMIN_TOKEN=testadmintoken (14 chars) is rejected by
+src/config.js:16 (requires 16+ [A-Za-z0-9_-]); the server was booted with
+testadmintoken0000 (18 chars) to exercise the probes. See probe-startup-literal.txt.
+
+## Live status matrix (https://rewind-ledger.fly.dev, --max-time 20)
+GET /health                       200 env=production rows=9 head_seq=9 intact null
+GET /health?deep=1                200 intact true head_hash 44c53563...9d96
+GET /mcp                          405 Allow: POST
+DELETE /mcp                       405
+POST server/discover + 2026-07-28 400 -32602 missing _meta
+POST legacy initialize            200 protocolVersion 2025-06-18
+POST legacy tools/list            200 -> 9 tools
+POST legacy get_alerts            200 text "No alerts."
+POST discover + Origin evil       400 (same _meta error; origin not the cause)
+POST initialize + Origin evil     200  <-- Origin NOT enforced on live either
+
+## Critical D1 finding
+No Origin or Host validation exists in src (grep found none; only HOP_HEADERS
+strips Host before forwarding). Requests with Origin: https://evil.example and
+Host: evil.example are answered normally (200) on both the local server and the
+live Fly server. This is the classic DNS-rebinding / cross-origin gap for a
+browser-reachable MCP endpoint.
+
+## Evidence files (absolute paths)
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\git.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\deps.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\tools.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\verify.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\seam.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\golden-run1.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\golden-run2.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\golden-cli-run1.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\golden-cli-run2.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\golden-analysis.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\probes.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\probe-startup-literal.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\probe-server-out.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\probe-server-err.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\probe.db
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\live.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\testcount.txt
+C:\Users\Intel\Desktop\projects\rewind\session-3\_evidence\SUMMARY.txt

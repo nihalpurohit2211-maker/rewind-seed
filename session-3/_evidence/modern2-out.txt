@@ -1,0 +1,4 @@
+{"ts":"2026-11-29T11:08:36.603Z","level":"info","event":"server.listen","host":"127.0.0.1","port":8098,"env":"development","schema_version":3}
+{"ts":"2026-11-29T11:08:37.064Z","level":"info","event":"mcp.call","method":"tools/call","tool":"get_alerts","ms":51,"ok":false,"path":"/mcp"}
+{"ts":"2026-11-29T11:08:37.157Z","level":"info","event":"mcp.call","method":"tools/call","tool":"get_alerts","ms":2,"ok":false,"path":"/mcp"}
+{"ts":"2026-11-29T11:08:37.257Z","level":"info","event":"mcp.call","method":"tools/list","ms":25,"ok":true,"path":"/mcp"}

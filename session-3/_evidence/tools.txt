@@ -1,0 +1,10 @@
+﻿# tools evidence
+$ docker --version
+(command not found)
+docker_exit=
+$ flyctl version
+(command not found)
+flyctl_exit=
+$ & "$env:USERPROFILE\.fly\bin\flyctl.exe" version
+flyctl.exe v0.5.19 windows/amd64 Commit: 4a98c6abedda3906ae7c6c772e581a787028d260 BuildDate: 2026-11-26T18:22:19Z
+flyctl_exe_exit=0

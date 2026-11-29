@@ -1,0 +1,23 @@
+﻿# Literal-token startup attempt (ADMIN_TOKEN=testadmintoken, MCP_WRITES=bearer)
+$ node src/server.js
+node.exe : file:///C:/Users/Intel/Desktop/projects/rewind/src/config.js:19
+At line:11 char:8
++ $out = & node src/server.js 2>&1 | Out-String
++        ~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (file:///C:/User...rc/config.js:19:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  if (errors.length) throw new Error('config: ' + errors.join('; '));
+                           ^
+
+Error: config: ADMIN_TOKEN must be 16+ chars of [A-Za-z0-9_-] when MCP_WRITES=bearer
+    at loadConfig (file:///C:/Users/Intel/Desktop/projects/rewind/src/config.js:19:28)
+    at start (file:///C:/Users/Intel/Desktop/projects/rewind/src/server.js:41:18)
+    at run (file:///C:/Users/Intel/Desktop/projects/rewind/src/server.js:172:21)
+    at file:///C:/Users/Intel/Desktop/projects/rewind/src/server.js:181:9
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+Node.js v24.18.0
+
+
+===EXITCODE=1===

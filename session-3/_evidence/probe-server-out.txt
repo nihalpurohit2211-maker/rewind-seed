@@ -1,0 +1,9 @@
+{"ts":"2026-11-29T11:05:57.885Z","level":"info","event":"server.listen","host":"127.0.0.1","port":8099,"env":"test","schema_version":3}
+{"ts":"2026-11-29T11:05:58.714Z","level":"info","event":"mcp.call","method":"tools/list","ms":76,"ok":true,"path":"/mcp"}
+{"ts":"2026-11-29T11:05:59.021Z","level":"info","event":"mcp.call","method":"tools/call","tool":"get_alerts","ms":11,"ok":true,"path":"/mcp"}
+{"ts":"2026-11-29T11:05:59.220Z","level":"info","event":"mcp.call","method":"tools/list","ms":5,"ok":true,"path":"/mcp"}
+{"ts":"2026-11-29T11:05:59.331Z","level":"info","event":"mcp.call","method":"initialize","ms":15,"ok":true,"path":"/mcp"}
+{"ts":"2026-11-29T11:05:59.424Z","level":"info","event":"mcp.call","method":"tools/list","ms":4,"ok":false,"path":"/mcp"}
+{"ts":"2026-11-29T11:05:59.603Z","level":"info","event":"mcp.call","method":"tools/list","ms":33,"ok":false,"path":"/mcp"}
+{"ts":"2026-11-29T11:05:59.705Z","level":"info","event":"server.shutdown.begin"}
+{"ts":"2026-11-29T11:05:59.711Z","level":"info","event":"server.shutdown.complete"}

@@ -1,0 +1,48 @@
+# Golden-check hash handling analysis
+
+## scripts/golden-check.js — the head hash is NORMALISED (regexed), NOT compared literally
+
+ 19: function normalize(text) {
+ 20:   return text
+ 21:     .replace(/[0-9a-f]{64}/g, '<HASH>')
+ 22:     .replace(/\d{4}-\d\d-\d\dT[0-9:.]+Z/g, '<AT>');
+ 23: }
+ ...
+ 51: const actual = normalize(run.stdout).split(/\r?\n/);
+ 52: const expected = normalize(goldenRaw).split(/\r?\n/);
+ ...
+ 63: if (mismatch === -1) {
+ 64:   process.stdout.write('golden: ok\n');
+ 65:   process.exit(0);
+ 66: }
+
+=> Any 64-char lowercase-hex string is replaced by <HASH> in BOTH the generated
+   transcript and GOLDEN/demo.txt before the line-by-line diff. The head hash is
+   therefore masked; it is never compared literally.
+
+## GOLDEN/demo.txt line 31 (the literal pinned hash that is never enforced)
+
+ 31: sha256:aa16eccbc8360c31db3d8d8c9bfe65b8441dc84ab17290049b8c85406296104f . rows 32 . verified true
+
+=> After normalisation this line becomes
+   "sha256:<HASH> . rows 32 . verified true" on both sides.
+
+## Observed receipt hash across two consecutive `node src/cli.js` runs
+
+run1: 28477b999b9c5119b854f89f23b64b5fe28500f77ec12feb879c629e232c3c7f
+run2: 251e7cf2ce62e12a56c34c80abf5087a0f5d1caf2d5a84367c7c955a72783423
+golden(demo.txt): aa16eccbc8360c31db3d8d8c9bfe65b8441dc84ab17290049b8c85406296104f
+
+=> The two runs DIFFER from each other AND from the pinned golden hash.
+=> golden-check still prints "golden: ok" (exit 0) because it masks all three.
+=> Cause: the receipt/ledger covers wall-clock timestamps. gateway.js:328 defaults
+   a write's `at` to `new Date().toISOString()` and the repair path does not pin
+   it; repair.js:241 also stamps the incident `closed_at` with `new Date()`.
+   The seq 29-32 repair rows therefore change per run, changing the chain hash.
+
+## Diff of the two `npm run golden-check` runs (golden-run1.txt vs golden-run2.txt)
+
+Only the header line ("run 1" vs "run 2") differs; the substantive output
+("golden: ok", exit 0) is identical. No 64-hex hash appears in golden-check's
+own output because it is masked before printing; the hashes above are from the
+raw `node src/cli.js` output captured in golden-cli-run1.txt / golden-cli-run2.txt.

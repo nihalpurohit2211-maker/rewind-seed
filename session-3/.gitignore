@@ -1,0 +1,4 @@
+# Regenerable artifacts: `node render-proof.mjs` rebuilds these.
+_evidence/*.db
+_evidence/*.db-shm
+_evidence/*.db-wal
