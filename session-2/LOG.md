@@ -71,3 +71,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: none (D2 already in PLAN.md §3; the code matched it, only the comment was missing)
   - next: P1.7
 
+- T-P1.7 - PASS - 5909b03
+  - gate: `node scripts/gate.mjs "node --test test/s18-chain.test.js && npm run verify" "pass 4" "pass 77" "mcp-smoke: 4/4" "golden: ok"` -> pass 4 / pass 77, mcp-smoke 4/4, golden: ok, GATE PASS
+  - did: added verifyChain (iterate from seq 1, 100k skip), the ledger field/line in get_system_health, and test/s18-chain.test.js (4 tests)
+  - decided: D-020 (golden-check runs with LOG_LEVEL=error on this host)
+  - next: P1.8
+

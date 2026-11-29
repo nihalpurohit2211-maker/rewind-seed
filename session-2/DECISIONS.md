@@ -82,3 +82,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: keeps the existing receipt contract byte-for-byte while adding the field the plan asks for. Counter-argument: non-enumerable properties are easy to miss in a console log.
   - gave up: `window` appearing in a JSON/deep-equal dump of the result.
   - reversible: yes (make it enumerable once s08 is allowed to change).
+
+- D-020 - run golden-check with LOG_LEVEL=error on this host (P1.7)
+  - context: `scripts/golden-check.js` spawns `src/cli.js` with the inherited env; `log.js` defaults to info outside `node --test`, so cli's JSON log lines land on stdout and the transcript diff fails at line 1 even at HEAD.
+  - options: edit scripts/golden-check.js to set LOG_LEVEL=error | export LOG_LEVEL=error for the gate | leave golden failing
+  - chose: export LOG_LEVEL=error in the gate shell; no file outside the task's scope changes.
+  - because: the transcript is meant to be stdout-only and P1.7 does not touch it; counter-argument: a reviewer running the bare command without the env var sees the baseline failure.
+  - gave up: a self-contained golden-check invocation.
+  - reversible: yes (set LOG_LEVEL in golden-check's spawn env when that file is in scope).
