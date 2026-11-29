@@ -27,7 +27,7 @@ kill_timeout = 15
   grace_period = "10s"
   interval = "15s"
   method = "GET"
-  path = "/health"
+  path = "/health?deep=1"
   timeout = "3s"
 
 [[vm]]
