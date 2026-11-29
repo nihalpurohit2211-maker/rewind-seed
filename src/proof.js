@@ -350,7 +350,11 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     <dt>head hash</dt><dd class="mono hash">${esc(headHash ?? '—')}</dd>
   </dl>
   <h3>still wrong</h3>
-  ${alertTable(alerts)}
+  ${
+    openAlerts.length
+      ? alertTable(openAlerts)
+      : `<p class="legend">No alerts are open. ${esc(payment ? payment.id : 'PAY-1042')} remains flagged as downstream — the payment is never rewritten; a human must re-issue or credit it.</p>`
+  }
   <p class="legend">${esc(residualText)}</p>
 </section>`;
   } else {
@@ -447,11 +451,11 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       <span class="chip">incident <b>${incident ? 'repaired' : 'open'}</b></span>
     </div>
   </header>
-  ${bandSpine}
-  ${bandWorld}
-  ${bandRules}
-  ${bandRecovery}
-  ${bandReceipt}
+${bandSpine}
+${bandWorld}
+${bandRules}
+${bandRecovery}
+${bandReceipt}
   <footer>
     <p class="renderline">rendered <span class="mono">${esc(now.toISOString())}</span> from <span class="mono">${esc(dbName)}</span></p>
     <p>Read-only exhibit · inline CSS only · no inputs and no write path · every value read from the database at request time.</p>

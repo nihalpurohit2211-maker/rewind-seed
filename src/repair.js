@@ -99,8 +99,8 @@ function hasWindowRow(db, entity, field, fromSeq, toSeq) {
  *   incident_id: string,
  * }}
  */
-export function repair(db, alertId) {
-  const result = db.transaction(() => repairAtomic(db, alertId))();
+export function repair(db, alertId, options = {}) {
+  const result = db.transaction(() => repairAtomic(db, alertId, options))();
 
   // Reached only once the transaction has committed: the restore, the replay,
   // every alert close, the incident row and the receipt all landed together.
@@ -118,7 +118,7 @@ export function repair(db, alertId) {
 
 // The all-or-nothing body of repair(). It never catches what it writes: any
 // throw unwinds the whole transaction in repair().
-function repairAtomic(db, alertId) {
+function repairAtomic(db, alertId, options = {}) {
   const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(alertId);
   if (!alert) {
     throw new Error(`repair: unknown alert "${alertId}"`);
@@ -148,7 +148,7 @@ function repairAtomic(db, alertId) {
         value,
         source_doc: sourceDoc,
       },
-      { evaluate: evaluateWrite }
+      { at: options.at, evaluate: evaluateWrite }
     );
     writes.push(result);
     return result;

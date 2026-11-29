@@ -45,7 +45,7 @@ async function main() {
     try {
       await seed(db);
       runScenario(db, 'f1');
-      repair(db, 'A-1');
+      repair(db, 'A-1', { at: '2026-11-28T00:02:00.000Z' });
       const html = renderProof(db, config);
       mkdirSync(dirname(htmlPath), { recursive: true });
       writeFileSync(htmlPath, html, 'utf8');
