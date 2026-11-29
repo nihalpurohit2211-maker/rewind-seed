@@ -36,6 +36,7 @@ W2.1 | PASS | b4d4a62
 W2.2 | PASS | 8be4ac1
 W2.3 | PASS | ba3df64
 W2.4 | PASS | c75c9c6
+W2.5 | PASS | 6359219
 
 ## failures
 
