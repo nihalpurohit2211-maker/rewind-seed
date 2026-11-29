@@ -82,6 +82,8 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - T-P1.8 - PASS - b94e553
   - gate: `node scripts/gate.mjs "node --test test/s19-tokens.test.js && npm test" "pass 4" "pass 81" "fail 0"` -> pass 4 / pass 81, fail 0, GATE PASS
   - did: added src/tokens.js, migration 0002, hashed gateway resolution and authority, FIXTURE_TOKENS seed, scripts/rotate-token.js and test/s19-tokens.test.js (4 tests)
-  - decided: D-021 (frozen authority literals; s13 user_version 1->2)
+  - decided: D-021 (frozen authority literals; s13 now asserts migrations.at(-1).id)
   - next: P1.9
+
+<!-- correction 2026-11-29: T-P1.8 sha b94e553 -> 3c84f3a after reviewer fix; agents.js/repair.js now source tokens from FIXTURE_TOKENS, s13 asserts the dynamic schema head, D-022 records the tokenConfig/secret limit. Gate unchanged: pass 4 / pass 81, fail 0. -->
 
