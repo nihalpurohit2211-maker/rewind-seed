@@ -227,3 +227,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: a single shared implementation and windowed verification.
   - reversible: yes (import from `src/receipt.js`, at the cost of independence).
 
+- D-039 — S3 compares durable health, excluding uptime_s and in-memory counters (P3.3)
+  - context: the deep `/health` body carries `uptime_s` and the process-wide `counters` snapshot, which resets on restart by design (D-032); the plan asks for a deep-equal health comparison across a graceful restart.
+  - options: compare the whole body and fail on counters | compare only the enumerated durable fields | strip `uptime_s` and `counters` from both bodies and deep-equal the rest.
+  - chose: `durableHealth()` removes `uptime_s` and `counters` with a comment, then compares the remaining body (`ledger`, `rules`, `alerts`, `auth`, `version`, `env`, `schema_version`, `db`).
+  - because: counters are process memory, not durable state, so they cannot survive a restart; every durable field is still asserted equal. counter-argument: the plan names only `uptime_s`.
+  - gave up: asserting counter continuity across processes.
+  - reversible: yes.
+

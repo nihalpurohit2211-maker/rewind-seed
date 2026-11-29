@@ -136,3 +136,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-037, D-038
   - next: P3.3
 
+- T-P3.3 — PASS — 65f5d9a4b8a694f84e8a55bfa5e97dcb194c1d81
+  - gate: `node scripts/gate.mjs "node --test seam/03-restart.seam.mjs" "pass 2" "fail 0"` → pass 2, fail 0, GATE PASS
+  - did: S3 graceful restart deep-equals health/ledger/alerts/agents; SIGKILL leaves 28 rows intact, both alerts open, A-1 repair still receipts 32 rows; list_agents already omitted `token`
+  - decided: D-039
+  - next: P3.4
+
