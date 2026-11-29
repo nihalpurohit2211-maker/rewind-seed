@@ -12,6 +12,7 @@ P1.6 | PASS | aee09f9
 P1.7 | PASS | 9a0abfa
 P1.8 | PASS | 3c84f3a9274b02e18dc41c193c76172ba0de9991
 P1.9 | PASS | cb84ddc5f442ccdca06862c2a085b1924e6fa3a6
+P2.1 | PASS | e0fb758b583498d7b520f4dcc72ed885ed6801e1
 
 ## failures
 
@@ -27,7 +28,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P2.1 — node scripts/gate.mjs "node --input-type=module -e \"import('@modelcontextprotocol/server').then(m=>{if(typeof m.createMcpHandler!=='function')process.exit(1);console.log('sdk-ok')})\"" "sdk-ok"
+P2.2 — node scripts/gate.mjs "npm run verify" "pass 86" "fail 0" "mcp-smoke: 4/4" "golden: ok"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.

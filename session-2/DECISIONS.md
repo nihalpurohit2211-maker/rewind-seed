@@ -122,3 +122,19 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: the trigger edit is explicitly allowed and changes no assertion; the s19 head edit is the same unavoidable class as D-021's s13 fix. Counter-argument: the task named only the trigger-line edit.
   - gave up: leaving s19 untouched.
   - reversible: yes (restore the literal 2 when the plan pins the head).
+
+- D-026 - zod bridge for `registerTool` input schemas (P2.1)
+  - context: the installed SDK types `config.inputSchema` as `StandardSchemaWithJSON` (Standard Schema v1 + `~standard.jsonSchema`); the spike showed a raw JSON Schema object registers but `tools/list` answers HTTP 500.
+  - options: pass the existing JSON Schema object straight through | wrap it with the SDK's `fromJsonSchema()` adapter | add `src/schema-bridge.js` (`toZod`) and `zod@4`
+  - chose: `SCHEMA_BRIDGE=zod`; declare `zod@4.6.7` directly (it is already the SDK's transitive dependency) and plan the D16 `toZod` bridge for P2.2.
+  - because: a Standard Schema is required, D16 names the `toZod` bridge for that case, and zod adds no new package to the tree; counter-argument: `fromJsonSchema()` is SDK-native and passes the input schema through verbatim, whereas zod emits `"$schema":"https://json-schema.org/draft/2020-12/schema"` and normalizes ordering, which P2.2's `tools/list` snapshot must account for.
+  - gave up: zero-bridge schema fidelity (a possible `fromJsonSchema` path is recorded in docs/sdk-notes.md as the fallback if the snapshot diverges).
+  - reversible: yes (switch to `fromJsonSchema`, drop zod, and re-record the env).
+
+- D-027 - preserve the prebuilt better-sqlite3 through the SDK install (P2.1)
+  - context: `node_modules` was a junction to the main install; `npm install @modelcontextprotocol/server` removed it and tried `node-gyp rebuild` for better-sqlite3, which fails on this host (no Visual Studio C++ toolchain, Node 24 ABI).
+  - options: install VS build tools | force a prebuilt download | restore the prebuilt tree from the main install before letting npm add only the SDK
+  - chose: copied the main install's `node_modules` (including `better-sqlite3/prebuilds/win32-x64.node`) into the worktree, then ran the SDK/zod installs, which left the native module untouched and loading.
+  - because: it keeps `npm test` at 84 pass with no toolchain; counter-argument: the worktree now has a real `node_modules` directory instead of a junction, so it no longer shares the main install.
+  - gave up: the junction-shared dependency tree for this worktree.
+  - reversible: yes (delete `node_modules` and recreate the junction; the prebuilt binary is portable).

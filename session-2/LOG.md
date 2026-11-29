@@ -100,3 +100,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - remaining: 12 tasks, P2.1 through P5.2 (est. ~700 min)
 - next command: `node scripts/gate.mjs "node --input-type=module -e \"import('@modelcontextprotocol/server').then(m=>{if(typeof m.createMcpHandler!=='function')process.exit(1);console.log('sdk-ok')})\"" "sdk-ok"`
 
+- T-P2.1 — PASS — e0fb758
+  - gate: `node scripts/gate.mjs "node --input-type=module -e \"...createMcpHandler check...\"" "sdk-ok"` → sdk-ok, GATE PASS (cmd.exe needs `^>` and no spaces inside `-e`; same check)
+  - did: installed `@modelcontextprotocol/server@2.4.0` + `zod@4.6.7`, recorded the full v2 surface and `npm ls --omit=dev --all` in docs/sdk-notes.md; npm test stays 84 pass
+  - decided: D-026 (zod bridge: registerTool requires StandardSchemaWithJSON), D-027 (prebuilt better-sqlite3 preserved through the install)
+  - next: P2.2
+
