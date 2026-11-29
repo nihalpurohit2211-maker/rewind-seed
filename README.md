@@ -74,6 +74,13 @@ npm run test:seam:container
 
 Local: `npm run verify:all` runs 109 in-process tests (89 original plus 20 Wave-1/2 regression tests) plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
 
+## Evidence
+
+- `demo.mp4` — the 2:46 walkthrough (landing → deep health → attribution → repair → receipt → `/proof` → Origin 403 + preflight).
+- `docs/proof.html` — the static proof exhibit for the completed run (32 rows, 15/3/1/0, receipt `R-1-32`); regenerate with `node scripts/build-proof.mjs`.
+- `DONE.md` — the seven-binary done record with observed values, the commit range and the submission table.
+- https://rewind-ledger.fly.dev/proof — the same exhibit rendered live from the database.
+
 ## Deploy
 
 `DEPLOY.md` is the runbook: one Fly machine, one volume, HTTP health check, graceful `SIGTERM`, a live restart proof, backup, rollback and credential rotation.

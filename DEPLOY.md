@@ -1,6 +1,6 @@
 # Deploy Rewind to Fly.io
 
-Single machine, one SQLite file on one volume, HTTP health check, graceful
+Single machine, one SQLite file on one volume, deep HTTP health check, graceful
 `SIGTERM`, and a live restart proof. `fly.toml` is the manifest; this file is the
 runbook.
 
@@ -8,7 +8,11 @@ runbook.
 
 - Deployed: yes — https://rewind-ledger.fly.dev
 - App: rewind-ledger · Org: personal · Region: sin (bom retired) · Machine: 1 (shared-cpu-1x:256MB) · Volume: rewind_data 1 GB
-- Last proof: post-deploy: ok head=32 intact=true restarted=true
+- Last proof: post-deploy: ok · /health?deep=1 rows=28 alerts.open=2 rules.failing=2 intact=true · Fly check passing
+
+The Fly health check probes `GET /health?deep=1`, which verifies the whole hash chain rather than the shallow `GET /health`. `flyctl checks list -a rewind-ledger` shows the check passing.
+
+The HTTP guard refuses a disallowed `Origin` or `Host` header with `403` on every path except `GET /health` (Fly's internal probe is exempt). The allowlist is `rewind-ledger.fly.dev`, `localhost`, `127.0.0.1` and `[::1]`.
 
 `fly launch` is never used: it prompts and `--copy-config` copies another app's
 config. The commands below create the app explicitly.
