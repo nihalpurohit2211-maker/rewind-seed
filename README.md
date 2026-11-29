@@ -2,7 +2,7 @@
 
 [![verify](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml/badge.svg)](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml)
 
-**Live:** https://rewind-ledger.fly.dev · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
+**Live:** https://rewind-q6zr.onrender.com · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
 
 The write path proves **who** broke **what**, at **which write**, and repairs that one field while preserving the other fifteen writes in the window.
 
@@ -15,6 +15,42 @@ npm start
 ```
 
 `npm ci` installs the pinned dependencies (`better-sqlite3`, `@modelcontextprotocol/server`, `zod`) on Node 24. `npm run demo` rebuilds `data/world.db` and prints the eight-section transcript. `npm start` starts the MCP server (`node --env-file-if-exists=.env src/server.js`); `npm run mcp` runs the same server directly, on `127.0.0.1:8790` by default.
+
+## Connect to OpenCode
+
+Add the live server to OpenCode with full access (all nine tools, including writes):
+
+```bash
+opencode mcp add rewind --url https://rewind-q6zr.onrender.com/mcp --header "Authorization=Bearer <ADMIN_TOKEN>"
+```
+
+Replace `<ADMIN_TOKEN>` with your admin token (16+ chars of `[A-Za-z0-9_-]`). Read-only tools (`list_agents`, `get_system_health`, `get_alerts`, `get_action_log`) work without it; the five write tools (`run_scenario`, `quarantine_agent`, `rollback_agent`, `release_agent`, `reset_demo_data`) require it.
+
+Or edit `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "rewind": {
+        "type": "remote",
+        "url": "https://rewind-q6zr.onrender.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer <ADMIN_TOKEN>"
+        }
+      }
+    }
+  }
+}
+```
+
+Then run `opencode mcp list` (or `/mcps` inside OpenCode) to confirm it's connected, and ask OpenCode in plain English:
+
+> "List all agents in rewind"
+> "Check the system health"
+> "Run scenario f1"
+> "Rollback the A-1 alert"
 
 ## Tools
 
@@ -83,9 +119,10 @@ Local: `npm run verify:all` runs 109 in-process tests (89 original plus 20 Wave-
 
 ## Deploy
 
-`DEPLOY.md` is the runbook: one Fly machine, one volume, HTTP health check, graceful `SIGTERM`, a live restart proof, backup, rollback and credential rotation.
+`DEPLOY.md` is the Fly.io runbook (one machine, one volume, `fly.toml`). For a **free** public endpoint with no credit card, the repo also ships `render.yaml` — a Render Blueprint. Connect your GitHub repo at https://dashboard.render.com/blueprint, select `nihalpurohit2211-maker/rewind-seed`, and set `ADMIN_TOKEN` when prompted. The service sleeps after ~15 min idle on the free tier and re-seeds a clean world on restart (no persistent disk), which is fine for judging/demo.
 
-Live URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; the Fly health check probes `GET /health?deep=1` → `intact: true`, and after `run_scenario f1` → `rows: 28`, `alerts.open: 2`).
+Live Fly URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; the Fly health check probes `GET /health?deep=1` → `intact: true`, and after `run_scenario f1` → `rows: 28`, `alerts.open: 2`).
+Live Render URL: https://rewind-q6zr.onrender.com (`GET /health` → `status: ok`, all 7 rules PASS).
 
 ## Configuration
 
