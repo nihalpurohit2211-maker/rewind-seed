@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { open } from '../src/db.js';
 import { migrate } from '../src/migrate.js';
+import { migrations } from '../migrations/index.js';
+
+const LATEST = migrations.at(-1).id;
 
 const dir = mkdtempSync(join(tmpdir(), 'rewind-migrate-'));
 const schema = readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8');
@@ -24,7 +27,7 @@ function userTables(db) {
 test('fresh file database migrates to the last migration and has 10 tables', () => {
   const db = open(join(dir, 'fresh.db'));
   try {
-    assert.equal(db.pragma('user_version', { simple: true }), 2);
+    assert.equal(db.pragma('user_version', { simple: true }), LATEST);
     assert.equal(userTables(db).length, 10);
   } finally {
     db.close();
@@ -45,7 +48,7 @@ test('legacy v0 database with baseline tables is adopted and its ledger row surv
 
   const db = open(path);
   try {
-    assert.equal(db.pragma('user_version', { simple: true }), 2);
+    assert.equal(db.pragma('user_version', { simple: true }), LATEST);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n, 1);
   } finally {
     db.close();

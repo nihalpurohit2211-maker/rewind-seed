@@ -14,17 +14,12 @@
 
 import { write } from './gateway.js';
 import { evaluateWrite } from './alerts.js';
+import { FIXTURE_TOKENS } from './seed.js';
 
 // The token is the only way in: agent_id and authority are resolved by the
-// gateway from this lookup, never supplied by the caller.
-export const TOKENS = {
-  'AG-SEED': 'tok_seed_0000',
-  'AG-ORD': 'tok_ord_7f31',
-  'AG-BILL': 'tok_bill_c4a9',
-  'AG-PAY': 'tok_pay_2e6d',
-  'AG-AUD': 'tok_aud_5d2c',
-  'AG-REPAIR': 'tok_repair_9b17',
-};
+// gateway from this lookup, never supplied by the caller. The plaintext values
+// live only in seed.js's demo fixture constant.
+export const TOKENS = FIXTURE_TOKENS;
 
 function act(agentId, tool, entity, field, value, source_doc) {
   const token = TOKENS[agentId];

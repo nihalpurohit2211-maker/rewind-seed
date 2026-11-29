@@ -20,9 +20,10 @@ import { evaluateWrite } from './alerts.js';
 import { rules } from './rules.js';
 import { mintReceipt } from './receipt.js';
 import { log } from './log.js';
+import { FIXTURE_TOKENS } from './seed.js';
 
 // AG-REPAIR is the sole actor for repair writes (spec §3).
-const REPAIR_TOKEN = 'tok_repair_9b17';
+const REPAIR_TOKEN = FIXTURE_TOKENS['AG-REPAIR'];
 const REPAIR_TOOL = 'rollback_agent';
 
 // The replay order is fixed by spec §8. `qty` and `unit_price` are not
