@@ -41,7 +41,7 @@ W3.2 | PASS | b755895
 WAVE4 | PASS | 49c1dd9
 W3.1 | PASS | ab44be9
 W3.3 | BLOCKED | external form URL
-W3.4 | PASS | 0db6d8f + tag v1.1.0-demo
+W3.4 | PASS | 434451b (tag v1.1.0-demo)
 
 ## failures
 
@@ -58,7 +58,7 @@ DEPLOY_APP=rewind-ledger
 DEPLOY_URL=https://rewind-ledger.fly.dev
 
 ## resume
-DONE at `v1.1.0-demo` (tag on ab44be9).
+DONE at `v1.1.0-demo` (tag targets 434451b; the seven-binary table is in ab44be9).
 - all seven GOAL binaries observed and recorded in DONE.md, except binary 7's submission half: the
   submission form URL is not in the repo, so filing needs the human's link. DONE.md holds the
   copy-paste submission table.

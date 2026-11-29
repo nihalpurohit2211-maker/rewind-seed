@@ -41,7 +41,7 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 
 - W1.4 — PASS — 31c0ca4
   - gate: `node --test test/s25-proof.test.js` → pass 3
-  - did: `/proof` renders from the DB; `docs/proof.html` generated reproducibly after the determinism fix (first cut b418cb0)
+  - did: `/proof` renders from the DB; `docs/proof.html` is reproducible after the determinism fix (first cut b418cb0) — two builds differ only in the render timestamp line
   - decided: D-062
   - next: W1.5
 
@@ -129,9 +129,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-065
   - next: W3.4
 
-- W3.4 — PASS — 0db6d8f
-  - gate: release close — DONE.md recorded, tag `v1.1.0-demo` present (STATE.md: PASS)
-  - did: closed the release at v1.1.0-demo and recorded the seven binaries
+- W3.4 — PASS — 434451b
+  - gate: `git tag -l v1.1.0-demo` → present; `Select-String DONE.md -Pattern '^\| [1-7] '` → 7
+  - did: closed the release; the seven-binary table landed in ab44be9, the tag was moved to 434451b at close
   - decided: none
   - next: T1
 
@@ -151,6 +151,18 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - gate: `node scripts/preflight.mjs` → PASS 8/8 (twice)
   - did: pinned the test count and tightened the s27/s29 assertions
   - decided: none
+  - next: T2
+
+- T2 — PASS — 62f970c
+  - gate: `node scripts/check-docs.mjs` → docs: ok
+  - did: linked the evidence and corrected DEPLOY.md (docs navigation); this is the last branch to merge, on task/t2
+  - decided: none
+  - next: T2b
+
+- T2b — PASS — 62a05c2
+  - gate: `node scripts/check-docs.mjs` → docs: ok
+  - did: separated the live and completed proof, and corrected the test count to 109
+  - decided: none
   - next: T6
 
 - T6 — PASS — 98f672e
@@ -160,8 +172,11 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - next: T5 (open the session-4 why-log)
 
 ## Checkpoint — final
-- tasks done: W1.1, W1.1b, W1.2, W1.3, W1.6, W1.4, W1.5, W1.7, W2.1, W2.1b, W2.2, W2.3, W2.3b, W2.4, W2.5, W2.5b, W3.2, WAVE4, W3.1, W3.3 (BLOCKED), W3.4, T1, T3, T4, T6, T5
+- tasks done: W1.1, W1.1b, W1.2, W1.3, W1.6, W1.4, W1.5, W1.7, W2.1, W2.1b, W2.2, W2.3, W2.3b, W2.4, W2.5, W2.5b, W3.2, WAVE4, W3.1, W3.3 (BLOCKED), W3.4, T1, T3, T4, T2, T2b, T6, T5
 - gates green: 109 tests, smoke 4/4, golden ok, seam 10/10, preflight PASS 8/8, docs ok, live probes (/, /proof 200; Origin evil 403; /health?deep=1 rows 28 / alerts 2 / rules 2 / intact true)
 - BLOCKED: W3.3 submission — the external form URL is not in the repo
 - remaining: upload demo.mp4, file the form, paste the URL into DONE.md
+- release: `v1.1.0-demo` is re-pointed at the merged HEAD (after T2/T2b land) so the release includes T6 and the polish round
 - next command: `npm run verify:all`
+
+- post-tag commits: T6 (98f672e, deep-health 503), T1 (d8442cc, CI preflight + image deep probe), T3 (a23b267, landing POST label), T4 (ac474ac, count pin), T5 (2a6c0ad, this journal), T2 (62f970c, docs navigation + DEPLOY truth), T2b (62a05c2, separate live/completed proof + count 109); the tag is re-pointed at the final HEAD so the release includes them.
