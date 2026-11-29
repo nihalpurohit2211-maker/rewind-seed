@@ -314,7 +314,11 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   if (req.method === 'GET' && pathname === '/health') {
     try {
       const deep = url.searchParams.get('deep') === '1';
-      sendJson(res, 200, systemHealth(db, config, { deep }), protocol);
+      const body = systemHealth(db, config, { deep });
+      // The platform health check keys on the status code, so a broken chain
+      // must fail it: deep + intact === false answers 503 with the same body.
+      const status = deep && body.ledger.intact === false ? 503 : 200;
+      sendJson(res, status, body, protocol);
     } catch (err) {
       log('error', 'health.error', { message: err.message });
       sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
