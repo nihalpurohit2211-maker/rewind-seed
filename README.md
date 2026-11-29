@@ -1,31 +1,38 @@
 # Rewind
 
-Rewind is a write path that records field-level history, attributes a fault to the exact write that broke a rule, and repairs one field without discarding anything else.
+The write path proves **who** broke **what**, at **which write**, and repairs that one field while preserving the other fifteen writes in the window.
 
-Everything is local: one Node process, SQLite, and a terminal transcript. There is no build step and no network call.
-
-## Setup
+## Run
 
 ```bash
-npm install
+npm ci
+npm run demo
+npm start
 ```
 
-The only dependency is [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3). Node 24 or newer.
+`npm ci` installs the pinned dependencies (`better-sqlite3`, `@modelcontextprotocol/server`, `zod`) on Node 24. `npm run demo` rebuilds `data/world.db` and prints the eight-section transcript. `npm start` starts the MCP server (`node --env-file-if-exists=.env src/server.js`); `npm run mcp` runs the same server directly, on `127.0.0.1:8790` by default.
 
-## Commands
+## Tools
 
-| Command | What it does |
+The nine MCP tools, defined once in `src/tools.js` (spec §15):
+
+| Tool | What it does |
 |---|---|
-| `npm test` | Runs every `test/sNN.test.js` with `node:test`. |
-| `npm run demo` | Rebuilds `data/world.db`, seeds it, runs scenario `f1`, and prints the 8-section transcript. |
-| `npm run mcp` (or `node src/mcp.js`) | Starts the local MCP endpoint. |
-| `npm run mcp-smoke` | Spawns the server and asserts four checks; prints `mcp-smoke: 4/4`. |
-| `npm run golden-check` | Normalises hashes/timestamps and diffs `npm run demo` against `GOLDEN/demo.txt`. |
-| `node src/seed.js` | Seeds the world idempotently (`seed: ok (9 rows)`). |
+| `list_agents` | List every agent with its id, name, role, status and permissions; never the token. |
+| `get_system_health` | Evaluate the seven invoice invariants and report PASS/FAIL with the first bad seq, plus whether the ledger chain is intact. |
+| `get_alerts` | List every alert with its rule, entity, field, first bad seq and status. |
+| `get_action_log` | Read the ledger, optionally filtered by `entity`, `agent_id`, `field` and `limit`. |
+| `run_scenario` | Reset the demo world, then run scenario `f1`, `f2` or `f3` deterministically. |
+| `quarantine_agent` | Set an agent status to quarantined so its writes are rejected. |
+| `rollback_agent` | Repair the field named by an open alert and return the counterfactual and receipt. |
+| `release_agent` | Set an agent status back to active. |
+| `reset_demo_data` | Rebuild and seed the demo world from scratch. |
+
+Reads carry `readOnlyHint: true`; `destructiveHint: true` is set only on `quarantine_agent`, `release_agent` and `reset_demo_data`. Bad input returns `isError: true` plus a sentence — never a throw, never a stack trace.
 
 ## The demo
 
-`npm run demo` deletes `data/world.db`, applies `src/schema.sql`, seeds the world through the gateway (ledger seq 1–9), replays scenario `f1` (seq 10–28), attributes alert A-1, repairs `INV-1042` (seq 29–32), mints a receipt over seq 1–32, and prints eight sections to stdout:
+`npm run demo` deletes `data/world.db`, applies the schema, seeds the world through the gateway (ledger seq 1–9), replays scenario `f1` (seq 10–28), attributes alert A-1, repairs `INV-1042` (seq 29–32), mints a receipt over seq 1–32, and prints eight sections to stdout:
 
 1. **HEALTH** — the seven invariants before repair, with PASS/FAIL and the first bad seq.
 2. **ATTRIBUTION** — the alert, agent, seq and confidence, plus the `why` sentence.
@@ -44,17 +51,34 @@ The payment is never rewritten. **`PAY-1042` stays at ₹95,580.** Money that le
 
 On scenario `f1`, exactly **two** alerts fire: A-1 `INV-QTY-MATCH` at seq 10 and A-2 `INV-NET-BASE` at seq 11. `INV-TAX-BASE` correctly passes, because the tax was derived from the already-broken net (18% of ₹81,000 really is ₹14,580). A rule cannot catch an error derived consistently from another error. Do not "fix" this by inventing a third alert; the repair still rewrites the tax because replay recomputes it from the repaired net.
 
-## MCP endpoint
+## Verify
 
-`src/mcp.js` is a hand-rolled, loopback-only stand-in for the MCP transport (no SDK). It listens on `127.0.0.1:${MCP_PORT:-8790}` and accepts a single JSON-RPC 2.0 object per request:
+```bash
+npm run verify:all
+npm run test:seam:container
+```
 
-- `POST /mcp` — `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `ping`; anything else returns JSON-RPC error `-32601`.
-- `GET /health` — `{ "ok": true }`.
+`npm run verify:all` is `npm test` (89 in-process tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
 
-The endpoint is loopback only; nothing in the build makes a network call. The nine tools are defined once in `src/tools.js`:
+Container mode (`npm run test:seam:container`) and the Fly deploy are unproven on this host: `DOCKER=absent` and `FLY=absent`. The process-mode seam suite (`npm run test:seam`) is green: 10 tests, 0 failures.
 
-`list_agents`, `get_system_health`, `get_alerts`, `get_action_log`, `run_scenario`, `quarantine_agent`, `rollback_agent`, `release_agent`, `reset_demo_data`.
+## Deploy
 
-Reads (`list_agents`, `get_system_health`, `get_alerts`, `get_action_log`) are marked `readOnlyHint: true`. The write tools call the same domain functions as the rest of the app: `run_scenario` resets and seeds then replays the scenario, `rollback_agent` calls `repair`, `quarantine_agent` / `release_agent` update the agents table, and `reset_demo_data` rebuilds and seeds the world. `get_action_log` accepts `{ entity?, agent_id?, field?, limit? }`.
+`DEPLOY.md` is the runbook: one Fly machine, one volume, HTTP health check, graceful `SIGTERM`, a live restart proof, backup, rollback and credential rotation.
 
-`scripts/mcp-smoke.js` proves the transport without dependencies: initialize, `tools/list` without a prior initialize (the stateless flow), a `tools/call`, and a bogus method.
+Live URL: not deployed in this run, see `DEPLOY.md`.
+
+## Configuration
+
+Every variable and its default is in `.env.example` — database path, host and port, log level, `TOKEN_SECRET`, `ADMIN_TOKEN`, `MCP_WRITES`, `ALLOW_RESET`, `BUSY_TIMEOUT_MS` and `SHUTDOWN_GRACE_MS`. Copy it to `.env` locally; `.env` is never committed.
+
+## Limits
+
+1. The payment is never rewritten. It is flagged, named as a downstream consequence, and left for a human to re-issue.
+2. Seven rules, all about invoices. A rule cannot catch an error derived consistently from another error (`INV-TAX-BASE` passes on f1 by construction).
+3. Attribution names the first write that broke a rule, not intent. Confidence 0.5 means no baseline; 0.8 means same entity and same timestamp, not a true batch.
+4. The ledger is tamper-evident, not tamper-proof. Triggers block edits through SQL and the hash chain detects edits to the file, but someone with file access can rewrite the whole chain consistently. Record `head_hash` from `/health` somewhere you trust to anchor it; this is not automated.
+5. One process, one SQLite file on one volume; every write is serialised by one immediate transaction, so concurrent writers take turns and both rows survive with last-writer-wins on the value. No high availability, no horizontal scale; backups are provider volume snapshots plus `VACUUM INTO`.
+6. Auth is one admin secret for the five write tools; reads, `initialize` and `tools/list` are deliberately unauthenticated, and the alternative capability URL puts that secret in a path (logged as `/mcp/[redacted]`). Scripted agents use demo fixture tokens that are never reachable from the network. No per-user identity, no rate limiting. Rotating `TOKEN_SECRET` invalidates every token; rotate each agent afterwards.
+7. Money is integer rupees; rates are data on the purchase order; rounding is `Math.round`.
+8. Reset archives the old world and starts a new one; it is disabled unless `ALLOW_RESET=true`. Scripted agents only; no LLM decides anything.
