@@ -202,6 +202,7 @@ function repairAtomic(db, alertId) {
   //   recomputed = N          replay writes whose value the window contained
   //   preserved  = window - recomputed - repaired
   //   lost       = 0
+  // D2: see PLAN §3. f3 is 15/1/1/0, not the overnight spec's 17.
   // A snapshot restore discards every write after the checkpoint; replay only
   // brings back the derivable ones, so snapshot_would_lose = preserved.
   const windowCount = windowEnd - firstBadSeq + 1;
