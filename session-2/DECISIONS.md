@@ -211,3 +211,19 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: log visibility inside these probes.
   - reversible: yes.
 
+- D-037 — rollback_agent carries attribution/counterfactual/receipt additively (P3.2)
+  - context: the plan requires `rollback_agent.structuredContent` to carry `attribution`, `counterfactual` and `receipt`, but `repair()` returns only the flat counters plus `receipt_id`.
+  - options: change `repair()`'s return shape | compute the three fields in the tool handler and spread them over the existing result | return only the flat counters and let the test derive them.
+  - chose: in `src/tools.js`, read `attribute()` before the repair writes, build `counterfactual` as `{preserved, recomputed, repaired, lost, snapshot_would_lose, window, summary}`, and build `receipt` as `{receipt_id, rows, verified}` via `verifyReceipt(db,1,head)`; spread `{...result, attribution, counterfactual, receipt}` so every prior field survives.
+  - because: additive means frozen in-process tests and the CLI keep their shape, and the `summary` string matches the demo sentence exactly; counter-argument: the handler now does more than map `repair()`.
+  - gave up: one canonical object shared by the CLI and the tool.
+  - reversible: yes (drop the three keys or move the builders into `repair()`).
+
+- D-038 — verify-chain.mjs is a standalone whole-chain walker (P3.2)
+  - context: the offline verifier must be a second opinion, not a re-export of `src/receipt.js`, and the plan requires contiguous seq from the first row.
+  - options: import `computeRowHash`/`verifyChain` from `src/` | duplicate the hash in the script and walk from seq 1 | verify only a window.
+  - chose: duplicate the 11-field pipe hash with `node:crypto` only, require `seq === expectedSeq` starting at 1, check each stored hash and each `prev_hash` link (64 zeros first), and print the plan's two exact lines.
+  - because: it catches a change in `src/` as well as a change in the data, and matches the tool's whole-ledger semantics; counter-argument: the hash rule now lives in two files and must be changed together.
+  - gave up: a single shared implementation and windowed verification.
+  - reversible: yes (import from `src/receipt.js`, at the cost of independence).
+

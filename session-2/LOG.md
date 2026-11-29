@@ -130,3 +130,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-034, D-035, D-036
   - next: P3.2
 
+- T-P3.2 — PASS — 85ad9c30f1991cdc1366ac0e22eee8ee92fbac9e
+  - gate: `node scripts/gate.mjs "node --test seam/01-repair.seam.mjs seam/02-tamper.seam.mjs" "pass 3" "fail 0"` → pass 3, fail 0, GATE PASS; `npm test` → pass 89, fail 0
+  - did: S1 f1 repair cycle over HTTP, S2 trigger + tamper-at-12 health and offline verifier; added scripts/verify-chain.mjs (node:crypto only) and scripts/tamper-demo.mjs; rollback_agent structuredContent gains attribution/counterfactual/receipt
+  - decided: D-037, D-038
+  - next: P3.3
+

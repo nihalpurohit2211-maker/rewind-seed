@@ -16,6 +16,7 @@ P2.1 | PASS | e0fb758b583498d7b520f4dcc72ed885ed6801e1
 P2.2 | PASS | 75824da3f6facb4a668563601b4241e8fe490a8d
 P2.3 | PASS | e3e6f499821955d906682979fb283cff08b0abf6
 P3.1 | PASS | c4434c47f21b452c1c1ac3985d9e0f559d61dfc7
+P3.2 | PASS | 85ad9c30f1991cdc1366ac0e22eee8ee92fbac9e
 
 ## failures
 
@@ -31,7 +32,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P3.2 — node scripts/gate.mjs "node --test seam/01-repair.seam.mjs seam/02-tamper.seam.mjs" "pass 3" "fail 0"
+P3.3 — node scripts/gate.mjs "node --test seam/03-restart.seam.mjs" "pass 2" "fail 0"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
