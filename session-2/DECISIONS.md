@@ -283,3 +283,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: accepting a plain-http local target for ad-hoc testing.
   - reversible: yes (relax the scheme check).
 
+- D-047 — check-docs derives the limit prefixes from embedded canonical sentences, and every DEMO beat carries an MCP call (P5.1)
+  - context: the checker must assert the first five words of eight limit sentences; hardcoding eight prefixes would let a prefix and a README both drift from PLAN.md.
+  - options: hardcode eight five-word prefixes | embed the eight full sentences and slice five words | parse PLAN.md at check time.
+  - chose: embed the eight full sentences in `scripts/check-docs.mjs` and derive each prefix with `split(/\s+/).slice(0,5)`; Beat 1 uses `tools/call get_action_log {"entity":"INV-1042","field":"payable"}` so all six beats name an exact MCP call (Beat 5 also names the local tamper/verify scripts).
+  - because: it keeps the README check anchored to the plan's wording and makes the demo runnable entirely through the nine tools; counter-argument: the script is a second copy of the sentences and must be updated if PLAN.md changes.
+  - gave up: a single source of truth for the limit text (PLAN.md is frozen, so the copy is stable).
+  - reversible: yes (parse PLAN.md or hardcode prefixes instead).
+

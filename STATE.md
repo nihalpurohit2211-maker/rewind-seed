@@ -22,6 +22,7 @@ P3.4 | PASS | b259fc13427c6bc3072e873b230961dfb5c1e7be
 P4.1 | SKIPPED | b82e9f366e9e26f638b7e3268153fc3b2b2e9b5e
 P4.2 | SKIPPED | 0f714a0045a3694c843ec6c6417697a615db1768
 P4.3 | SKIPPED | bfaef3dcad727ef3c0f2435492632ea65888dff5
+P5.1 | PASS | dde516123f8e34214de54bcda5fb04fac026464a
 
 ## failures
 
@@ -37,7 +38,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P5.1 — node scripts/gate.mjs "node scripts/check-docs.mjs" "docs: ok"
+P5.2 — clean-clone npm ci && npm run verify:all (pass 89, mcp-smoke 4/4, golden ok, pass 10, fail 0); tag v1.0.0-prod
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.

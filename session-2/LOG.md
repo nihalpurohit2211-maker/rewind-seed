@@ -178,3 +178,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - did: wrote `fly.toml` (app rewind-ledger, bom, kill_timeout 15, /data volume, 8080 health check, shared-cpu-1x/256mb), `seam/post-deploy.mjs` (f1 + A-1, deep health, restart via RESTART_CMD, 90 s poll, head/intact/alerts assertions), `DEPLOY.md` (bash + PowerShell runbook, backup/rollback/rotate); `DEPLOY_URL=PENDING_HUMAN`
   - decided: D-046 (D-012 already records FLY=absent)
   - next: P5.1
+
+- T-P5.1 — PASS — dde516123f8e34214de54bcda5fb04fac026464a
+  - gate: `node scripts/check-docs.mjs` -> `docs: ok`; `npm test` -> pass 89, fail 0; `npm run demo` -> 8 sections, 0 JSON log lines
+  - did: rewrote README (T§0 sentence, Run, Tools, demo/payment/trap, Verify, Deploy, Configuration, eight verbatim limits); wrote DEMO.md (six beats, 180 s), JUDGE.md (six Q), scripts/check-docs.mjs
+  - decided: D-047
+  - next: P5.2
