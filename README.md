@@ -94,3 +94,11 @@ Every variable and its default is in `.env.example` — database path, host and 
 6. Auth is one admin secret for the five write tools; reads, `initialize` and `tools/list` are deliberately unauthenticated, and the alternative capability URL puts that secret in a path (logged as `/mcp/[redacted]`). Scripted agents use demo fixture tokens that are never reachable from the network. No per-user identity, no rate limiting. Rotating `TOKEN_SECRET` invalidates every token; rotate each agent afterwards.
 7. Money is integer rupees; rates are data on the purchase order; rounding is `Math.round`.
 8. Reset archives the old world and starts a new one; it is disabled unless `ALLOW_RESET=true`. Scripted agents only; no LLM decides anything.
+9. A `purchase_orders` write can move the reference truth — `approved_total` stays writable because f1 seq 16 and the seed need it; removing it would break the golden transcript.
+10. A drip (fifty invoices each 1% off) is invisible — all seven rules are exact identities on one entity.
+11. Reads are not audited — the write audit is the thesis; read exfiltration is monitoring scope.
+12. An alert reopen moves `first_bad_seq`; the onset is not recoverable from the ledger alone because the ledger stores no rule outcome.
+13. Quarantine and release are not ledger rows; they are recorded only in the `mcp.call` log line.
+14. The receipt is unsigned; verification is recomputation, and anchoring `head_hash` is manual by design.
+
+`/proof` is a read-only exhibit with no controls. The receipt head is run-dependent because the chain includes write timestamps; `golden-check` normalises 64-hex values before comparing against `GOLDEN/demo.txt`.
