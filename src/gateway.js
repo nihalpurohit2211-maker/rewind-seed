@@ -54,6 +54,8 @@ export function computeRowHash(row) {
   return createHash('sha256').update(parts.join('|')).digest('hex');
 }
 
+export const rowHash = computeRowHash;
+
 // ---------------------------------------------------------------------------
 // Entity / field -> target table
 // ---------------------------------------------------------------------------

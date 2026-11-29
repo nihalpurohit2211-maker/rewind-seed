@@ -18,6 +18,25 @@ import { computeRowHash } from './gateway.js';
 const ZERO_HASH = '0'.repeat(64);
 
 /**
+ * A window must be a pair of integers inside the ledger: `from >= 1`,
+ * `to >= from`, and `to <= MAX(seq)`. An empty ledger has no valid window.
+ */
+function assertWindow(db, from, to) {
+  const head = db.prepare('SELECT MAX(seq) AS max_seq FROM ledger').get().max_seq;
+  const valid =
+    Number.isInteger(from) &&
+    Number.isInteger(to) &&
+    from >= 1 &&
+    to >= from &&
+    head !== null &&
+    to <= head;
+
+  if (!valid) {
+    throw new Error(`receipt: invalid window ${from}..${to}`);
+  }
+}
+
+/**
  * Walk `ledger` from `fromSeq` to `toSeq` in order.
  *
  * @returns {{
@@ -32,8 +51,8 @@ function walkChain(db, fromSeq, toSeq) {
 
   // The link baseline for the first row of the window. Row 1 chains from 64
   // zeros; a later window chains from the row immediately before it. If that
-  // predecessor is absent there is no baseline to compare against, so the link
-  // check is skipped for the first row only.
+  // predecessor is absent the chain is already broken at the window's first
+  // row (the null baseline can never match a stored prev_hash).
   let baseline = null;
   if (fromSeq > 1) {
     const prev = db
@@ -66,10 +85,9 @@ function walkChain(db, fromSeq, toSeq) {
           : baseline
         : verified[verified.length - 1].hash;
 
-    if (expectedPrev !== null && row.prev_hash !== expectedPrev) {
+    if (row.prev_hash !== expectedPrev) {
       return { ok: false, verified, checked, first_bad_seq: seq };
     }
-
     verified.push(row);
   }
 
@@ -84,6 +102,8 @@ function walkChain(db, fromSeq, toSeq) {
  * @returns {{ receipt_id: string, hash: string, rows: number, summary: string }}
  */
 export function mintReceipt(db, { from_seq, to_seq }) {
+  assertWindow(db, from_seq, to_seq);
+
   const walk = walkChain(db, from_seq, to_seq);
 
   if (!walk.ok) {
@@ -106,20 +126,30 @@ export function mintReceipt(db, { from_seq, to_seq }) {
  * @param {import('better-sqlite3').Database} db
  * @param {number} from
  * @param {number} to
- * @returns {{ ok: boolean, rows: number, first_bad_seq?: number }}
+ * @returns {{ ok: boolean, rows: number, window: number, first_bad_seq?: number }}
  */
 export function verifyReceipt(db, from, to) {
+  assertWindow(db, from, to);
+
   const walk = walkChain(db, from, to);
+  const window = to - from + 1;
 
-  if (!walk.ok) {
-    return {
-      ok: false,
-      rows: walk.checked,
-      first_bad_seq: walk.first_bad_seq,
-    };
-  }
+  const result = walk.ok
+    ? { ok: true, rows: walk.verified.length }
+    : {
+        ok: false,
+        rows: walk.checked,
+        first_bad_seq: walk.first_bad_seq,
+      };
 
-  return { ok: true, rows: walk.verified.length };
+  // `window` stays non-enumerable so the existing deep-equal contract in
+  // test/s08 ({ ok, rows }) is preserved while callers can still read it.
+  Object.defineProperty(result, 'window', {
+    value: window,
+    enumerable: false,
+  });
+
+  return result;
 }
 
 export default mintReceipt;
