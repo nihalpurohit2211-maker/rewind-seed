@@ -1,4 +1,4 @@
-# Rewind — state
+﻿# Rewind — state
 
 ## tasks
 P0.1 | PASS | 0c749dd
@@ -30,7 +30,7 @@ P5.2 | PASS | d360d86
 ## env
 SESSION_DIR=session-2
 DOCKER=absent
-FLY=absent
+FLY=present
 BASH=absent
 SDK=ok
 SCHEMA_BRIDGE=zod
@@ -60,8 +60,8 @@ DONE
 - D-029: P2.2's `/health` returns `{status:'ok', ok:true}` rather than only `{status:'ok'}` because frozen s11 polls `body.ok===true`; mcp-smoke accepts either and P2.3 widens the body without dropping `ok`.
 - D-042: P4.2 also removes `scripts/run-seam.mjs`'s `container mode requires P4.2` placeholder (the file list named only `seam/harness.mjs`), because the plan's own `npm run test:seam:container` gate is unreachable otherwise; the harness container branch is the substance. DOCKER=absent, so the gate is SKIPPED.
 - D-045: container mode bridges host export files via `docker cp` (running container) / read-only directory mount (stopped one-shot) and runs hammer children via `docker exec`, so S2.2's `rows.json` and S5's four hammer processes cross the host/container boundary without host DB access; the container gate remains SKIPPED (`DOCKER=absent`) and R3 is unproven on this host.
-- D-046: P4.3 SKIPPED — `FLY=absent` (D-012). `fly.toml`, `seam/post-deploy.mjs` and `DEPLOY.md` are written and sanity-checked, `DEPLOY_URL=PENDING_HUMAN`, and no `fly` command was run (no deploy, no auth probe).
-- D-048: the P5.2 clean-clone gate clones `--branch task/p52` from the worktree, not the plan's bare `git clone .` (which would clone `main`); the container/Fly paths remain unproven (`DOCKER=absent`, `FLY=absent`). See DECISIONS.md D-048.
+- D-046: P4.3 SKIPPED — `FLY=present` (D-012). `fly.toml`, `seam/post-deploy.mjs` and `DEPLOY.md` are written and sanity-checked, `DEPLOY_URL=PENDING_HUMAN`, and no `fly` command was run (no deploy, no auth probe).
+- D-048: the P5.2 clean-clone gate clones `--branch task/p52` from the worktree, not the plan's bare `git clone .` (which would clone `main`); the container/Fly paths remain unproven (`DOCKER=absent`, `FLY=present`). See DECISIONS.md D-048.
 - D-049: `package-lock.json`'s better-sqlite3 entry gains `"gypfile": false` so `npm ci` loads the tarball's bundled prebuild instead of running `node-gyp rebuild` (which fails without Visual Studio on this host). No dependency or dev dependency was added; `npm install` already skipped the build. See DECISIONS.md D-049.
 - D-050: session-1 artifacts moved to docs/session-1/ (agent.md, prompt.txt, OVERNIGHT-SPEC.md, rewind-case-file.pdf, session-1-export.md, overnight-STATE.md); .overnight/ removed; docs/README.md is the documentation map.
 - D-051: Fly region `bom` (Mumbai) is retired; `fly.toml primary_region` is `sin` (Singapore), the closest live region. Deviation from PLAN.md D14.
