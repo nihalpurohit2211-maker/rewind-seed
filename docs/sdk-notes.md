@@ -224,3 +224,18 @@ rewind@0.1.0 C:\Users\Intel\Desktop\projects\rewind\.opencode\worktrees\p21
 | `-- node-addon-api@8.9.2
 `-- zod@4.6.7
 ```
+
+## P2.2 implementation notes
+
+- `src/schema-bridge.js` implements `toZod(jsonSchema)`: it builds a zod
+  validator for the tool subset (string/integer/number/boolean/array/object,
+  `properties`, `required`, `enum`, `description`, `default`, `minimum`,
+  `additionalProperties:false`) but returns the original JSON Schema from
+  `~standard.jsonSchema.input()`. `tools/list` therefore emits the exact
+  `tools.js` schema (no `$schema`, no rewritten `required`), verified against
+  all nine tools; zod is only the `~standard.validate` path.
+- The SDK's default legacy stateless leg answers SSE and 406s a POST without
+  `Accept: application/json, text/event-stream`. `src/mcp.js` adds that header
+  before `handler.fetch` and unwraps the single `data:` frame back to
+  `application/json` without re-serialising the JSON-RPC payload, so the frozen
+  s11 test and `mcp-smoke` keep `JSON.parse`.

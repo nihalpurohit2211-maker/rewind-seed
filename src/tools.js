@@ -380,4 +380,14 @@ export const tools = [
 
 export const toolNames = tools.map((tool) => tool.name);
 
+// The five tools that mutate state. MCP_WRITES=bearer requires the admin token
+// for a tools/call naming any of these; every other method stays open (D5).
+export const WRITE_TOOLS = new Set([
+  'run_scenario',
+  'quarantine_agent',
+  'release_agent',
+  'rollback_agent',
+  'reset_demo_data',
+]);
+
 export default tools;

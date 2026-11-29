@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // mcp-smoke — the S10 gate (spec §11)
 //
-// Spawns `node src/mcp.js` on MCP_PORT, waits for GET /health, then makes four
-// stateless HTTP requests and asserts the dual-era MCP behaviour:
+// Spawns `node src/server.js` on MCP_PORT/PORT, waits for GET /health, then
+// makes four stateless HTTP requests and asserts the dual-era MCP behaviour:
 //
 //   1. initialize                -> result.protocolVersion
 //   2. tools/list (no init first) -> 9 tools, each name/description/inputSchema
@@ -26,9 +26,9 @@ const PORT = Number(process.env.MCP_PORT || 8790);
 const BASE = `http://127.0.0.1:${PORT}`;
 const DEFAULT_PROTOCOL = '2026-07-28';
 
-const child = spawn(process.execPath, ['src/mcp.js'], {
+const child = spawn(process.execPath, ['src/server.js'], {
   cwd: repoRoot,
-  env: { ...process.env, MCP_PORT: String(PORT) },
+  env: { ...process.env, PORT: String(PORT), MCP_PORT: String(PORT) },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -66,7 +66,7 @@ async function waitForReady(timeoutMs = 15000) {
       });
       if (res.ok) {
         const body = await res.json();
-        if (body && body.ok === true) return;
+        if (body && (body.status === 'ok' || body.ok === true)) return;
       }
     } catch {
       // not listening yet
@@ -121,7 +121,11 @@ try {
     jsonrpc: '2.0',
     id: 1,
     method: 'initialize',
-    params: { protocolVersion: DEFAULT_PROTOCOL },
+    params: {
+      protocolVersion: DEFAULT_PROTOCOL,
+      capabilities: {},
+      clientInfo: { name: 'mcp-smoke', version: '1.0.0' },
+    },
   });
   if (!init.json || !init.json.result || !init.json.result.protocolVersion) {
     throw new Error(

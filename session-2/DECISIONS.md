@@ -138,3 +138,27 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: it keeps `npm test` at 84 pass with no toolchain; counter-argument: the worktree now has a real `node_modules` directory instead of a junction, so it no longer shares the main install.
   - gave up: the junction-shared dependency tree for this worktree.
   - reversible: yes (delete `node_modules` and recreate the junction; the prebuilt binary is portable).
+
+- D-028 - zod-backed bridge emits the original JSON Schema; SSE unwrapped at the edge (P2.2)
+  - context: `registerTool` needs a Standard Schema; a naive `toZod` changed `tools/list` (every property became required, `$schema`/`maximum` added, `additionalProperties:false` lost), and the SDK legacy leg answers SSE while frozen s11/mcp-smoke `JSON.parse` the body.
+  - options: use `fromJsonSchema` (verbatim, drops D16's zod bridge) | wrap a zod validator whose `~standard.jsonSchema` returns the original schema | teach the clients to parse SSE (frozen tests)
+  - chose: `toZod` builds the zod validator for `~standard.validate` but returns `jsonSchema.input()/output()` as the original object; the node edge adds `Accept: application/json, text/event-stream` and unwraps the SSE `data:` frame to `application/json`.
+  - because: it keeps D16's zod bridge and makes `tools/list` byte-for-byte faithful with no frozen-test edit; counter-argument: the bridge is a thin custom Standard Schema wrapper rather than a plain `z.object`.
+  - gave up: letting zod own the emitted JSON Schema.
+  - reversible: yes (swap `toZod` for `fromJsonSchema` and delete the wrapper).
+
+- D-029 - /health keeps `ok:true` beside `status:'ok'` (P2.2)
+  - context: PLAN P2.2 asks for `{status:'ok'}`, but frozen s11 polls `body.ok === true` and spawns `src/mcp.js`.
+  - options: keep `src/mcp.js` on the old dispatch | return both fields | edit s11 (forbidden)
+  - chose: `{status:'ok', ok:true}`; mcp-smoke accepts either and s11 keeps `ok`.
+  - because: one transport serves both entrypoints and no frozen test changes; counter-argument: the health body is not the plan's literal.
+  - gave up: the exact literal body until P2.3 widens health.
+  - reversible: yes.
+
+- D-030 - src/mcp.js delegates its entrypoint to server.js without top-level await (P2.2)
+  - context: s11 spawns `src/mcp.js`, but server.js imports `createApp` from mcp.js; a static or awaited import cycles into an unsettled top-level await.
+  - options: duplicate startup in mcp.js | move `createApp` to a third module | non-awaited dynamic import of server.js
+  - chose: mcp.js's main guard calls `import('./server.js').then(({ run }) => run())`; with no top-level await, mcp.js finishes evaluating before server.js resolves its import of mcp.js.
+  - because: one startup path with no duplicated config/seed/shutdown; counter-argument: the non-awaited import is subtler than a straight `await`.
+  - gave up: the more obvious top-level `await run()`.
+  - reversible: yes.

@@ -48,3 +48,12 @@ Append only. The ◆ tasks' numbered plans and the root cause of failed gates. B
 6. Legacy stateless fallback (default) answers `tools/list` with no prior `initialize` (verified) and always SSE; modern 2026-07-28 answers JSON by default and needs the `Mcp-Method` header + `_meta` envelope.
 7. Install hazard: the junction node_modules made npm rebuild better-sqlite3 from source and fail (no VS toolchain); restored the prebuilt tree and let npm add only the SDK/zod, so no native rebuild.
 8. Frozen surface: `npm ls --omit=dev --all` and every signature pasted into `docs/sdk-notes.md`; `npm test` stays 84 pass.
+
+## P2.2 — SDK transport and auth
+1. Assumption: the installed SDK's default legacy stateless leg always answers SSE and 406s without `Accept: application/json, text/event-stream`; the node edge adds that header and unwraps the single `data:` frame to JSON without re-serialising the JSON-RPC payload, so frozen s11 and mcp-smoke keep `JSON.parse`.
+2. Assumption: `tools/list` fidelity is mandatory; `src/schema-bridge.js` `toZod` validates with zod but returns the original JSON Schema from `~standard.jsonSchema.input()`, so there is no `$schema`/required drift (spiked against the installed 2.4.0).
+3. Trade-off: `createApp` owns one `createMcpHandler(() => buildServer(db, config))`; auth, size, content-type and path routing sit in front of it, and `mcp.call` is logged after forwarding so the tool/auth is known.
+4. Side effect: `/health` keeps `ok:true` next to `status:'ok'` because frozen s11 polls `body.ok===true`; P2.3 may widen the shape without dropping that field.
+5. Side effect: `src/mcp.js`'s main guard dynamically imports `server.js#run()` so `npm run mcp` and s11 both exercise the SDK, and `start()` maps `REWIND_DB` to `DB_PATH` for the frozen s11 env.
+6. Auth compares the bearer header and the `/mcp/<secret>` path segment with sha256 + `timingSafeEqual`; a denial logs `mcp.denied` and returns before the handler, so the ledger head cannot move (asserted in s21).
+7. Tests: s21 is exactly two in-process `createApp` cases on port 0 with temp file DBs; no frozen test or golden file is edited.

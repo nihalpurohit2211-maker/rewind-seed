@@ -1,52 +1,83 @@
 // ---------------------------------------------------------------------------
-// Local MCP endpoint (spec §11)
+// MCP transport (R1, R2, D5)
 //
-// A hand-rolled, loopback-only HTTP stand-in for the MCP transport. No SDK:
-// this file is the only thing that would be swapped for `@modelcontextprotocol/
-// server` tomorrow, and the tools in src/tools.js would not move.
+// The nine tools live in src/tools.js; this file serves them over the official
+// `@modelcontextprotocol/server` handler and puts the write-tool auth, request
+// size limit and content-type gate in front of it.
 //
-//   GET  /health  -> 200 { ok: true }
-//   POST /mcp     -> one JSON-RPC 2.0 object, dual-era:
-//                      initialize                (2025 flow)
-//                      notifications/initialized (202, empty)
-//                      tools/list                (2026 stateless flow)
-//                      tools/call                (delegates to src/tools.js)
-//                      ping
-//                      anything else             -> -32601
+//   GET  /health          -> 200 { status: 'ok', ok: true }
+//   POST /mcp             -> buffered JSON-RPC, dual-era via the SDK handler
+//   POST /mcp/<secret>    -> same, with the admin token as a capability URL
+//   GET  /mcp             -> 405 Allow: POST
+//   anything else         -> 404 { error: 'not_found' }
 //
-// Response always sets MCP-Protocol-Version to the request's header value, or
-// 2026-07-28 when absent. The server binds 127.0.0.1 only.
+// The SDK's legacy (2025-era) stateless leg answers SSE. The frozen s11 test
+// and mcp-smoke read the body with JSON.parse, so the edge unwraps the single
+// `data:` frame to JSON without re-serialising the JSON-RPC payload. Modern
+// 2026-07-28 traffic is forwarded as-is.
+//
+// `node src/mcp.js` remains a runnable entrypoint (s11 spawns it); it delegates
+// to src/server.js so both entrypoints use this transport.
 // ---------------------------------------------------------------------------
 
 import http from 'node:http';
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-import { open } from './db.js';
-import { seed } from './seed.js';
-import { tools } from './tools.js';
+import { Readable } from 'node:stream';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import pkg from '../package.json' with { type: 'json' };
+import { tools, WRITE_TOOLS } from './tools.js';
+import { toZod } from './schema-bridge.js';
+import { log } from './log.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = join(here, '..');
-const dataDir = join(repoRoot, 'data');
+export const DEFAULT_PROTOCOL = '2026-07-28';
+export const MAX_BODY = 1024 * 1024;
 
-const DEFAULT_PROTOCOL = '2026-07-28';
-const HOST = '127.0.0.1';
-const PORT = Number(process.env.MCP_PORT || 8790);
+const PKG_VERSION = pkg.version;
+const MCP_PREFIX = '/mcp';
 
-// data/world.db by default. REWIND_DB lets the test runner point the smoke
-// server at an isolated database (or :memory:) so it never races the demo.
-const dbPath = process.env.REWIND_DB || join(dataDir, 'world.db');
+// Hop-by-hop / transport headers the fetch-shaped handler must not receive.
+const HOP_HEADERS = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'keep-alive',
+  'upgrade',
+  'proxy-connection',
+]);
 
-if (dbPath !== ':memory:') {
-  mkdirSync(dirname(dbPath), { recursive: true });
+// Timing-safe equality over fixed-length digests, so differing lengths cannot
+// leak through the comparison time.
+const eq = (a, b) =>
+  timingSafeEqual(
+    createHash('sha256').update(String(a)).digest(),
+    createHash('sha256').update(String(b)).digest()
+  );
+
+// ---------------------------------------------------------------------------
+// Server + handler
+// ---------------------------------------------------------------------------
+
+export function buildServer(db, config) {
+  const server = new McpServer({ name: 'rewind', version: PKG_VERSION });
+
+  for (const tool of tools) {
+    server.registerTool(
+      tool.name,
+      {
+        description: tool.description,
+        inputSchema: toZod(tool.inputSchema),
+        annotations: tool.annotations,
+      },
+      // D-024: handlers keep `(db, args, config)`; only the registration is
+      // adapted to the SDK's `(args) => result` callback.
+      async (args) => tool.handler(db, args, config)
+    );
+  }
+
+  return server;
 }
-
-const db = open(dbPath);
-
-// Idempotent: seeds only when the ledger is empty, so get_system_health works
-// on a brand-new database without a separate setup step.
-await seed(db);
 
 // ---------------------------------------------------------------------------
 // HTTP helpers
@@ -57,231 +88,349 @@ function protocolFor(req) {
   return typeof value === 'string' && value.length > 0 ? value : DEFAULT_PROTOCOL;
 }
 
-function sendJson(res, status, body, protocol) {
+function isJsonContentType(value) {
+  if (typeof value !== 'string') return false;
+  return value.split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+function sendJson(res, status, body, protocol, extra = {}) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json',
     'MCP-Protocol-Version': protocol,
+    ...extra,
   });
   res.end(payload);
 }
 
-function sendEmpty(res, status, protocol) {
-  res.writeHead(status, { 'MCP-Protocol-Version': protocol });
+function sendEmpty(res, status, protocol, extra = {}) {
+  res.writeHead(status, { 'MCP-Protocol-Version': protocol, ...extra });
   res.end();
 }
 
-function readBody(req) {
+// Buffer the body up to `limit` bytes. `{ tooLarge: true }` is returned rather
+// than thrown so the caller can answer 413 and keep draining the socket.
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    let body = '';
-    req.setEncoding('utf8');
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
     req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 1_000_000) {
-        reject(new Error('request body too large'));
-        req.destroy();
+      if (settled) return;
+      size += chunk.length;
+      if (size > limit) {
+        settle(resolve, { tooLarge: true });
+        return;
       }
+      chunks.push(chunk);
     });
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
+    req.on('end', () =>
+      settle(resolve, { tooLarge: false, raw: Buffer.concat(chunks) })
+    );
+    req.on('error', (err) => settle(reject, err));
   });
 }
 
-function errorResult(text) {
-  return { content: [{ type: 'text', text }], isError: true };
+function forwardHeaders(req, method) {
+  const headers = {};
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (HOP_HEADERS.has(key.toLowerCase()) || value === undefined) continue;
+    headers[key] = Array.isArray(value) ? value.join(', ') : value;
+  }
+
+  // The SDK requires both media types; the response is converted back to JSON
+  // below when the legacy leg answers SSE.
+  headers.accept = 'application/json, text/event-stream';
+
+  // A modern 2026-07-28 request without this header is answered -32020.
+  if (typeof method === 'string' && headers['mcp-method'] === undefined) {
+    headers['mcp-method'] = method;
+  }
+
+  return headers;
+}
+
+function lastDataFrame(text) {
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].startsWith('data:')) {
+      return lines[i].slice('data:'.length).replace(/^ /, '');
+    }
+  }
+  return '';
+}
+
+async function pipeResponse(res, response, protocol) {
+  const contentType = response.headers.get('content-type') || '';
+
+  if (contentType.includes('text/event-stream')) {
+    // Unwrap the SSE envelope, not the JSON-RPC payload.
+    const payload = lastDataFrame(await response.text());
+    res.writeHead(response.status, {
+      'content-type': 'application/json',
+      'MCP-Protocol-Version': protocol,
+    });
+    res.end(payload);
+    return;
+  }
+
+  const headers = {};
+  for (const [key, value] of response.headers) {
+    if (key.toLowerCase() !== 'mcp-protocol-version') headers[key] = value;
+  }
+  headers['MCP-Protocol-Version'] = protocol;
+  res.writeHead(response.status, headers);
+  if (response.body) {
+    Readable.fromWeb(response.body).pipe(res);
+  } else {
+    res.end();
+  }
 }
 
 // ---------------------------------------------------------------------------
-// JSON-RPC dispatch
+// Authorization (D5)
 // ---------------------------------------------------------------------------
 
-async function dispatch(message, req, res, protocol) {
-  const id = message && Object.prototype.hasOwnProperty.call(message, 'id')
-    ? message.id
-    : null;
+function authorize(req, pathSecret, config, method, toolName) {
+  if (config.writes !== 'bearer') return { ok: true };
+  if (method !== 'tools/call' || !WRITE_TOOLS.has(toolName)) return { ok: true };
 
-  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+  const header = req.headers.authorization;
+  const hasHeader = typeof header === 'string' && header.length > 0;
+  const bearer =
+    hasHeader && header.startsWith('Bearer ')
+      ? header.slice('Bearer '.length)
+      : undefined;
+  const hasPath = typeof pathSecret === 'string' && pathSecret.length > 0;
+
+  if (!hasHeader && !hasPath) return { ok: false, reason: 'missing_bearer' };
+  if (bearer !== undefined && eq(bearer, config.adminToken)) return { ok: true };
+  if (hasPath && eq(pathSecret, config.adminToken)) return { ok: true };
+  return { ok: false, reason: 'bad_bearer' };
+}
+
+// ---------------------------------------------------------------------------
+// Routing
+// ---------------------------------------------------------------------------
+
+async function handle(req, res, { config, handler }) {
+  const protocol = protocolFor(req);
+
+  let url;
+  try {
+    url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  } catch {
+    sendJson(res, 400, { error: 'not_found' }, protocol);
+    return;
+  }
+
+  const pathname = url.pathname;
+
+  if (req.method === 'GET' && pathname === '/health') {
+    sendJson(res, 200, { status: 'ok', ok: true }, protocol);
+    return;
+  }
+
+  const isMcp =
+    pathname === MCP_PREFIX || pathname.startsWith(`${MCP_PREFIX}/`);
+  if (!isMcp) {
+    sendJson(res, 404, { error: 'not_found' }, protocol);
+    return;
+  }
+
+  const secret = pathname.startsWith(`${MCP_PREFIX}/`)
+    ? pathname.slice(`${MCP_PREFIX}/`.length)
+    : '';
+
+  if (req.method !== 'POST') {
+    sendEmpty(res, 405, protocol, { Allow: 'POST' });
+    return;
+  }
+
+  if (!isJsonContentType(req.headers['content-type'])) {
     sendJson(
       res,
-      200,
-      { jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid Request' } },
+      415,
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'unsupported media type' },
+      },
       protocol
     );
     return;
   }
 
-  const params = message.params ?? {};
-
-  switch (message.method) {
-    case 'initialize': {
-      const requested =
-        (typeof params.protocolVersion === 'string' && params.protocolVersion) ||
-        protocol;
-      sendJson(
-        res,
-        200,
-        {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            protocolVersion: requested,
-            capabilities: { tools: {} },
-            serverInfo: { name: 'rewind', version: '0.1.0' },
-          },
-        },
-        protocol
-      );
-      return;
-    }
-
-    case 'notifications/initialized':
-      sendEmpty(res, 202, protocol);
-      return;
-
-    case 'tools/list':
-      sendJson(
-        res,
-        200,
-        {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            tools: tools.map((tool) => ({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-              annotations: tool.annotations,
-            })),
-          },
-        },
-        protocol
-      );
-      return;
-
-    case 'tools/call': {
-      const name = params.name;
-      const args = params.arguments ?? {};
-      const tool = tools.find((candidate) => candidate.name === name);
-
-      let result;
-      if (!tool) {
-        result = errorResult(`Unknown tool "${name}".`);
-      } else {
-        try {
-          result = await tool.handler(db, args);
-        } catch (err) {
-          // A tool failure is a tool result, never a crash or a stack trace.
-          result = errorResult(`Tool "${name}" failed: ${err.message}`);
-        }
-      }
-
-      sendJson(res, 200, { jsonrpc: '2.0', id, result }, protocol);
-      return;
-    }
-
-    case 'ping':
-      sendJson(res, 200, { jsonrpc: '2.0', id, result: {} }, protocol);
-      return;
-
-    default:
-      sendJson(
-        res,
-        200,
-        {
-          jsonrpc: '2.0',
-          id,
-          error: { code: -32601, message: 'Method not found' },
-        },
-        protocol
-      );
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_BODY) {
+    req.resume();
+    sendJson(
+      res,
+      413,
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'request too large' },
+      },
+      protocol
+    );
+    return;
   }
-}
 
-// ---------------------------------------------------------------------------
-// Request routing
-// ---------------------------------------------------------------------------
+  const body = await readBody(req, MAX_BODY);
+  if (body.tooLarge) {
+    sendJson(
+      res,
+      413,
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'request too large' },
+      },
+      protocol
+    );
+    return;
+  }
 
-async function handle(req, res) {
-  const protocol = protocolFor(req);
+  const raw = body.raw;
 
-  let url;
+  let message;
   try {
-    url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+    message = JSON.parse(raw.toString('utf8'));
   } catch {
-    sendJson(res, 400, { ok: false }, protocol);
+    sendJson(
+      res,
+      400,
+      { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } },
+      protocol
+    );
     return;
   }
 
-  if (req.method === 'GET' && url.pathname === '/health') {
-    sendJson(res, 200, { ok: true }, protocol);
+  const id =
+    message && typeof message === 'object' && !Array.isArray(message) &&
+    Object.prototype.hasOwnProperty.call(message, 'id')
+      ? message.id
+      : null;
+  const method =
+    message && typeof message === 'object' && !Array.isArray(message)
+      ? message.method
+      : undefined;
+  const toolName = method === 'tools/call' ? message?.params?.name : undefined;
+
+  const auth = authorize(req, secret, config, method, toolName);
+  if (!auth.ok) {
+    log('warn', 'mcp.denied', { tool: toolName, reason: auth.reason });
+    sendJson(
+      res,
+      401,
+      { jsonrpc: '2.0', id, error: { code: -32001, message: 'unauthorized' } },
+      protocol,
+      { 'WWW-Authenticate': 'Bearer' }
+    );
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === '/mcp') {
-    let raw;
-    try {
-      raw = await readBody(req);
-    } catch {
-      sendJson(
-        res,
-        200,
-        { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
-        protocol
-      );
-      return;
-    }
+  const started = Date.now();
+  const logPath = secret ? '/mcp/[redacted]' : pathname;
 
-    let message;
-    try {
-      message = JSON.parse(raw);
-    } catch {
-      sendJson(
-        res,
-        200,
-        { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
-        protocol
-      );
-      return;
-    }
+  try {
+    const response = await handler.fetch(
+      new Request(`http://127.0.0.1${pathname}`, {
+        method: 'POST',
+        headers: forwardHeaders(req, method),
+        body: raw,
+      })
+    );
 
-    await dispatch(message, req, res, protocol);
-    return;
-  }
+    log('info', 'mcp.call', {
+      method,
+      tool: toolName,
+      ms: Date.now() - started,
+      ok: response.ok,
+      path: logPath,
+    });
 
-  sendJson(res, 404, { ok: false, error: 'not found' }, protocol);
-}
-
-const server = http.createServer((req, res) => {
-  handle(req, res).catch((err) => {
+    await pipeResponse(res, response, protocol);
+  } catch (err) {
+    log('error', 'mcp.error', { message: err.message });
     if (!res.headersSent) {
-      sendJson(res, 500, { ok: false, error: err.message }, protocolFor(req));
+      sendJson(
+        res,
+        500,
+        {
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32603, message: 'internal error' },
+        },
+        protocol
+      );
     } else {
       res.end();
     }
-  });
-});
-
-server.on('error', (err) => {
-  process.stderr.write(`mcp: ${err.message}\n`);
-  process.exit(1);
-});
-
-server.listen(PORT, HOST, () => {
-  process.stdout.write(`mcp: listening on http://${HOST}:${PORT}\n`);
-});
-
-function shutdown() {
-  server.close(() => {
-    try {
-      db.close();
-    } catch {
-      // already closed
-    }
-    process.exit(0);
-  });
-  // Do not hang if a keep-alive socket refuses to drain.
-  setTimeout(() => process.exit(0), 1000).unref();
+  }
 }
 
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+export function createApp({ db, config }) {
+  const handler = createMcpHandler(() => buildServer(db, config));
+
+  const server = http.createServer((req, res) => {
+    handle(req, res, { config, handler }).catch((err) => {
+      log('error', 'mcp.error', { message: err.message });
+      if (!res.headersSent) {
+        sendJson(
+          res,
+          500,
+          {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32603, message: 'internal error' },
+          },
+          protocolFor(req)
+        );
+      } else {
+        res.end();
+      }
+    });
+  });
+
+  server.on('error', (err) => {
+    log('error', 'mcp.server_error', { message: err.message });
+  });
+
+  return {
+    server,
+    handler,
+    async close() {
+      await handler.close();
+      if (server.listening) {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Entrypoint (s11 spawns this file)
+// ---------------------------------------------------------------------------
+
+const isMain =
+  process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+
+if (isMain) {
+  // Not awaited: server.js imports this module, so letting mcp.js finish
+  // evaluating first breaks the ESM cycle without a top-level-await deadlock.
+  import('./server.js')
+    .then(({ run }) => run())
+    .catch((err) => {
+      process.stderr.write(`mcp: ${err.message}\n`);
+      process.exit(1);
+    });
+}

@@ -30,6 +30,13 @@ DEPLOY_URL=PENDING_HUMAN
 ## resume
 P2.2 — node scripts/gate.mjs "npm run verify" "pass 86" "fail 0" "mcp-smoke: 4/4" "golden: ok"
 
+### P2.2 plan
+1. Keep `tools`/`handler` signatures; add `WRITE_TOOLS` and register each tool with a Standard Schema.
+2. `schema-bridge.js` `toZod`: zod validation, original JSON Schema emitted verbatim for `tools/list`.
+3. `mcp.js` `createApp`: route/auth/size/content-type in front of `createMcpHandler`; SSE `data:` unwrapped to JSON.
+4. `server.js` `start()`: config → open → seed → createApp → listen → log; fixture-token warning.
+5. `mcp-smoke` spawns `src/server.js`; `test/s21` covers bearer denial + open pass.
+
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
 - D-012: `docker` absent → P0.2 gate SKIPPED; P4.2/P4.3 will take the plan's SKIPPED paths; P4.1 writes the Dockerfile but skips its gate.
