@@ -55,7 +55,7 @@ test('resetWorld archives the file DB, then rebuilds a verified 9-row ledger wit
   const oldHead = db.prepare('SELECT MAX(seq) AS seq FROM ledger').get().seq;
   assert.equal(oldHead, 9);
 
-  const result = resetWorld(db, { archiveDir });
+  const result = resetWorld(db, { archiveDir, allow: true });
   assert.equal(result.ok, true);
 
   const archives = readdirSync(archiveDir).filter((name) =>

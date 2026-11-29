@@ -101,10 +101,18 @@ function archiveWorld(db, archiveDir) {
  * Archive (file DBs only) and rebuild the demo world in place.
  *
  * @param {import('better-sqlite3').Database} db
- * @param {{ archiveDir?: string }} [options]
+ * @param {{ archiveDir?: string, allow?: boolean }} [options]
  * @returns {{ ok: true, seeded: boolean, rows: number }}
  */
-export function resetWorld(db, { archiveDir } = {}) {
+export function resetWorld(db, { archiveDir, allow } = {}) {
+  // The ALLOW_RESET gate lives here, not only in the tool handlers: a refused
+  // reset throws before any archive, delete or seed work, leaving the DB intact.
+  if (allow !== true) {
+    throw new Error(
+      `reset: resetWorld requires allow:true (ALLOW_RESET); got ${allow}`
+    );
+  }
+
   if (archiveDir && db.name !== ':memory:') {
     archiveWorld(db, archiveDir);
   }
