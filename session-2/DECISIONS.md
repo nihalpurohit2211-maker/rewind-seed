@@ -235,3 +235,19 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: asserting counter continuity across processes.
   - reversible: yes.
 
+- D-040 — S4's no-secret-in-output check is a module-level `after` hook (P3.4)
+  - context: the plan asks that "after the whole file" the captured server output contain no admin token, token secret or fixture token, but each S4 test starts its own server with its own `h.out`.
+  - options: assert per test only | share one server across both tests | accumulate every test's `h.out` and assert once in `after`.
+  - chose: each test pushes `h.out.join('')` in `finally`; a module-level `after` joins the accumulated output and asserts none of the eight secrets appear.
+  - because: it matches the plan's whole-file wording and still cleans each server up in `finally`; counter-argument: a test that never reaches `finally` would contribute nothing (it still fails on its own assertion).
+  - gave up: a per-test guarantee that its own server output is clean.
+  - reversible: yes (move the assertion into each test).
+
+- D-041 — S5's four writers run as real concurrent child processes (P3.4)
+  - context: D11 is proven by cross-process contention, and `runScript`/`spawnSync` would serialize the four hammers.
+  - options: `spawnSync` in a loop | `spawn` + `Promise.all` | one hammer with a thread pool.
+  - chose: `spawn(process.execPath, ['scripts/hammer.mjs', ...], { env: h.env })` wrapped in a promise, four launched together and awaited with `Promise.all`; default `busy_timeout=5000` was sufficient, so `BUSY_TIMEOUT_MS` was not set.
+  - because: it is the real seam the plan names, and the 200 writes finished well inside the default timeout; counter-argument: a slower CI box could still hit `SQLITE_BUSY`, in which case the plan's `BUSY_TIMEOUT_MS=10000` applies.
+  - gave up: deterministic per-child write ordering.
+  - reversible: yes.
+

@@ -142,3 +142,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-039
   - next: P3.4
 
+- T-P3.4 — PASS — b259fc13427c6bc3072e873b230961dfb5c1e7be
+  - gate: `node scripts/gate.mjs "node --test seam/04-unauthorised.seam.mjs seam/05-concurrency.seam.mjs" "pass 4" "fail 0"` → pass 4, fail 0, GATE PASS
+  - did: S4 refuses all five write tools without/with a wrong bearer (401/-32001), capability URL works, reads open, no token leak; gateway refusals unknown_token/no_permission/agent_quarantined with head unchanged; S5 20 parallel rollbacks → 1 repair at head 32, 4×hammer 200 writes → contiguous chain with old=previous new
+  - decided: D-040, D-041
+  - next: P4.1
+

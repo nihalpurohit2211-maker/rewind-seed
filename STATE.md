@@ -18,6 +18,7 @@ P2.3 | PASS | e3e6f499821955d906682979fb283cff08b0abf6
 P3.1 | PASS | c4434c47f21b452c1c1ac3985d9e0f559d61dfc7
 P3.2 | PASS | 85ad9c30f1991cdc1366ac0e22eee8ee92fbac9e
 P3.3 | PASS | 65f5d9a4b8a694f84e8a55bfa5e97dcb194c1d81
+P3.4 | PASS | b259fc13427c6bc3072e873b230961dfb5c1e7be
 
 ## failures
 
@@ -33,7 +34,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P3.4 — node scripts/gate.mjs "node --test seam/04-unauthorised.seam.mjs seam/05-concurrency.seam.mjs" "pass 4" "fail 0"
+P4.1 — DOCKER=absent: write Dockerfile/.dockerignore, skip the gate, mark SKIPPED
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
