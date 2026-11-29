@@ -53,3 +53,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 <!-- correction: P1.2 journal encoding repaired; P1.3 follow-up 3935642 below. -->
 <!-- correction 2026-11-29: P1.3 follow-up fix 3935642 tightened the bad_input guard (REAL rates, empty string, booleans, non-finite) and repaired the P1.2 journal encoding; gate pass 3 / pass 61, fail 0. -->
 
+- T-P1.4 - PASS - 4c15505
+  - gate: `node scripts/gate.mjs "node --test test/s15-repair-atomic.test.js && npm test" "pass 3" "pass 64" "fail 0"` -> pass 3 / pass 64, fail 0, GATE PASS
+  - did: wrapped the whole of repair in one db.transaction with a post-commit repair.done log; rollback_agent maps a thrown repair to isError with the rollback prefix; test/s15-repair-atomic.test.js (3 tests)
+  - decided: none (PLAN.md P1.4 and the task prompt fixed every choice)
+  - next: P1.5
+

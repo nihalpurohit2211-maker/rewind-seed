@@ -6,6 +6,7 @@ P0.2 | SKIPPED | 887f957
 P1.1 | PASS | 45e7826
 P1.2 | PASS | e624548
 P1.3 | PASS | 3935642
+P1.4 | PASS | 4c15505ab4534a252ac91d4c13c77d0f89ab49f7
 
 ## failures
 
@@ -21,13 +22,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.4 — node scripts/gate.mjs "node --test test/s15-repair-atomic.test.js && npm test" "pass 3" "pass 64" "fail 0"
-
-### P1.4 plan
-1. Wrap the whole repair body in one `db.transaction(...)()` (gateway writes nest as savepoints).
-2. Log `repair.done` after commit only, with alert_id/seqs/preserved/recomputed/repaired/lost.
-3. Map a thrown repair in `rollback_agent` to `repair failed and was rolled back: <msg>`.
-4. Three tests: injected tax trigger aborts repair and leaves 28 rows / open alerts / no incident; drop trigger then repair gives 29–32 and 15/3/1/0; tool handler reports `isError`.
+P1.5 — node scripts/gate.mjs "node --test test/s16-receipt-edges.test.js && npm test" "pass 6" "pass 70" "fail 0"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
