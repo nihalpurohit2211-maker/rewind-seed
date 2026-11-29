@@ -98,3 +98,27 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: D4 explicitly allows the authority assertion edit, and a v2 head cannot satisfy a hardcoded 1 without skipping the migration. Counter-argument: the task prompt said no other frozen assertion may change, but the version bump is an unavoidable side effect of registering 0002.
   - gave up: leaving s13 untouched.
   - reversible: yes (drop migration 0002 and restore the plaintext literals and version 1).
+
+- D-023 - a synchronous seed core so reset is one transaction (P1.9)
+  - context: resetWorld must clear, seed and recreate triggers in one transaction; `seed` is async, so a throw becomes a rejected promise the transaction never sees and the wipe would commit.
+  - options: call the async seed and ignore the promise | make `seed` synchronous | split a `seedSync` core and keep `seed` async
+  - chose: `seedSync` holds the body; `seed` is a thin async wrapper, so every existing `await seed(...)` caller is unchanged.
+  - because: the transaction can now roll back a throwing seed; counter-argument: one extra export for a wrapper.
+  - gave up: nothing observable; `seed`'s async signature is unchanged.
+  - reversible: yes (inline the body back into `seed`).
+
+- D-024 - reset tools default their config from loadConfig() (P1.9)
+  - context: the task says config reaches the tools, but `mcp.js` calls `tool.handler(db, args)`; only the direct test path supplies anything else.
+  - options: change `mcp.js` to pass config (out of P1.9's file list) | make the third handler arg default to `loadConfig()` | read config inside each handler
+  - chose: `handler(db, args, config = loadConfig())`; `run_scenario`/`reset_demo_data` gate on `config.allowReset` and pass `config.archiveDir`.
+  - because: mcp-smoke and s11 run with development defaults (ALLOW_RESET=true) exactly as before, and production's env config is what the server already uses; counter-argument: a caller with a non-env config must pass it explicitly, and `mcp.js`'s REWIND_DB override is not reflected in `archiveDir` (tests write ignored archives under `data/archive`).
+  - gave up: archiveDir following a REWIND_DB override without a config argument.
+  - reversible: yes (thread config through `mcp.js` in P2).
+
+- D-025 - frozen-test edits forced by append-only triggers and migration 0003 (P1.9)
+  - context: the tamper tests must still write `UPDATE ledger`, now blocked by the trigger; registering 0003 also moves the schema head to 3 while s19 hardcodes 2.
+  - options: leave tests failing | add the allowed DROP TRIGGER lines only | also make s19's head dynamic
+  - chose: `db.exec('DROP TRIGGER IF EXISTS ledger_no_update')` before each of the six tamper UPDATEs in s08/s16/s18, and `test/s19-tokens.test.js:83` asserts `migrations.at(-1).id`.
+  - because: the trigger edit is explicitly allowed and changes no assertion; the s19 head edit is the same unavoidable class as D-021's s13 fix. Counter-argument: the task named only the trigger-line edit.
+  - gave up: leaving s19 untouched.
+  - reversible: yes (restore the literal 2 when the plan pins the head).

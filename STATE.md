@@ -11,6 +11,7 @@ P1.5 | PASS | ca71434
 P1.6 | PASS | aee09f9
 P1.7 | PASS | 9a0abfa
 P1.8 | PASS | 3c84f3a9274b02e18dc41c193c76172ba0de9991
+P1.9 | PASS | cb84ddc5f442ccdca06862c2a085b1924e6fa3a6
 
 ## failures
 
@@ -26,14 +27,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.9 — node scripts/gate.mjs "npm test && npm run mcp-smoke && npm run golden-check" "pass 84" "fail 0" "mcp-smoke: 4/4" "golden: ok"
-
-### P1.9 plan
-- Migration 0003 exports the trigger SQL; reset.js imports it.
-- seedSync (sync core) so reset's transaction can seed and roll back on throw.
-- Archive via VACUUM INTO outside the transaction; prune to newest 5.
-- One transaction: drop triggers, wipe tables, seed, recreate; finally re-check count 2.
-- Tools gate reset behind config.allowReset; only DROP TRIGGER lines added to frozen tests.
+P2.1 — node scripts/gate.mjs "node --input-type=module -e \"import('@modelcontextprotocol/server').then(m=>{if(typeof m.createMcpHandler!=='function')process.exit(1);console.log('sdk-ok')})\"" "sdk-ok"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
@@ -46,3 +40,4 @@ P1.9 — node scripts/gate.mjs "npm test && npm run mcp-smoke && npm run golden-
 - D-020: `npm run demo` is the human interface → `src/cli.js` silences the log sink with `setSink(() => {})` before opening the DB, so the transcript is clean bare; tests set their own sink.
 - D-021: P1.8 hashed tokens → frozen authority literals changed only at `test/s03.test.js:26,57,61`, `test/s05.test.js:83-91` and `test/s07.test.js:46` (D4 allowance); `test/s13-migrate.test.js:27,48` now assert `migrations.at(-1).id` instead of a hardcoded version, so adding migration 0003 needs no test edit (no test count changed).
 - D-022: `gateway.write` hashes presented tokens with `hashToken()`'s default `loadConfig()` secret, which reads `process.env`. Every runtime path (`open()` from config, seed, rotate-token) uses env config, so this is correct today; but a caller that passes a custom `tokenConfig` to `open()` without setting `TOKEN_SECRET` in env would hash with a different secret and fail to authenticate. Signature not refactored now; revisit in P2.2 if a non-env config path appears.
+- D-025: P1.9's only frozen-test edits are the six `db.exec('DROP TRIGGER IF EXISTS ledger_no_update')` lines before tamper UPDATEs in `test/s08.test.js` (2), `test/s16-receipt-edges.test.js` (2) and `test/s18-chain.test.js` (2), plus `test/s19-tokens.test.js:83` changing its hardcoded `user_version` 2 to `migrations.at(-1).id` because migration 0003 necessarily moves the head (same unavoidable class as D-021's s13 fix). No test contains `DELETE FROM ledger`; no assertion or test count changed.

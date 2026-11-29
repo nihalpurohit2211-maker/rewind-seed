@@ -87,3 +87,16 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 
 <!-- correction 2026-11-29: T-P1.8 sha b94e553 -> 3c84f3a after reviewer fix; agents.js/repair.js now source tokens from FIXTURE_TOKENS, s13 asserts the dynamic schema head, D-022 records the tokenConfig/secret limit. Gate unchanged: pass 4 / pass 81, fail 0. -->
 
+- T-P1.9 — PASS — cb84ddc
+  - gate: `node scripts/gate.mjs "npm test && npm run mcp-smoke && npm run golden-check" "pass 84" "fail 0" "mcp-smoke: 4/4" "golden: ok"` → pass 84, fail 0, mcp-smoke: 4/4, golden: ok
+  - did: added migration 0003 append-only triggers, src/reset.js (VACUUM INTO archive + one-transaction rebuild), ALLOW_RESET gating in tools, and test/s20-reset.test.js (3 tests); dropped the trigger in the s08/s16/s18 tamper tests
+  - decided: D-023, D-024, D-025
+  - next: P2.1
+
+## Checkpoint — sitting boundary after P1.9
+- tasks done: P0.1, P1.1-P1.9 (P0.2 SKIPPED: docker absent)
+- gates green: last full gate `pass 84 · fail 0 · mcp-smoke: 4/4 · golden: ok` → GATE PASS
+- BLOCKED: none
+- remaining: 12 tasks, P2.1 through P5.2 (est. ~700 min)
+- next command: `node scripts/gate.mjs "node --input-type=module -e \"import('@modelcontextprotocol/server').then(m=>{if(typeof m.createMcpHandler!=='function')process.exit(1);console.log('sdk-ok')})\"" "sdk-ok"`
+
