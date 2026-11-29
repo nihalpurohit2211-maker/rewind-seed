@@ -9,3 +9,13 @@ Append only. The ◆ tasks' numbered plans and the root cause of failed gates. B
 5. Side effect: existing seeded DBs (v0, 10 tables) are adopted in place with no data loss; `:memory:` skips WAL only.
 6. Trade-off: WAL leaves `-wal`/`-shm` files beside file DBs; tests must close every DB so temp dirs can be removed.
 7. Test 5 passes a custom `list` whose `up` creates a table then throws, proving the version stays 0 and no partial table remains.
+
+## P1.4 — atomic repair
+1. Assumption: better-sqlite3 nests the gateway's `.immediate()` write transaction as a savepoint inside an outer `db.transaction(...)`, so an inner abort unwinds the whole repair.
+2. Wrap the existing body in `repairAtomic(db, alertId)` and call it once via `db.transaction(...)()`; keep the exported `repair(db, alertId)` name, signature and result shape.
+3. Log `repair.done` only after the transaction returns (commit), so a rolled-back repair emits no success line; include `seqs` as the write seqs.
+4. Trade-off: the alert lookup and window-head read now run inside the transaction too — harmless, they are reads.
+5. `tools.js` maps a thrown repair to `fail('repair failed and was rolled back: <msg>')`; pre-checks (missing/closed alert) keep their existing messages.
+6. Test 1 injects a BEFORE INSERT trigger on `ledger` for `AG-REPAIR`/`tax`; the tax write is seq 31, after qty and net, so its abort proves earlier writes also roll back (count stays 28, incidents empty).
+7. Test 2 drops the trigger and re-repairs the same world: seqs 29–32, 15/3/1/0, seven rules pass, PAY-1042 95580, `verifyReceipt(1,32)` ok.
+8. Test 3 calls the `rollback_agent` handler the way `mcp.js` does (`tool.handler(db, args)`), with the trigger present.

@@ -221,7 +221,7 @@ function rollbackAgent(db, args = {}) {
   try {
     result = repair(db, String(alertId));
   } catch (err) {
-    return fail(`Could not repair alert ${alertId}: ${err.message}`);
+    return fail(`repair failed and was rolled back: ${err.message}`);
   }
 
   const text =

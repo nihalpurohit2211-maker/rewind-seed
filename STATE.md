@@ -23,6 +23,12 @@ DEPLOY_URL=PENDING_HUMAN
 ## resume
 P1.4 — node scripts/gate.mjs "node --test test/s15-repair-atomic.test.js && npm test" "pass 3" "pass 64" "fail 0"
 
+### P1.4 plan
+1. Wrap the whole repair body in one `db.transaction(...)()` (gateway writes nest as savepoints).
+2. Log `repair.done` after commit only, with alert_id/seqs/preserved/recomputed/repaired/lost.
+3. Map a thrown repair in `rollback_agent` to `repair failed and was rolled back: <msg>`.
+4. Three tests: injected tax trigger aborts repair and leaves 28 rows / open alerts / no incident; drop trigger then repair gives 29–32 and 15/3/1/0; tool handler reports `isError`.
+
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
 - D-012: `docker` absent → P0.2 gate SKIPPED; P4.2/P4.3 will take the plan's SKIPPED paths; P4.1 writes the Dockerfile but skips its gate.

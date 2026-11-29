@@ -19,6 +19,7 @@ import { write } from './gateway.js';
 import { evaluateWrite } from './alerts.js';
 import { rules } from './rules.js';
 import { mintReceipt } from './receipt.js';
+import { log } from './log.js';
 
 // AG-REPAIR is the sole actor for repair writes (spec §3).
 const REPAIR_TOKEN = 'tok_repair_9b17';
@@ -98,6 +99,25 @@ function hasWindowRow(db, entity, field, fromSeq, toSeq) {
  * }}
  */
 export function repair(db, alertId) {
+  const result = db.transaction(() => repairAtomic(db, alertId))();
+
+  // Reached only once the transaction has committed: the restore, the replay,
+  // every alert close, the incident row and the receipt all landed together.
+  log('info', 'repair.done', {
+    alert_id: result.alert_id,
+    seqs: result.writes.map((row) => row.seq),
+    preserved: result.preserved,
+    recomputed: result.recomputed,
+    repaired: result.repaired,
+    lost: result.lost,
+  });
+
+  return result;
+}
+
+// The all-or-nothing body of repair(). It never catches what it writes: any
+// throw unwinds the whole transaction in repair().
+function repairAtomic(db, alertId) {
   const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(alertId);
   if (!alert) {
     throw new Error(`repair: unknown alert "${alertId}"`);
