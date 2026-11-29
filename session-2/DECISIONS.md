@@ -187,3 +187,27 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: a literal one-to-one object shape shared by both callers.
   - reversible: yes (split into two functions or return `{ health, report }`).
 
+- D-034 — run-seam enumerates seam files because cmd.exe does not glob (P3.1)
+  - context: `node --test seam/*.seam.mjs` relies on shell glob expansion; Windows cmd passes the literal pattern.
+  - options: rely on the shell glob | add a Node glob dependency | readdirSync + sort and pass explicit paths
+  - chose: `scripts/run-seam.mjs` reads `seam/`, keeps `.seam.mjs`, sorts, and passes absolute paths to `node --test --test-concurrency=1`.
+  - because: no new dependency and a deterministic 00,01,… order; counter-argument: the runner now knows the seam directory layout.
+  - gave up: a one-line npm script with a glob.
+  - reversible: yes.
+
+- D-035 — stop() uses the dev shutdown route on win32, explicit SIGKILL, bounded exit wait (P3.1)
+  - context: Windows cannot deliver a catchable SIGTERM to a console child, and bare `child.kill()` defaults to SIGTERM on POSIX, so it is not a force-kill there.
+  - options: bare kill for both | POSIX-only seam tests | POST `/__shutdown` on win32, `kill('SIGTERM')` on POSIX, `kill('SIGKILL')` for SIGKILL
+  - chose: `stop(h,'SIGTERM')` POSTs `/__shutdown` with the admin bearer on win32 and awaits the exit, kills with the given signal on POSIX, and uses `kill('SIGKILL')` for SIGKILL; `waitExit` caps the wait at 12 s then force-kills.
+  - because: it exercises the real graceful shutdown on this host and keeps P3.3's `signal: SIGKILL` observable on POSIX; counter-argument: the SIGKILL branch passes `'SIGKILL'` rather than the plan's bare `kill()`.
+  - gave up: a single stop implementation across platforms.
+  - reversible: yes.
+
+- D-036 — operator scripts silence the log sink so stdout is exactly their result line (P3.1)
+  - context: `gateway.write` emits `write.ok`/`write.rejected` through `log()` at info level, which would prepend JSON log lines to probe-write's `{"ok":…}` and hammer's `{"written":…}`.
+  - options: leave logs and have callers parse the last line | set `LOG_LEVEL=error` in the spawn env | call `setSink(() => {})` in the scripts
+  - chose: `setSink(() => {})` at the top of probe-write and hammer, as `src/cli.js` does (D-020); try-tamper and dump-ledger use better-sqlite3 directly and emit nothing else.
+  - because: each script's stdout contract is one machine-readable line; counter-argument: the scripts can no longer surface an operational log line.
+  - gave up: log visibility inside these probes.
+  - reversible: yes.
+

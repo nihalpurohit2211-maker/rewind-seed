@@ -124,3 +124,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-031 (dev-only shutdown route), D-032 (process-wide counters), D-033 (non-enumerable health report for the tool)
   - next: P3.1
 
+- T-P3.1 — PASS — c4434c4
+  - gate: `node scripts/gate.mjs "node --test seam/00-harness.seam.mjs" "pass 1" "fail 0"` → pass 1, fail 0, GATE PASS; `node scripts/run-seam.mjs process` → pass 1, fail 0
+  - did: added seam/harness.mjs + seam/00-harness smoke, scripts/run-seam.mjs, probe-write.js, hammer.mjs, try-tamper.mjs, dump-ledger.mjs
+  - decided: D-034, D-035, D-036
+  - next: P3.2
+
