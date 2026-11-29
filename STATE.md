@@ -23,6 +23,7 @@ P4.1 | SKIPPED | b82e9f366e9e26f638b7e3268153fc3b2b2e9b5e
 P4.2 | SKIPPED | 0f714a0045a3694c843ec6c6417697a615db1768
 P4.3 | SKIPPED | bfaef3dcad727ef3c0f2435492632ea65888dff5
 P5.1 | PASS | dde516123f8e34214de54bcda5fb04fac026464a
+P5.2 | PASS | d360d86
 
 ## failures
 
@@ -38,7 +39,10 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P5.2 — clean-clone npm ci && npm run verify:all (pass 89, mcp-smoke 4/4, golden ok, pass 10, fail 0); tag v1.0.0-prod
+DONE
+- proven: a fresh `git clone --branch task/p52` + `npm ci` + `npm run verify:all` -> pass 89 / mcp-smoke 4/4 / golden ok / seam pass 10 / fail 0; demo contract (BillingBot seq 10 conf 1.0, repair seq 29-32, 15/3/1/0, receipt 32 verified), tamper at seq 12, restart, auth and concurrency all green.
+- not proven: `DOCKER=absent` -> `npm run test:seam:container` not run, so P4.1's container gate and P4.2 container mode are unproven; `FLY=absent` -> P4.3 SKIPPED, `DEPLOY_URL=PENDING_HUMAN` (no live /health or post-deploy proof).
+- env: SDK=ok, SCHEMA_BRIDGE=zod; release tags `v1.0.0-prod` and `ck-3` on the release commit.
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
@@ -56,3 +60,5 @@ P5.2 — clean-clone npm ci && npm run verify:all (pass 89, mcp-smoke 4/4, golde
 - D-042: P4.2 also removes `scripts/run-seam.mjs`'s `container mode requires P4.2` placeholder (the file list named only `seam/harness.mjs`), because the plan's own `npm run test:seam:container` gate is unreachable otherwise; the harness container branch is the substance. DOCKER=absent, so the gate is SKIPPED.
 - D-045: container mode bridges host export files via `docker cp` (running container) / read-only directory mount (stopped one-shot) and runs hammer children via `docker exec`, so S2.2's `rows.json` and S5's four hammer processes cross the host/container boundary without host DB access; the container gate remains SKIPPED (`DOCKER=absent`) and R3 is unproven on this host.
 - D-046: P4.3 SKIPPED — `FLY=absent` (D-012). `fly.toml`, `seam/post-deploy.mjs` and `DEPLOY.md` are written and sanity-checked, `DEPLOY_URL=PENDING_HUMAN`, and no `fly` command was run (no deploy, no auth probe).
+- D-048: the P5.2 clean-clone gate clones `--branch task/p52` from the worktree, not the plan's bare `git clone .` (which would clone `main`); the container/Fly paths remain unproven (`DOCKER=absent`, `FLY=absent`). See DECISIONS.md D-048.
+- D-049: `package-lock.json`'s better-sqlite3 entry gains `"gypfile": false` so `npm ci` loads the tarball's bundled prebuild instead of running `node-gyp rebuild` (which fails without Visual Studio on this host). No dependency or dev dependency was added; `npm install` already skipped the build. See DECISIONS.md D-049.

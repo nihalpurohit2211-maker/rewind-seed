@@ -184,3 +184,17 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - did: rewrote README (T§0 sentence, Run, Tools, demo/payment/trap, Verify, Deploy, Configuration, eight verbatim limits); wrote DEMO.md (six beats, 180 s), JUDGE.md (six Q), scripts/check-docs.mjs
   - decided: D-047
   - next: P5.2
+
+- T-P5.2 — PASS — d360d86
+  - gate: fresh `git clone --branch task/p52` -> `npm ci` -> `npm run verify:all` -> pass 89, mcp-smoke: 4/4, golden: ok, seam pass 10, fail 0
+  - did: proved a stranger runs everything from a fresh clone; added `"gypfile": false` to the better-sqlite3 lock entry so `npm ci` uses the tarball's bundled prebuild (npm 11.16.0 ran node-gyp otherwise); tagged `v1.0.0-prod` + `ck-3`
+  - decided: D-048 (clone `--branch task/p52`), D-049 (lockfile gypfile:false)
+  - not proven: `DOCKER=absent` -> container seam unproven; `FLY=absent` -> P4.3 SKIPPED
+  - next: DONE
+
+## Checkpoint — sitting boundary after P5.2 (final)
+- tasks done: P0.1, P1.1-P1.9, P2.1-P2.3, P3.1-P3.4, P5.1, P5.2; SKIPPED: P0.2, P4.1, P4.2, P4.3
+- gates green: clean-clone `npm ci && npm run verify:all` -> pass 89, mcp-smoke: 4/4, golden: ok, seam pass 10, fail 0; `node scripts/check-docs.mjs` -> docs: ok
+- BLOCKED: none; SKIPPED: P0.2/P4.1/P4.2 (`DOCKER=absent`), P4.3 (`FLY=absent`, `DEPLOY_URL=PENDING_HUMAN`)
+- remaining: 0
+- next command: `DONE` (release tags `v1.0.0-prod`, `ck-3`)

@@ -291,3 +291,20 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: a single source of truth for the limit text (PLAN.md is frozen, so the copy is stable).
   - reversible: yes (parse PLAN.md or hardcode prefixes instead).
 
+- D-048 — the clean-clone gate clones `--branch task/p52`, and the container/Fly paths stay unproven (P5.2)
+  - context: PLAN.md P5.2's gate is `git clone -q . "$D"`; run from a git worktree that bare clone copies the repository's default branch (`main`), not the branch under test, so it would prove the wrong tree. `DOCKER` and `FLY` are absent on this host.
+  - options: bare `git clone .` (proves `main`, not this branch) | `git clone --branch task/p52 <worktree> <temp>` | clone from the remote.
+  - chose: `git clone -q --branch task/p52 <worktree path> <temp>`, then `npm ci && npm run verify:all` in that fresh tree.
+  - because: it proves exactly the branch being released; counter-argument: the plan's literal command is branch-agnostic, but in a worktree it silently proves the wrong commit.
+  - gave up: byte-literal reproduction of the plan's gate command.
+  - reversible: yes.
+  - unproven: `DOCKER=absent` -> `npm run test:seam:container` never ran, so P4.1's container gate and P4.2's container mode are unproven; `FLY=absent` -> P4.3 SKIPPED and `DEPLOY_URL=PENDING_HUMAN`, so no live `/health` or `seam/post-deploy.mjs` proof.
+
+- D-049 — record `"gypfile": false` in the better-sqlite3 lock entry so `npm ci` loads the bundled prebuild (P5.2)
+  - context: better-sqlite3 13.2.0 ships prebuilt binaries in its tarball and declares `gypfile:false`, but npm 11.16.0's `npm ci` builds the tree from `package-lock.json`, where that flag is absent, so it falls back to `node-gyp rebuild` and fails on a host without Visual Studio; `npm install` reads the registry metadata (which has `gypfile:false`) and skips the build.
+  - options: `.npmrc` with `ignore-scripts=true` (disables every package's scripts) | add `"gypfile": false` to the lock entry | leave `npm ci` broken and prove the clone with `npm ci --ignore-scripts`.
+  - chose: add `"gypfile": false` to `packages["node_modules/better-sqlite3"]` in `package-lock.json`.
+  - because: it is the one-field fix that makes the plan's exact `npm ci` load the tarball's bundled win32-x64 prebuild, with no dev dependency and no behaviour change for any other package; counter-argument: hand-editing a lockfile is unusual, but the field mirrors the package's own manifest and `npm ci` validates the lock against `package.json` without complaint.
+  - gave up: regenerating the lockfile (npm strips the field again, so the failure would return).
+  - reversible: yes.
+
