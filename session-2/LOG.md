@@ -28,3 +28,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - next: P1.1
 
 <!-- correction 2026-11-29: S1 entry restored after accidental overwrite; P0.1/P0.2 shas corrected after amend (2b054b8→0c749dd, eb82a7a→887f957). -->
+
+- T-P1.1 — PASS — 9bd6e62
+  - gate: `node scripts/gate.mjs "node --test test/s12-config.test.js && npm test" "pass 4" "pass 53" "fail 0"` → pass 4 / pass 53, fail 0, GATE PASS
+  - did: added src/config.js, src/log.js, .env.example, test/s12-config.test.js (4 tests)
+  - decided: none (PLAN.md §P1.1 code followed verbatim)
+  - next: P1.2

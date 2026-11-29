@@ -3,6 +3,7 @@
 ## tasks
 P0.1 | PASS | 0c749dd
 P0.2 | SKIPPED | 887f957
+P1.1 | PASS | 9bd6e62
 
 ## failures
 
@@ -18,7 +19,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.1 — node scripts/gate.mjs "node --test test/s12-config.test.js && npm test" "pass 4" "pass 53" "fail 0"
+P1.2 — node scripts/gate.mjs "node --test test/s13-migrate.test.js && npm test" "pass 5" "pass 58" "fail 0"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
