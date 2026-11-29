@@ -162,12 +162,23 @@ export const rules = [
     fields: ['amount'],
     field: 'amount',
     check(db, entity) {
-      const world = loadInvoice(db, entity);
+      // A payment write names the payment, not the invoice it settles. Resolve
+      // PAY- -> its invoice so a direct check counts the same rows health and
+      // alerts would. A payment with no row (or no invoice) judges nothing.
+      let invoiceId = entity;
+      if (entity.startsWith('PAY-')) {
+        const payment = db
+          .prepare('SELECT invoice_id FROM payments WHERE id = ?')
+          .get(entity);
+        if (!payment?.invoice_id) return { pass: true, detail: 'no payment row' };
+        invoiceId = payment.invoice_id;
+      }
+      const world = loadInvoice(db, invoiceId);
       if (!world) return { pass: true, detail: 'no invoice row' };
       const { n } = db
         .prepare('SELECT COUNT(*) AS n FROM payments WHERE invoice_id = ?')
-        .get(entity);
-      return { pass: n <= 1, detail: `${n} payment(s) against ${entity}` };
+        .get(invoiceId);
+      return { pass: n <= 1, detail: `${n} payment(s) against ${invoiceId}` };
     },
   },
   {
