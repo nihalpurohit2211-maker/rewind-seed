@@ -40,7 +40,7 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - T-P1.2 — PASS — e624548
   - gate: `node scripts/gate.mjs "node --test test/s13-migrate.test.js && npm test" "pass 5" "pass 58" "fail 0"` → pass 5 / pass 58, fail 0, GATE PASS
   - did: added src/migrate.js, migrations/0001_baseline.js, migrations/index.js; db.js now runs migrate with WAL, busy_timeout, synchronous=FULL; test/s13-migrate.test.js (5 tests)
-  - decided: none (PLAN.md ��P1.2 code followed verbatim)
+  - decided: none (PLAN.md §P1.2 code followed verbatim)
   - next: P1.3
 
 - T-P1.3 - PASS - 561b005

@@ -15,6 +15,8 @@ export const REJECTION_REASONS = Object.freeze({
   BAD_INPUT: 'bad_input',
 });
 
+const REJECTION_REASON_VALUES = new Set(Object.values(REJECTION_REASONS));
+
 function reject(reason, message) {
   const error = new Error(message);
   error.reason = reason;
@@ -85,6 +87,11 @@ const INTEGER_COLUMNS = new Set([
   'amount',
 ]);
 
+// Every column whose value must be numeric, whether it is stored as INTEGER or
+// REAL. The rates are REAL on purchase_orders (schema §5) but are validated
+// exactly like the integer money columns.
+const NUMERIC_COLUMNS = new Set([...INTEGER_COLUMNS, 'discount_rate', 'tax_rate']);
+
 function targetTableFor(entity, field) {
   // Spec gap #4: a note always lands in audit_notes, keyed by the ledger entity.
   if (field === 'note') return 'audit_notes';
@@ -144,6 +151,24 @@ function assertPermission(agent, table, tool, field) {
 function coerceValue(field, value) {
   if (value === null || value === undefined) return value;
   return INTEGER_COLUMNS.has(field) ? Number(value) : value;
+}
+
+// A numeric column accepts a finite number or a string that parses to one.
+// Empty/whitespace strings, booleans, and NaN/Infinity are bad input and are
+// rejected before the transaction opens.
+function assertNumericValue(entity, field, value) {
+  if (value === null || value === undefined) return;
+
+  const isEmptyString = typeof value === 'string' && value.trim() === '';
+  const isBoolean = typeof value === 'boolean';
+  const isFiniteNumber = !isEmptyString && !isBoolean && Number.isFinite(Number(value));
+
+  if (!isFiniteNumber) {
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: value "${value}" for ${entity}.${field} is not a number`
+    );
+  }
 }
 
 function defaultsFor(table, entity, field, value, source_doc, at) {
@@ -278,20 +303,16 @@ export function write(db, input, options = {}) {
     assertWritableColumn(table, field);
     assertPermission(agent, table, tool, field);
 
-    if (
-      INTEGER_COLUMNS.has(field) &&
-      value !== null &&
-      value !== undefined &&
-      Number.isNaN(Number(value))
-    ) {
-      throw reject(
-        REJECTION_REASONS.BAD_INPUT,
-        `gateway: value "${value}" for ${entity}.${field} is not a number`
-      );
+    if (NUMERIC_COLUMNS.has(field)) {
+      assertNumericValue(entity, field, value);
     }
   } catch (error) {
+    // Only a rejection we built is logged and annotated. An infrastructure or
+    // DB error carries no reason: rethrow it untouched so it is never mistaken
+    // for a bad_input rejection.
+    if (!REJECTION_REASON_VALUES.has(error?.reason)) throw error;
     log('warn', 'write.rejected', {
-      reason: error.reason ?? REJECTION_REASONS.BAD_INPUT,
+      reason: error.reason,
       agent_id: agent?.id,
       entity,
       field,
