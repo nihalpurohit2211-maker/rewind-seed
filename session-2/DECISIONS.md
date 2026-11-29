@@ -50,3 +50,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: the plan presumes they are already in the repo and later tasks cite them; counter-argument: it widens the baseline commit beyond the task's file list.
   - gave up: a minimal P0.1 diff.
   - reversible: yes (revert the paths in a later commit).
+
+- D-016 — state bookkeeping is a separate commit (P1.2 onward)
+  - context: a git commit cannot contain its own sha; amend rewrites the sha and makes STATE/LOG stale.
+  - options: record the pre-amend sha | amend and accept stale sha | task commit then a `chore(state)` commit
+  - chose: task commit with the exact plan subject, then a separate `chore(state): record <id>` commit.
+  - because: the recorded sha is the one a resume actually sees; counter-argument: it adds a commit per task.
+  - gave up: strictly one commit per task.
+  - reversible: yes (squash later).

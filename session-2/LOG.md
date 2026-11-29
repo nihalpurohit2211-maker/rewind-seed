@@ -34,3 +34,5 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - did: added src/config.js, src/log.js, .env.example, test/s12-config.test.js (4 tests)
   - decided: none (PLAN.md §P1.1 code followed verbatim)
   - next: P1.2
+
+<!-- correction 2026-11-29: T-P1.1 sha 9bd6e62 -> 45e7826 after amend; code and tests unchanged. From P1.2: task commit, then a separate chore(state) commit records the sha. -->

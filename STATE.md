@@ -3,7 +3,7 @@
 ## tasks
 P0.1 | PASS | 0c749dd
 P0.2 | SKIPPED | 887f957
-P1.1 | PASS | 9bd6e62
+P1.1 | PASS | 45e7826
 
 ## failures
 
@@ -27,3 +27,4 @@ P1.2 — node scripts/gate.mjs "node --test test/s13-migrate.test.js && npm test
 - D-013: session-1 artifacts (`report.md`, `session-rewind-1.md`) moved to `docs/session-1/`; `docs/session-1-export.md` kept.
 - D-014: `.opencode/` is orchestrator scaffolding (worktrees/state) and is gitignored; `session-2/` and `STATE.md` remain tracked.
 - D-015: session-2 bootstrap files (PLAN.md, AGENTS.md, EXECUTE-PROMPT.md, transfer.md, CONTEXT.md, CLAUDE-PROMPT.md, session-2/) were untracked at baseline; P0.1's commit adds them because the plan presumes they are already in the repo.
+- D-016: a commit cannot embed its own sha; from P1.2 onward each task makes its exact-subject commit first, then a separate `chore(state): record <id>` commit writes the real sha into STATE.md and LOG.md (no amend). P0.1/P0.2/P1.1 were amended and their recorded pre-amend shas are corrected by a `chore(state)` commit.
