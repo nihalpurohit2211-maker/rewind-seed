@@ -70,9 +70,9 @@ npm run verify:all
 npm run test:seam:container
 ```
 
-`npm run verify:all` is `npm test` (108 in-process tests — 89 original plus 19 Wave-1/2 regression tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
+`npm run verify:all` is `npm test` (109 in-process tests — 89 original plus 20 Wave-1/2 regression tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
 
-Local: `npm run verify:all` runs 108 in-process tests (89 original plus 19 Wave-1/2 regression tests) plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
+Local: `npm run verify:all` runs 109 in-process tests (89 original plus 20 Wave-1/2 regression tests) plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
 
 ## Deploy
 

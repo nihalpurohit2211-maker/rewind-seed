@@ -46,7 +46,7 @@ test('check(PAY-1042) fails when the invoice has two payments', async () => {
   const byPayment = rule.check(db, 'PAY-1042');
   assert.equal(byPayment.pass, false);
   assert.match(byPayment.detail, /INV-1042/);
-  assert.match(byPayment.detail, /2/);
+  assert.match(byPayment.detail, /\b2 payment/);
 
   const byInvoice = rule.check(db, 'INV-1042');
   assert.equal(byInvoice.pass, false);

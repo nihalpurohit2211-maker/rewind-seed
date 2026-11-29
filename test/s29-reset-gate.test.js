@@ -40,6 +40,20 @@ test('resetWorld without allow:true throws and leaves the ledger untouched', asy
   const afterRows = db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n;
   assert.equal(afterHead, beforeHead);
   assert.equal(afterRows, beforeRows);
+
+  // The refused reset must not have touched the append-only triggers either.
+  const triggers = db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('ledger_no_update','ledger_no_delete')"
+    )
+    .all();
+  assert.equal(triggers.length, 2);
+
+  // And an in-place UPDATE is still refused by the trigger's append-only rule.
+  assert.throws(
+    () => db.prepare('UPDATE ledger SET new = ? WHERE seq = ?').run('tampered', beforeHead),
+    /append-only/
+  );
 });
 
 test('resetWorld with allow:true archives and reseeds 9 rows with both triggers', async () => {

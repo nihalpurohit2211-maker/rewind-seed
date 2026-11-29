@@ -5,7 +5,8 @@
 // `@modelcontextprotocol/server` handler and puts the write-tool auth, request
 // size limit and content-type gate in front of it.
 //
-//   GET  /health          -> 200 health snapshot (?deep=1 verifies the chain)
+//   GET  /health          -> 200 health snapshot, or 503 when a deep probe
+//                            (?deep=1) finds a broken chain
 //   POST /__shutdown      -> 202 (development/test only; admin bearer)
 //   POST /mcp             -> buffered JSON-RPC, dual-era via the SDK handler
 //   POST /mcp/<secret>    -> same, with the admin token as a capability URL

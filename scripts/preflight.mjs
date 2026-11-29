@@ -38,6 +38,10 @@ import { createApp } from '../src/mcp.js';
 import { setSink } from '../src/log.js';
 
 const TOTAL = 8;
+// The exact number of in-process tests the suite must report; bump when a test
+// file is added or removed. A green `fail 0` is not enough: deleting a test
+// file lowers the pass count and must fail check 1.
+const EXPECTED_TESTS = 109;
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 
@@ -265,6 +269,13 @@ async function main() {
     }
     if (!Number.isInteger(testPass) || testPass < 1) {
       fail(1, 'tests', 'node --test printed no "pass N" line');
+    }
+    if (testPass !== EXPECTED_TESTS) {
+      fail(
+        1,
+        'tests',
+        `node --test reported pass ${testPass}, expected pass ${EXPECTED_TESTS}`
+      );
     }
     pass(1, 'tests', `${testPass} pass`);
 
