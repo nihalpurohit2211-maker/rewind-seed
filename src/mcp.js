@@ -25,8 +25,14 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import {
+  createMcpHandler,
+  McpServer,
+  hostHeaderValidationResponse,
+  originValidationResponse,
+} from '@modelcontextprotocol/server';
 import pkg from '../package.json' with { type: 'json' };
+import { ALLOWED_HOSTS, ALLOWED_ORIGINS } from './config.js';
 import { tools, WRITE_TOOLS } from './tools.js';
 import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
@@ -242,6 +248,19 @@ function authorize(req, pathSecret, config, messages) {
 
 async function handle(req, res, { config, handler, db, onShutdown }) {
   const protocol = protocolFor(req);
+
+  // DNS-rebinding guard (W1.1): reject a disallowed Host or Origin before any
+  // routing. A missing Host is 403, not a pass; a missing Origin is allowed
+  // because non-browser clients do not send one.
+  const headers = new Headers(req.headers);
+  const rejected =
+    hostHeaderValidationResponse({ headers }, ALLOWED_HOSTS) ||
+    originValidationResponse({ headers }, ALLOWED_ORIGINS);
+  if (rejected) {
+    req.resume();
+    await pipeResponse(res, rejected, protocol);
+    return;
+  }
 
   let url;
   try {

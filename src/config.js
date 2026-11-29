@@ -1,5 +1,21 @@
 import { dirname, join } from 'node:path';
 export const DEV_SECRET = 'dev-only-token-secret-not-for-production-0000';
+
+// DNS-rebinding protection: the only authorities this server answers for.
+// Host and Origin share the list; the SDK compares hostnames (port-agnostic),
+// and IPv6 entries keep their brackets.
+export const ALLOWED_HOSTS = Object.freeze([
+  'rewind-ledger.fly.dev',
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+]);
+export const ALLOWED_ORIGINS = Object.freeze([
+  'rewind-ledger.fly.dev',
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+]);
 const bool = (v, d) => (v === undefined || v === '' ? d : ['1', 'true', 'yes'].includes(String(v).toLowerCase()));
 export function loadConfig(env = process.env) {
   const errors = [];
