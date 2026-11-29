@@ -46,7 +46,7 @@ W3.4 | PASS | 0db6d8f + tag v1.1.0-demo
 ## failures
 
 ## env
-SESSION_DIR=session-2
+SESSION_DIR=session-4
 DOCKER=absent
 CI=github-actions
 FLY=present
