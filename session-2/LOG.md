@@ -77,3 +77,5 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-020 (golden-check runs with LOG_LEVEL=error on this host)
   - next: P1.8
 
+<!-- correction 2026-11-29: T-P1.7 recorded sha 5909b03 -> 9a0abfa; the demo-log fix silences the log sink in src/cli.js and the gate passes bare with no LOG_LEVEL prefix. D-020 records the real decision. -->
+

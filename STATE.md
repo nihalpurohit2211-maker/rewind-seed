@@ -9,7 +9,7 @@ P1.3 | PASS | 3935642
 P1.4 | PASS | 4c15505ab4534a252ac91d4c13c77d0f89ab49f7
 P1.5 | PASS | ca71434
 P1.6 | PASS | aee09f9
-P1.7 | PASS | 5909b03
+P1.7 | PASS | 9a0abfa
 
 ## failures
 
@@ -35,3 +35,4 @@ P1.8 — node scripts/gate.mjs "node --test test/s19-tokens.test.js && npm test"
 - D-015: session-2 bootstrap files (PLAN.md, AGENTS.md, EXECUTE-PROMPT.md, transfer.md, CONTEXT.md, CLAUDE-PROMPT.md, session-2/) were untracked at baseline; P0.1's commit adds them because the plan presumes they are already in the repo.
 - D-016: a commit cannot embed its own sha; from P1.2 onward each task makes its exact-subject commit first, then a separate `chore(state): record <id>` commit writes the real sha into STATE.md and LOG.md (no amend). P0.1/P0.2/P1.1 were amended and their recorded pre-amend shas are corrected by a `chore(state)` commit.
 - D-018: plan listed 7 assertions under "(6)"; grouped invalid-window assertions to honour the gate's `pass 6`.
+- D-020: `npm run demo` is the human interface → `src/cli.js` silences the log sink with `setSink(() => {})` before opening the DB, so the transcript is clean bare; tests set their own sink.
