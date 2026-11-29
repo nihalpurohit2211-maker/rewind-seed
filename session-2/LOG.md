@@ -49,3 +49,7 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-017 (bad_input numeric guard; quarantined maps to status != active)
   - note: the rolled-back INV-1042.qty assertion is 40 (set by seq 6), not the "6" in the task prompt
   - next: P1.4
+
+<!-- correction: P1.2 journal encoding repaired; P1.3 follow-up 3935642 below. -->
+<!-- correction 2026-11-29: P1.3 follow-up fix 3935642 tightened the bad_input guard (REAL rates, empty string, booleans, non-finite) and repaired the P1.2 journal encoding; gate pass 3 / pass 61, fail 0. -->
+
