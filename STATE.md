@@ -7,6 +7,7 @@ P1.1 | PASS | 45e7826
 P1.2 | PASS | e624548
 P1.3 | PASS | 3935642
 P1.4 | PASS | 4c15505ab4534a252ac91d4c13c77d0f89ab49f7
+P1.5 | PASS | ca71434
 
 ## failures
 
@@ -22,7 +23,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.5 — node scripts/gate.mjs "node --test test/s16-receipt-edges.test.js && npm test" "pass 6" "pass 70" "fail 0"
+P1.6 — node scripts/gate.mjs "node --test test/s17-counterfactual.test.js && npm test" "pass 3" "pass 73" "fail 0"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
@@ -31,3 +32,4 @@ P1.5 — node scripts/gate.mjs "node --test test/s16-receipt-edges.test.js && np
 - D-014: `.opencode/` is orchestrator scaffolding (worktrees/state) and is gitignored; `session-2/` and `STATE.md` remain tracked.
 - D-015: session-2 bootstrap files (PLAN.md, AGENTS.md, EXECUTE-PROMPT.md, transfer.md, CONTEXT.md, CLAUDE-PROMPT.md, session-2/) were untracked at baseline; P0.1's commit adds them because the plan presumes they are already in the repo.
 - D-016: a commit cannot embed its own sha; from P1.2 onward each task makes its exact-subject commit first, then a separate `chore(state): record <id>` commit writes the real sha into STATE.md and LOG.md (no amend). P0.1/P0.2/P1.1 were amended and their recorded pre-amend shas are corrected by a `chore(state)` commit.
+- D-018: plan listed 7 assertions under "(6)"; grouped invalid-window assertions to honour the gate's `pass 6`.

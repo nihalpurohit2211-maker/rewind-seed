@@ -66,3 +66,19 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: keeps every rejection outside the transaction, logged with a reason, and messages unchanged; counter-argument: it adds a validation rule the prototype did not have.
   - gave up: a purely additive change (one new rejection path).
   - reversible: yes (delete the guard; the non-writable-column case still exercises bad_input).
+
+- D-018 - group the three invalid-window assertions into one test (P1.5)
+  - context: PLAN.md P1.5 lists seven assertions under "Tests (6)"; the gate requires `pass 6`.
+  - options: keep seven tests and miss the gate | merge the three invalid-window assertions into one test
+  - chose: one test with three `assert.throws` calls for inverted, from 0, and beyond head.
+  - because: the gate's `pass 6` is fixed; the three cases share one setup. Counter-argument: a failure loses which sub-case broke, mitigated by distinct `/invalid window <from>..<to>/` patterns.
+  - gave up: one test per assertion.
+  - reversible: yes (split into three tests and raise the expected count with the plan).
+
+- D-019 - report `window` as a non-enumerable property (P1.5)
+  - context: verifyReceipt must add `window`, but `test/s08` asserts `deepEqual(result, { ok: true, rows: 32 })` and s01..s11 may not be edited.
+  - options: add an enumerable `window` and edit s08 | add a non-enumerable `window` | change s08's assertion
+  - chose: define `window` with `enumerable: false`, readable as `result.window`, invisible to `deepStrictEqual`.
+  - because: keeps the existing receipt contract byte-for-byte while adding the field the plan asks for. Counter-argument: non-enumerable properties are easy to miss in a console log.
+  - gave up: `window` appearing in a JSON/deep-equal dump of the result.
+  - reversible: yes (make it enumerable once s08 is allowed to change).

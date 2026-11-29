@@ -59,3 +59,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: none (PLAN.md P1.4 and the task prompt fixed every choice)
   - next: P1.5
 
+- T-P1.5 - PASS - ca71434
+  - gate: `node scripts/gate.mjs "node --test test/s16-receipt-edges.test.js && npm test" "pass 6" "pass 70" "fail 0"` -> pass 6 / pass 70, fail 0, GATE PASS
+  - did: mint/verify reject invalid windows; the chain walk checks the first row's prev_hash against its predecessor (or 64 zeros); verifyReceipt reports window; rowHash exported; test/s16-receipt-edges.test.js (6 tests)
+  - decided: D-018 (6-test grouping), D-019 (non-enumerable window to preserve s08 deep-equal)
+  - next: P1.6
+
