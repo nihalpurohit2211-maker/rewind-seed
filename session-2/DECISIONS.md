@@ -42,3 +42,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: worktrees are machine-local and must not leak into history; counter-argument: shared PLAN/HANDOFF copies are no longer versioned.
   - gave up: versioning orchestrator scaffolding.
   - reversible: yes (remove the ignore line).
+
+- D-015 — session-2 bootstrap files were untracked at baseline (P0.1)
+  - context: session-2 bootstrap files (PLAN.md, AGENTS.md, EXECUTE-PROMPT.md, transfer.md, CONTEXT.md, CLAUDE-PROMPT.md, session-2/) were untracked at baseline; P0.1's commit adds them because the plan presumes they are already in the repo.
+  - options: leave them untracked | commit them in P0.1 | commit them separately
+  - chose: commit them as part of P0.1's baseline commit.
+  - because: the plan presumes they are already in the repo and later tasks cite them; counter-argument: it widens the baseline commit beyond the task's file list.
+  - gave up: a minimal P0.1 diff.
+  - reversible: yes (revert the paths in a later commit).

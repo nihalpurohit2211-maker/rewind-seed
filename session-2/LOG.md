@@ -9,14 +9,22 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - next: P0.2
 -->
 
-- T-P0.1 — PASS — 2b054b8
+- S1 (planning, not execution) — PLAN DELIVERED — 43fbdcd
+  - did: audited Claude's PLAN.md against transfer.md and CONTEXT.md, corrected it, added AGENTS.md and the cold-start prompt
+  - decided: D-001 … D-010 (see DECISIONS.md); PLAN.md §3 carries D1–D16
+  - not done: nothing has run against the prototype repo; every number here is still its claim
+  - next: P0.1, in a fresh session, via EXECUTE-PROMPT.md
+
+- T-P0.1 — PASS — 0c749dd
   - gate: `node scripts/gate.mjs "npm run verify" ...` → pass 49, fail 0, mcp-smoke: 4/4, golden: ok
   - did: moved session-1 docs, added gate.mjs/gate.sh, engines, STATE.md, gitignore
   - decided: D-011, D-012, D-013, D-014
   - next: P0.2
 
-- T-P0.2 — SKIPPED — eb82a7a
+- T-P0.2 — SKIPPED — 887f957
   - gate: skipped (docker absent)
   - did: recorded DOCKER=absent and P0.2 SKIPPED in STATE.md
   - decided: D-012
   - next: P1.1
+
+<!-- correction 2026-11-29: S1 entry restored after accidental overwrite; P0.1/P0.2 shas corrected after amend (2b054b8→0c749dd, eb82a7a→887f957). -->
