@@ -180,3 +180,21 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - next command: `npm run verify:all`
 
 - post-tag commits: T6 (98f672e, deep-health 503), T1 (d8442cc, CI preflight + image deep probe), T3 (a23b267, landing POST label), T4 (ac474ac, count pin), T5 (2a6c0ad, this journal), T2 (62f970c, docs navigation + DEPLOY truth), T2b (62a05c2, separate live/completed proof + count 109); the tag is re-pointed at the final HEAD so the release includes them.
+
+- T7 — PASS — 51114da
+  - gate: `node scripts/check-docs.mjs` → docs: ok; `Select-String DONE.md -Pattern '^\| [1-7] '` → 7
+  - did: recorded the polish round in DONE.md (commit rows, why, tag note, live re-probe)
+  - decided: none
+  - next: re-tag v1.1.0-demo at the final HEAD and push
+
+- correction (append-only, not a rewrite) — the T2/T2b shas above (`62f970c`, `62a05c2`) were the pre-rebase commits; the shas that landed on main are `078ad59` (T2) and `2111258` (T2b). Both merge commits are identical in content to the reviewed branches.
+  - also: the LOG's W3.4 sha is `434451b` (tag target at close); the tag now targets `51114da`.
+  - also: the tree is at 109 tests, not 108; DONE.md row 1 and the submission table carry 109.
+
+## Checkpoint — final (after T7)
+- tasks done: W1.1, W1.1b, W1.2, W1.3, W1.6, W1.4, W1.5, W1.7, W2.1, W2.1b, W2.2, W2.3, W2.3b, W2.4, W2.5, W2.5b, W3.2, WAVE4, W3.1, W3.3 (BLOCKED), W3.4, T1, T3, T4, T6, T5, T5b, T2, T2b, T7
+- gates green: 109 tests, smoke 4/4, golden ok, seam 10/10, preflight PASS 8/8 (pinned), docs ok, live probes
+- BLOCKED: W3.3 submission — the external form URL is not in the repo
+- remaining: upload demo.mp4, file the form, paste the URL into DONE.md
+- release: `v1.1.0-demo` targets the final HEAD `51114da`
+- next command: `npm run verify:all`

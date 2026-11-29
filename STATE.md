@@ -42,6 +42,13 @@ WAVE4 | PASS | 49c1dd9
 W3.1 | PASS | ab44be9
 W3.3 | BLOCKED | external form URL
 W3.4 | PASS | 434451b (tag v1.1.0-demo)
+T6 | PASS | 98f672e
+T1 | PASS | d8442cc
+T3 | PASS | a23b267
+T4 | PASS | ac474ac
+T5 | PASS | 20ca5b5
+T2 | PASS | 2111258
+T7 | PASS | 51114da
 
 ## failures
 
@@ -58,13 +65,16 @@ DEPLOY_APP=rewind-ledger
 DEPLOY_URL=https://rewind-ledger.fly.dev
 
 ## resume
-DONE at `v1.1.0-demo` (tag targets 434451b; the seven-binary table is in ab44be9).
+DONE at `v1.1.0-demo`, re-pointed at the polish-round HEAD `51114da`.
 - all seven GOAL binaries observed and recorded in DONE.md, except binary 7's submission half: the
   submission form URL is not in the repo, so filing needs the human's link. DONE.md holds the
   copy-paste submission table.
-- verification re-run at the tag: verify:all 108/108 + smoke 4/4 + golden ok + seam 10/10; preflight
-  PASS 8/8 twice; check-docs ok; live / 200, /proof 200, Origin evil 403, /health?deep=1 rows 28 /
-  alerts 2 / rules 2 / intact true.
+- verification on the final tree: verify:all 109/109 + smoke 4/4 + golden ok + seam 10/10; preflight
+  PASS 8/8 twice (pinned at 109); check-docs ok; live / 200 with `POST /mcp`, /proof 200,
+  Origin evil 403, /health?deep=1 200 rows 28 / alerts 2 / rules 2 / intact true; Fly check passing.
+- polish round (post-release): T6 deep `/health` 503 on a broken chain, T1 CI preflight + image deep
+  probe, T3 landing `POST /mcp`, T4 count pin, T5 session-4 journal, T2/T2b docs truth, T7 DONE record.
+  Three deploys this session; the last after T6/T1/T3.
 - deploy: `flyctl deploy --app rewind-ledger --ha=false --remote-only` (two deploys this session).
 - next: upload demo.mp4, file the form, paste the URL into DONE.md.
 
