@@ -4,11 +4,13 @@ Single machine, one SQLite file on one volume, HTTP health check, graceful
 `SIGTERM`, and a live restart proof. `fly.toml` is the manifest; this file is the
 runbook.
 
-> **Status on this host: unexecuted.** `FLY=absent` (no `flyctl`), so no command
-> below was run here. `STATE.md` records `DEPLOY_URL=PENDING_HUMAN` and `P4.3 |
-> SKIPPED`. Run this runbook on a machine with `flyctl` and a Fly account.
+## Status
 
-Do **not** use `fly launch`: it prompts and `--copy-config` copies another app's
+- Deployed: yes — https://rewind-ledger.fly.dev
+- App: rewind-ledger · Org: personal · Region: sin (bom retired) · Machine: 1 (shared-cpu-1x:256MB) · Volume: rewind_data 1 GB
+- Last proof: post-deploy: ok head=32 intact=true restarted=true
+
+`fly launch` is never used: it prompts and `--copy-config` copies another app's
 config. The commands below create the app explicitly.
 
 Set these once in the shell; the examples assume the repo root.
@@ -41,14 +43,14 @@ name unique per deployment. Keep the `.bak` only if you want to diff it.
 ## 2. Create the persistent volume
 
 The volume must exist before the first deploy, in the same region as
-`primary_region = "bom"`.
+`primary_region = "sin"`.
 
 ```bash
-fly volumes create rewind_data --region bom --size 1 --app "$APP" --yes
+fly volumes create rewind_data --region sin --size 1 --app "$APP" --yes
 ```
 
 ```powershell
-fly volumes create rewind_data --region bom --size 1 --app $APP --yes
+fly volumes create rewind_data --region sin --size 1 --app $APP --yes
 ```
 
 ## 3. Generate secrets and import them

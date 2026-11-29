@@ -35,13 +35,14 @@ BASH=absent
 SDK=ok
 SCHEMA_BRIDGE=zod
 NEEDS_BUILD_TOOLS=unknown
-DEPLOY_APP=
-DEPLOY_URL=PENDING_HUMAN
+DEPLOY_APP=rewind-ledger
+DEPLOY_URL=https://rewind-ledger.fly.dev
 
 ## resume
 DONE
 - proven: a fresh `git clone --branch task/p52` + `npm ci` + `npm run verify:all` -> pass 89 / mcp-smoke 4/4 / golden ok / seam pass 10 / fail 0; demo contract (BillingBot seq 10 conf 1.0, repair seq 29-32, 15/3/1/0, receipt 32 verified), tamper at seq 12, restart, auth and concurrency all green.
-- not proven: P0.2 SKIPPED (DOCKER=absent: Linux install proof not run); P4.1 gate SKIPPED and P4.2 container mode unproven (DOCKER=absent); P4.3 SKIPPED, DEPLOY_URL=PENDING_HUMAN (FLY=absent: no live /health or post-deploy proof).
+- not proven on this Windows host: P0.2 SKIPPED, and P4.1's local Docker build gate + P4.2 local container run remain unproven (`DOCKER=absent`);
+  but the container path is now exercised by GitHub Actions (`.github/workflows/verify.yml` job `container`), and the live Fly deploy IS proven (`post-deploy: ok head=32 intact=true restarted=true`).
 - env: SDK=ok, SCHEMA_BRIDGE=zod; release tags `v1.0.0-prod` and `ck-3` on the release commit.
 
 ## deviations
@@ -63,3 +64,6 @@ DONE
 - D-048: the P5.2 clean-clone gate clones `--branch task/p52` from the worktree, not the plan's bare `git clone .` (which would clone `main`); the container/Fly paths remain unproven (`DOCKER=absent`, `FLY=absent`). See DECISIONS.md D-048.
 - D-049: `package-lock.json`'s better-sqlite3 entry gains `"gypfile": false` so `npm ci` loads the tarball's bundled prebuild instead of running `node-gyp rebuild` (which fails without Visual Studio on this host). No dependency or dev dependency was added; `npm install` already skipped the build. See DECISIONS.md D-049.
 - D-050: session-1 artifacts moved to docs/session-1/ (agent.md, prompt.txt, OVERNIGHT-SPEC.md, rewind-case-file.pdf, session-1-export.md, overnight-STATE.md); .overnight/ removed; docs/README.md is the documentation map.
+- D-051: Fly region `bom` (Mumbai) is retired; `fly.toml primary_region` is `sin` (Singapore), the closest live region. Deviation from PLAN.md D14.
+- D-052: the account has one org, slug `personal` (display "Nihal Purohit"); no `nihal-purohit` org slug exists, so the app is owned by `personal`.
+- D-053: P4.3 executed for real (not SKIPPED): flyctl installed locally, image built by Fly's remote builder (`--remote-only`, so no local Docker), volume + secrets created, live restart proof passed.

@@ -60,13 +60,13 @@ npm run test:seam:container
 
 `npm run verify:all` is `npm test` (89 in-process tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
 
-Container mode (`npm run test:seam:container`) and the Fly deploy are unproven on this host: `DOCKER=absent` and `FLY=absent`. The process-mode seam suite (`npm run test:seam`) is green: 10 tests, 0 failures.
+Container mode (`npm run test:seam:container`) is unproven on this host: `DOCKER=absent`. The process-mode seam suite (`npm run test:seam`) is green: 10 tests, 0 failures. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
 
 ## Deploy
 
 `DEPLOY.md` is the runbook: one Fly machine, one volume, HTTP health check, graceful `SIGTERM`, a live restart proof, backup, rollback and credential rotation.
 
-Live URL: not deployed in this run, see `DEPLOY.md`.
+Live URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; `GET /health?deep=1` → `intact: true`).
 
 ## Configuration
 
