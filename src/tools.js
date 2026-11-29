@@ -18,14 +18,9 @@
 
 import { runScenario } from './agents.js';
 import { repair } from './repair.js';
-import { verifyChain } from './receipt.js';
-import { rules } from './rules.js';
 import { resetWorld } from './reset.js';
 import { loadConfig } from './config.js';
-
-// The entity the health check reports on. The seed always contains it; the
-// fallback keeps a reset/empty world from throwing.
-const HEALTH_ENTITY = 'INV-1042';
+import { systemHealth } from './health.js';
 
 const RESET_DISABLED = 'reset disabled (ALLOW_RESET=false)';
 
@@ -72,22 +67,11 @@ function listAgents(db) {
   return ok(text, { agents });
 }
 
-function getSystemHealth(db) {
-  const entity =
-    db.prepare('SELECT 1 AS present FROM invoices WHERE id = ?').get(HEALTH_ENTITY)
-      ? HEALTH_ENTITY
-      : db.prepare('SELECT id FROM invoices ORDER BY id LIMIT 1').get()?.id ?? null;
-
-  const evaluated = rules.map((rule) => {
-    const outcome = rule.check(db, entity);
-    return {
-      id: rule.id,
-      pass: outcome.pass,
-      detail: outcome.detail,
-    };
-  });
-
-  const ledger = verifyChain(db);
+function getSystemHealth(db, config = loadConfig()) {
+  // Deep: the tool has always reported the real chain state, not the cheap
+  // snapshot the HTTP route serves by default.
+  const health = systemHealth(db, config, { deep: true });
+  const { entity, evaluated, ledger } = health;
 
   const lines = [`REWIND system health${entity ? ` (${entity})` : ''}`];
   for (const row of evaluated) {
@@ -102,7 +86,12 @@ function getSystemHealth(db) {
     lines.push(`ledger: skipped (large, ${ledger.rows} rows)`);
   }
 
-  return ok(lines.join('\n'), { entity, rules: evaluated, ledger });
+  // `ledger.chain` is the raw verifyChain result, kept off the JSON surface.
+  return ok(lines.join('\n'), {
+    entity,
+    rules: evaluated,
+    ledger: ledger.chain ?? ledger,
+  });
 }
 
 function getAlerts(db) {
@@ -283,7 +272,7 @@ export const tools = [
     description: 'Evaluate the seven invoice invariants and report PASS/FAIL for each.',
     inputSchema: NO_ARGS,
     annotations: READ_ONLY,
-    handler: (db) => getSystemHealth(db),
+    handler: (db, args, config = loadConfig()) => getSystemHealth(db, config),
   },
   {
     name: 'get_alerts',

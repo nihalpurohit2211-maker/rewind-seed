@@ -5,7 +5,8 @@
 // `@modelcontextprotocol/server` handler and puts the write-tool auth, request
 // size limit and content-type gate in front of it.
 //
-//   GET  /health          -> 200 { status: 'ok', ok: true }
+//   GET  /health          -> 200 health snapshot (?deep=1 verifies the chain)
+//   POST /__shutdown      -> 202 (development/test only; admin bearer)
 //   POST /mcp             -> buffered JSON-RPC, dual-era via the SDK handler
 //   POST /mcp/<secret>    -> same, with the admin token as a capability URL
 //   GET  /mcp             -> 405 Allow: POST
@@ -29,6 +30,7 @@ import pkg from '../package.json' with { type: 'json' };
 import { tools, WRITE_TOOLS } from './tools.js';
 import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
+import { systemHealth } from './health.js';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -238,7 +240,7 @@ function authorize(req, pathSecret, config, messages) {
 // Routing
 // ---------------------------------------------------------------------------
 
-async function handle(req, res, { config, handler }) {
+async function handle(req, res, { config, handler, db, onShutdown }) {
   const protocol = protocolFor(req);
 
   let url;
@@ -251,8 +253,43 @@ async function handle(req, res, { config, handler }) {
 
   const pathname = url.pathname;
 
+  // Dev-only graceful shutdown (D-013): Windows cannot deliver a catchable
+  // SIGTERM, so the test and the operator use this route instead. It is
+  // impossible in production, where SIGTERM remains the only path.
+  if (req.method === 'POST' && pathname === '/__shutdown') {
+    if (config.env === 'production' || typeof onShutdown !== 'function') {
+      sendJson(res, 404, { error: 'not_found' }, protocol);
+      return;
+    }
+    const header = req.headers.authorization;
+    const bearer =
+      typeof header === 'string' && header.startsWith('Bearer ')
+        ? header.slice('Bearer '.length)
+        : '';
+    if (!eq(bearer, config.adminToken)) {
+      sendJson(
+        res,
+        401,
+        { error: 'unauthorized' },
+        protocol,
+        { 'WWW-Authenticate': 'Bearer' }
+      );
+      return;
+    }
+    // Let the 202 finish flushing before the server starts closing.
+    res.once('finish', () => onShutdown());
+    sendJson(res, 202, { status: 'shutting_down' }, protocol);
+    return;
+  }
+
   if (req.method === 'GET' && pathname === '/health') {
-    sendJson(res, 200, { status: 'ok', ok: true }, protocol);
+    try {
+      const deep = url.searchParams.get('deep') === '1';
+      sendJson(res, 200, systemHealth(db, config, { deep }), protocol);
+    } catch (err) {
+      log('error', 'health.error', { message: err.message });
+      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+    }
     return;
   }
 
@@ -398,11 +435,11 @@ async function handle(req, res, { config, handler }) {
   }
 }
 
-export function createApp({ db, config }) {
+export function createApp({ db, config, onShutdown }) {
   const handler = createMcpHandler(() => buildServer(db, config));
 
   const server = http.createServer((req, res) => {
-    handle(req, res, { config, handler }).catch((err) => {
+    handle(req, res, { config, handler, db, onShutdown }).catch((err) => {
       log('error', 'mcp.error', { message: err.message });
       if (!res.headersSent) {
         sendJson(

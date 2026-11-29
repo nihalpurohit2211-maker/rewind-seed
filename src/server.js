@@ -34,7 +34,7 @@ function warnFixtureTokens(db, config) {
   }
 }
 
-export async function start(env = process.env) {
+export async function start(env = process.env, options = {}) {
   const merged = { ...env };
   if (merged.REWIND_DB) merged.DB_PATH = merged.REWIND_DB;
 
@@ -47,7 +47,7 @@ export async function start(env = process.env) {
   const db = open(config.dbPath, config);
   await seed(db);
 
-  const app = createApp({ db, config });
+  const app = createApp({ db, config, onShutdown: options.onShutdown });
 
   await new Promise((resolve, reject) => {
     const onError = (err) => {
@@ -74,33 +74,103 @@ export async function start(env = process.env) {
   return { ...app, db, config };
 }
 
-function installShutdown(app) {
+// Close the HTTP server and wait for its existing connections to finish.
+// Idle keep-alive sockets are dropped immediately so shutdown is not held
+// open by a connection that will never send another request.
+function waitForClose(server) {
+  return new Promise((resolve) => {
+    if (!server.listening) {
+      resolve();
+      return;
+    }
+    server.close(() => resolve());
+    if (typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections();
+    }
+  });
+}
+
+// stdout is a pipe in the spawned tests, where process.exit() can truncate a
+// pending write. Queue an empty write after the log line and exit from its
+// callback; the timer is a last-resort bound, not the normal path.
+function exitAfterFlush(code) {
+  process.exitCode = code;
+  const fallback = setTimeout(() => process.exit(code), 1000);
+  fallback.unref();
+  process.stdout.write('', () => {
+    clearTimeout(fallback);
+    process.exit(code);
+  });
+}
+
+export function installShutdown(app) {
   let closing = false;
-  const shutdown = () => {
+  let finished = false;
+
+  const finish = (code) => {
+    if (finished) return;
+    finished = true;
+    exitAfterFlush(code);
+  };
+
+  const shutdown = async () => {
+    // Two signals, or a signal plus /__shutdown, must not double-close.
     if (closing) return;
     closing = true;
 
-    const force = setTimeout(() => process.exit(0), app.config.shutdownGraceMs);
-    force.unref();
+    log('info', 'server.shutdown.begin', {});
 
-    app.close().finally(() => {
+    const timeout = setTimeout(() => {
+      log('error', 'server.shutdown.timeout', {
+        grace_ms: app.config.shutdownGraceMs,
+      });
+      finish(1);
+    }, app.config.shutdownGraceMs);
+    timeout.unref();
+
+    try {
+      await waitForClose(app.server);
+      await app.close();
+
+      try {
+        app.db.pragma('wal_checkpoint(TRUNCATE)');
+      } catch (err) {
+        log('warn', 'server.shutdown.checkpoint_failed', {
+          message: err.message,
+        });
+      }
+
       try {
         app.db.close();
-      } catch {
-        // already closed
+      } catch (err) {
+        log('warn', 'server.shutdown.close_failed', { message: err.message });
       }
-      clearTimeout(force);
-      process.exit(0);
-    });
+
+      clearTimeout(timeout);
+      log('info', 'server.shutdown.complete', {});
+      finish(0);
+    } catch (err) {
+      clearTimeout(timeout);
+      log('error', 'server.shutdown.error', { message: err.message });
+      finish(1);
+    }
   };
 
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+  return shutdown;
 }
 
 export async function run(env = process.env) {
-  const app = await start(env);
-  installShutdown(app);
+  // The HTTP route needs a shutdown handle that does not exist until start()
+  // returns, so hand createApp a closure over a mutable reference.
+  let shutdown = null;
+  const trigger = () => {
+    if (shutdown) shutdown();
+  };
+
+  const app = await start(env, { onShutdown: trigger });
+  shutdown = installShutdown(app);
   return app;
 }
 
