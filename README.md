@@ -34,11 +34,11 @@ The nine MCP tools, defined once in `src/tools.js` (spec §15):
 
 Reads carry `readOnlyHint: true`; `destructiveHint: true` is set only on `quarantine_agent`, `release_agent` and `reset_demo_data`. Bad input returns `isError: true` plus a sentence; a stack trace is a bug.
 
-Writes may target only the columns in `src/gateway.js`: `po_id` and the two rate columns (`discount_rate`, `tax_rate`) are rejected as not writable, while `approved_total` remains writable because f1 seq 16 and the seed need it (see Limits). `run_scenario` and `reset_demo_data` are refused with `reset disabled (ALLOW_RESET=false)` unless `ALLOW_RESET=true`.
+Writes may target only the columns in `src/gateway.js`: `invoices.po_id`, `purchase_orders.discount_rate` and `purchase_orders.tax_rate` are rejected as not writable, while `approved_total` remains writable because f1 seq 16 and the seed need it (see Limits). `run_scenario` and `reset_demo_data` are refused with `reset disabled (ALLOW_RESET=false)` unless `ALLOW_RESET=true`.
 
 ## HTTP surface
 
-`GET /` serves a landing page rendered from the same deep health snapshot the operator sees. `GET /proof` is a read-only exhibit with no inputs, no controls and no write path. A disallowed `Origin` or `Host` header is refused with `403` before any routing, so a hostile page or a DNS-rebinding request cannot reach the server. `GET /health` returns a shallow snapshot; `GET /health?deep=1` walks the whole hash chain.
+`GET /` serves a landing page rendered from the same deep health snapshot the operator sees. `GET /proof` is a read-only exhibit with no inputs, no controls and no write path. A disallowed `Origin` or `Host` header is refused with `403` before any routing, so a hostile page or a DNS-rebinding request cannot reach the server (the platform probe `GET /health` is exempt so Fly's internal health check can reach it; every other path refuses). `GET /health` returns a shallow snapshot; `GET /health?deep=1` walks the whole hash chain.
 
 ## The demo
 
