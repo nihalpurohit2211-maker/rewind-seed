@@ -44,6 +44,10 @@ DONE
 - proven: 89 in-process tests, 10 process seam tests, 10 container seam tests (GitHub Actions), live Fly deploy at https://rewind-ledger.fly.dev with post-deploy: ok head=32 intact=true restarted=true.
 - local host: DOCKER=absent (container proof runs in CI); FLY=present (flyctl v0.5.19); SDK=ok; SCHEMA_BRIDGE=zod.
 - tags: v1.0.0-prod, ck-1..ck-3, baseline-49, gate-S1..S11; repo https://github.com/nihalpurohit2211-maker/rewind-seed
+- redeploy: `flyctl deploy --app rewind-ledger --ha=false --remote-only` (flyctl at `~/.fly/bin`; no local Docker needed)
+- secrets: `TOKEN_SECRET` + `ADMIN_TOKEN` are Fly secrets (staged/imported, never committed); the admin token is in the untracked `.secrets/admin_token` on this host only
+- rotate: `flyctl ssh console --app rewind-ledger -C "node scripts/rotate-token.js AG-PAY"` per agent in `DEPLOY.md`
+- ci: `.github/workflows/verify.yml` runs `verify:all` + `docker build` + `test:seam:container` on every push to `main`
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.

@@ -205,3 +205,10 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - ci: `in-process-and-seam` green (`npm ci`, `verify:all`, `check-docs.mjs`); `container` green (`docker build`, `test:seam:container` 10/10)
   - decided: D-054 (P0.2/P4.1/P4.2 PASS on CI evidence)
   - next: DONE
+
+## Session close — 2026-11-29
+
+- state: 23/23 tasks PASS, 0 SKIPPED, 0 BLOCKED; `main` clean and pushed; live app healthy.
+- live: https://rewind-ledger.fly.dev reset to pristine demo state (`rows=9 head=9 intact=true alerts=0`); last full proof `head=32 intact=true restarted=true`.
+- optional follow-ups (not required, not started): pin the machine always-warm; rotate the six demo fixture tokens; add a `head_hash` anchor outside the app (README limit 4); run a scheduled Fly volume snapshot check.
+- resume: nothing in flight; start from `STATE.md ## resume`.
