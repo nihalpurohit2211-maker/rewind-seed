@@ -19,3 +19,13 @@ Append only. The ◆ tasks' numbered plans and the root cause of failed gates. B
 6. Test 1 injects a BEFORE INSERT trigger on `ledger` for `AG-REPAIR`/`tax`; the tax write is seq 31, after qty and net, so its abort proves earlier writes also roll back (count stays 28, incidents empty).
 7. Test 2 drops the trigger and re-repairs the same world: seqs 29–32, 15/3/1/0, seven rules pass, PAY-1042 95580, `verifyReceipt(1,32)` ok.
 8. Test 3 calls the `rollback_agent` handler the way `mcp.js` does (`tool.handler(db, args)`), with the trigger present.
+
+## P1.8 — hashed tokens
+1. Assumption: development/test use the deterministic `DEV_SECRET`, so one `TOKEN_SECRET` yields the same hash in open, seed, gateway and rotate; production still refuses a short secret.
+2. Store only `'h1:' + HMAC-SHA256(token, secret)`; `authority` is `authorityOf(storedHash)` = `'h1:'` + 12 hex, so the ledger never holds the plaintext or a usable prefix (D4).
+3. Migration 0002 hashes every agent whose token is not already `h1:` inside migrate's per-migration transaction and bumps `user_version` to 2; legacy ledger rows keep their old authority (append-only).
+4. Seed keeps plaintext only in exported `FIXTURE_TOKENS` (marked demo-only) and inserts hashes; `agents.js`/`repair.js` keep plaintext caller constants, which still work because the gateway hashes what is presented.
+5. Gateway resolves with `WHERE token = hashToken(presented)`; the unknown-token error keeps naming the presented value but nothing secret is persisted to the ledger or the structured log.
+6. Rotation prints the new plaintext once to stdout, stores only its hash, logs `token.rotated` with `agent_id`, and exits 1 for an unknown agent.
+7. Trade-off: rotating changes only future authority prefixes; old rows cannot be scrubbed without breaking the chain.
+8. Frozen-test edits: s03:25,56,60 and s05:83-86 and s07:45 change only the literal authority expectation; s13:27,48 change version 1→2 because 0002 is the new head (unavoidable side effect, logged in STATE.md).

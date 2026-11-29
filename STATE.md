@@ -26,6 +26,10 @@ DEPLOY_URL=PENDING_HUMAN
 
 ## resume
 P1.8 — node scripts/gate.mjs "node --test test/s19-tokens.test.js && npm test" "pass 4" "pass 81" "fail 0"
+### P1.8 plan
+- Hash tokens at rest with `h1:`+HMAC-SHA256(token, TOKEN_SECRET); authority = `authorityOf(storedHash)` = `h1:`+12 hex (D4).
+- Migration 0002 hashes legacy plaintext agent tokens; seed stores only hashes and exports FIXTURE_TOKENS; rotate-token.js mints a new token and prints it once.
+- Frozen authority literals in s03/s05/s07 change only where asserted; s13 version 1→2 because 0002 is the new head. Gate: pass 4 / pass 81 / fail 0.
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.

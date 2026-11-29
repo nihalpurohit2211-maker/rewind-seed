@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { log } from './log.js';
+import { hashToken, authorityOf } from './tokens.js';
 
 // ---------------------------------------------------------------------------
 // Rejections
@@ -286,8 +287,9 @@ export function write(db, input, options = {}) {
     }
 
     // The token is the only way in. agent_id and authority come from this row,
-    // never from the caller.
-    agent = db.prepare('SELECT * FROM agents WHERE token = ?').get(token);
+    // never from the caller. Only the keyed hash is stored, so the presented
+    // token is hashed before the lookup.
+    agent = db.prepare('SELECT * FROM agents WHERE token = ?').get(hashToken(token));
     if (!agent) {
       throw reject(
         REJECTION_REASONS.UNKNOWN_TOKEN,
@@ -359,11 +361,15 @@ export function write(db, input, options = {}) {
     const newValue =
       value === null || value === undefined ? null : String(value);
 
+    // D4: the ledger records a prefix of the stored hash, never the plaintext
+    // token or a prefix of it.
+    const authority = authorityOf(agent.token);
+
     const hash = computeRowHash({
       prev_hash,
       seq: nextSeq,
       agent_id: agent.id,
-      authority: agent.token,
+      authority,
       tool,
       entity,
       field,
@@ -382,7 +388,7 @@ export function write(db, input, options = {}) {
     ).run(
       nextSeq,
       agent.id,
-      agent.token,
+      authority,
       tool,
       entity,
       field,
@@ -403,7 +409,7 @@ export function write(db, input, options = {}) {
       seq: nextSeq,
       hash,
       agent_id: agent.id,
-      authority: agent.token,
+      authority,
       tool,
       entity,
       field,

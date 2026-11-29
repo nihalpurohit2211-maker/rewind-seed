@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { open } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
+import { hashToken, authorityOf } from '../src/tokens.js';
 
 // A fresh, seeded in-memory world per test. The seed owns seq 1..9, so the
 // first scenario write is seq 10.
@@ -79,12 +80,15 @@ test('f1 appends exactly 19 writes at seq 10..28 with the §4 values', async () 
     .all()
     .map((r) => r.authority)
     .sort();
-  assert.deepEqual(authorities, [
+  const expectedAuthorities = [
     'tok_aud_5d2c',
     'tok_bill_c4a9',
     'tok_ord_7f31',
     'tok_pay_2e6d',
-  ]);
+  ]
+    .map((token) => authorityOf(hashToken(token)))
+    .sort();
+  assert.deepEqual(authorities, expectedAuthorities);
 
   db.close();
 });

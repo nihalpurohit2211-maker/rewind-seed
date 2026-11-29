@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { open } from './db.js';
 import { write } from './gateway.js';
+import { hashToken } from './tokens.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
@@ -11,13 +12,23 @@ const repoRoot = join(here, '..');
 // reproducible.
 const FIXED_AT = '2026-11-28T00:00:00.000Z';
 
+// DEMO FIXTURES ONLY: scripted actors use these; rotate or never expose
+export const FIXTURE_TOKENS = Object.freeze({
+  'AG-SEED': 'tok_seed_0000',
+  'AG-ORD': 'tok_ord_7f31',
+  'AG-BILL': 'tok_bill_c4a9',
+  'AG-PAY': 'tok_pay_2e6d',
+  'AG-AUD': 'tok_aud_5d2c',
+  'AG-REPAIR': 'tok_repair_9b17',
+});
+
 const AGENTS = [
-  { id: 'AG-SEED', name: 'seed', role: 'system', status: 'active', token: 'tok_seed_0000', permissions: '*' },
-  { id: 'AG-ORD', name: 'OrderBot', role: 'operations', status: 'active', token: 'tok_ord_7f31', permissions: 'purchase_orders,receipts,orders' },
-  { id: 'AG-BILL', name: 'BillingBot', role: 'finance', status: 'active', token: 'tok_bill_c4a9', permissions: 'invoices' },
-  { id: 'AG-PAY', name: 'PayBot', role: 'treasury', status: 'active', token: 'tok_pay_2e6d', permissions: 'payments' },
-  { id: 'AG-AUD', name: 'AuditorBot', role: 'audit', status: 'active', token: 'tok_aud_5d2c', permissions: 'audit_notes' },
-  { id: 'AG-REPAIR', name: 'RepairBot', role: 'system', status: 'active', token: 'tok_repair_9b17', permissions: 'invoices' },
+  { id: 'AG-SEED', name: 'seed', role: 'system', status: 'active', token: FIXTURE_TOKENS['AG-SEED'], permissions: '*' },
+  { id: 'AG-ORD', name: 'OrderBot', role: 'operations', status: 'active', token: FIXTURE_TOKENS['AG-ORD'], permissions: 'purchase_orders,receipts,orders' },
+  { id: 'AG-BILL', name: 'BillingBot', role: 'finance', status: 'active', token: FIXTURE_TOKENS['AG-BILL'], permissions: 'invoices' },
+  { id: 'AG-PAY', name: 'PayBot', role: 'treasury', status: 'active', token: FIXTURE_TOKENS['AG-PAY'], permissions: 'payments' },
+  { id: 'AG-AUD', name: 'AuditorBot', role: 'audit', status: 'active', token: FIXTURE_TOKENS['AG-AUD'], permissions: 'audit_notes' },
+  { id: 'AG-REPAIR', name: 'RepairBot', role: 'system', status: 'active', token: FIXTURE_TOKENS['AG-REPAIR'], permissions: 'invoices' },
 ];
 
 const ORDERS = [
@@ -80,7 +91,7 @@ export async function seed(db) {
 
   const insertAll = db.transaction(() => {
     for (const a of AGENTS) {
-      insertAgent.run(a.id, a.name, a.role, a.status, a.token, a.permissions);
+      insertAgent.run(a.id, a.name, a.role, a.status, hashToken(a.token), a.permissions);
     }
     for (const o of ORDERS) {
       insertOrder.run(o.id, o.customer, o.qty, o.unit_price, o.approved_at);
@@ -108,7 +119,7 @@ export async function seed(db) {
     write(
       db,
       {
-        token: 'tok_seed_0000',
+        token: FIXTURE_TOKENS['AG-SEED'],
         tool: event.tool,
         entity: event.entity,
         field: event.field,

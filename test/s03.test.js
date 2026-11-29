@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { open } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { write, computeRowHash } from '../src/gateway.js';
+import { hashToken, authorityOf } from '../src/tokens.js';
 
 // Each test gets a fresh in-memory world seeded through the gateway, so the
 // ledger always starts at seq 1..9 and seq 10 is the first test write.
@@ -22,7 +23,7 @@ test('seed writes exactly nine ledger rows through AG-SEED', async () => {
   );
   for (const row of rows) {
     assert.equal(row.agent_id, 'AG-SEED');
-    assert.equal(row.authority, 'tok_seed_0000');
+    assert.equal(row.authority, authorityOf(hashToken('tok_seed_0000')));
   }
   db.close();
 });
@@ -53,11 +54,11 @@ test('write with tok_bill_c4a9 appends seq 10 as AG-BILL', async () => {
 
   assert.equal(result.seq, 10);
   assert.equal(result.agent_id, 'AG-BILL');
-  assert.equal(result.authority, 'tok_bill_c4a9');
+  assert.equal(result.authority, authorityOf(hashToken('tok_bill_c4a9')));
 
   const row = db.prepare('SELECT * FROM ledger WHERE seq = 10').get();
   assert.equal(row.agent_id, 'AG-BILL');
-  assert.equal(row.authority, 'tok_bill_c4a9');
+  assert.equal(row.authority, authorityOf(hashToken('tok_bill_c4a9')));
   assert.equal(row.tool, 'update_invoice');
   assert.equal(row.entity, 'INV-1042');
   assert.equal(row.field, 'payable');

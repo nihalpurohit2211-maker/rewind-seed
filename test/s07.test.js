@@ -5,6 +5,7 @@ import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { repair } from '../src/repair.js';
 import { rules } from '../src/rules.js';
+import { hashToken, authorityOf } from '../src/tokens.js';
 
 // A fresh, seeded in-memory world with the f1 scenario applied. The seed owns
 // seq 1..9, so the scenario writes are seq 10..28 and the repair starts at 29.
@@ -42,7 +43,7 @@ test('repair restores INV-1042 at seqs 29-32 through AG-REPAIR', async () => {
     assert.equal(rows[i].old, expected[i].old);
     assert.equal(rows[i].new, expected[i].new);
     assert.equal(rows[i].agent_id, 'AG-REPAIR');
-    assert.equal(rows[i].authority, 'tok_repair_9b17');
+    assert.equal(rows[i].authority, authorityOf(hashToken('tok_repair_9b17')));
     assert.equal(rows[i].tool, 'rollback_agent');
     assert.equal(rows[i].source_doc, 'PO-1042');
   }
