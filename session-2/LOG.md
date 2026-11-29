@@ -166,3 +166,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - did: `MODE==='container'` branches in `start`/`stop`/`restart`/`runScript`/`cleanup` (named volume, `docker run` prod env without REWIND_ENV/--user, `docker stop -t 15` + inspect exit, `docker kill`, stopped-container `docker run --rm`, `docker logs -f`); removed the run-seam container placeholder
   - decided: D-043, D-044 (D-042 recorded in STATE deviations)
   - next: P4.3
+
+- T-P4.2 (correction) — SKIPPED — 0f714a0045a3694c843ec6c6417697a615db1768
+  - gate: SKIPPED — `DOCKER=absent`; `node scripts/run-seam.mjs process` -> pass 10, fail 0; `npm test` -> pass 89, fail 0
+  - did: `runScript` bridges host-file args (`docker cp` running / `-v dir:/tmp/host:ro` stopped), new `spawnScript` runs hammers via `docker exec` in container mode, SIGKILL uses `docker wait`, cleanup surfaces rm/volume-rm failures; supersedes 6bb1163
+  - decided: D-045
+  - next: P4.3

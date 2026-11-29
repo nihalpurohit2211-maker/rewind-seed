@@ -267,3 +267,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: a single point-in-time log read.
   - reversible: yes.
 
+- D-045 — container mode bridges host export files and runs hammer children in-container (P4.2 fix)
+  - context: S2.2 exports `rows.json` to `h.dir` on the host and passes that path to `verify-chain.mjs`, and S5.2 spawns four `hammer.mjs` on the host with `h.env`; neither can see a container's `/data` DB, so both are broken in container mode.
+  - options: leave the seam files host-only and mark S2/S5 unproven | teach every seam file about the boundary | centralise the bridge in the harness.
+  - chose: `runScript` detects existing host-file args and bridges them (`docker cp <file> <name>:/tmp/<base>` while running; a read-only `-v <dir>:/tmp/host:ro` mount for a stopped one-shot) and rewrites the arg; a new `spawnScript(h, script, args)` runs `node <script>` with `h.env` in process mode and `docker exec <name> node <script>` in container mode, returning `{ child, done }`; S5 uses it for the four hammers.
+  - because: it keeps the tests unchanged in intent while crossing the boundary exactly where the harness already owns it, and process mode stays byte-identical; counter-argument: a file arg that happens to name an existing host file is now treated as an input (only absolute temp paths qualify in practice).
+  - gave up: copying hammer scripts into the container (docker exec reuses the image's `/app/scripts`).
+  - reversible: yes; the container gate stays SKIPPED (`DOCKER=absent`) and R3 is unproven on this host.
+

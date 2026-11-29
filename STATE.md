@@ -20,7 +20,7 @@ P3.2 | PASS | 85ad9c30f1991cdc1366ac0e22eee8ee92fbac9e
 P3.3 | PASS | 65f5d9a4b8a694f84e8a55bfa5e97dcb194c1d81
 P3.4 | PASS | b259fc13427c6bc3072e873b230961dfb5c1e7be
 P4.1 | SKIPPED | b82e9f366e9e26f638b7e3268153fc3b2b2e9b5e
-P4.2 | SKIPPED | 6bb1163a96cffed9e78f212f318c93ed7d0ed9bb
+P4.2 | SKIPPED | 0f714a0045a3694c843ec6c6417697a615db1768
 
 ## failures
 
@@ -52,3 +52,4 @@ P4.3 — FLY=absent: write fly.toml/DEPLOY.md/seam/post-deploy.mjs, DEPLOY_URL=P
 - D-025: P1.9's only frozen-test edits are the six `db.exec('DROP TRIGGER IF EXISTS ledger_no_update')` lines before tamper UPDATEs in `test/s08.test.js` (2), `test/s16-receipt-edges.test.js` (2) and `test/s18-chain.test.js` (2), plus `test/s19-tokens.test.js:83` changing its hardcoded `user_version` 2 to `migrations.at(-1).id` because migration 0003 necessarily moves the head (same unavoidable class as D-021's s13 fix). No test contains `DELETE FROM ledger`; no assertion or test count changed.
 - D-029: P2.2's `/health` returns `{status:'ok', ok:true}` rather than only `{status:'ok'}` because frozen s11 polls `body.ok===true`; mcp-smoke accepts either and P2.3 widens the body without dropping `ok`.
 - D-042: P4.2 also removes `scripts/run-seam.mjs`'s `container mode requires P4.2` placeholder (the file list named only `seam/harness.mjs`), because the plan's own `npm run test:seam:container` gate is unreachable otherwise; the harness container branch is the substance. DOCKER=absent, so the gate is SKIPPED.
+- D-045: container mode bridges host export files via `docker cp` (running container) / read-only directory mount (stopped one-shot) and runs hammer children via `docker exec`, so S2.2's `rows.json` and S5's four hammer processes cross the host/container boundary without host DB access; the container gate remains SKIPPED (`DOCKER=absent`) and R3 is unproven on this host.
