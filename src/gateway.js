@@ -72,9 +72,9 @@ const PREFIX_TABLES = [
 // Columns a write may target. The entity id itself is never a writable field.
 const TABLE_COLUMNS = {
   orders: ['customer', 'qty', 'unit_price', 'approved_at'],
-  purchase_orders: ['order_id', 'qty', 'unit_price', 'approved_total', 'discount_rate', 'tax_rate'],
+  purchase_orders: ['order_id', 'qty', 'unit_price', 'approved_total'],
   receipts: ['po_id', 'qty', 'received_at'],
-  invoices: ['po_id', 'qty', 'unit_price', 'discount', 'net', 'tax', 'payable', 'status'],
+  invoices: ['qty', 'unit_price', 'discount', 'net', 'tax', 'payable', 'status'],
   payments: ['invoice_id', 'amount', 'direction', 'paid_at'],
   audit_notes: ['entity', 'note', 'at'],
 };
