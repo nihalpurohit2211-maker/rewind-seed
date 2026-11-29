@@ -199,7 +199,7 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - remaining: 0
 - next command: `DONE` (release tags `v1.0.0-prod`, `ck-3`)
 
-- T-DEPLOY — PASS — <sha>
+- T-DEPLOY — PASS — d587dcc
   - gate: Fly `post-deploy: ok head=32 intact=true restarted=true`; GitHub Actions run 46238469579 both jobs green, container seam 10/10
   - did: deployed to Fly `rewind-ledger` (org `personal`, region `sin`) and pushed the public GitHub repo
   - ci: `in-process-and-seam` green (`npm ci`, `verify:all`, `check-docs.mjs`); `container` green (`docker build`, `test:seam:container` 10/10)
