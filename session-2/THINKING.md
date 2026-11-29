@@ -38,3 +38,13 @@ Append only. The ◆ tasks' numbered plans and the root cause of failed gates. B
 5. tools.js gates `reset_demo_data` and `run_scenario` on `config.allowReset` (third handler arg defaulting to `loadConfig()`), calls resetWorld first, keeps the existing success shapes.
 6. Frozen-test edit is only `db.exec('DROP TRIGGER IF EXISTS ledger_no_update')` before the six tamper UPDATEs in s08/s16/s18; no assertion or test-count change.
 7. s20 proves UPDATE/DELETE abort, then resetWorld on a file DB writes one openable archive holding the old head and leaves a seq-1..9 verified chain with both triggers back; temp dir closed in `after`.
+
+## P2.1 — SDK spike
+1. Assumption: `@modelcontextprotocol/server@2.4.0` is the real v2 package; its `exports["."]` is `dist/index.{mjs,cjs}` with types `dist/index.d.mts`.
+2. Read the .d.mts: `createMcpHandler(factory, options?) → McpHttpHandler { fetch, close, notify, bus }`; factory returns a fresh `McpServer` or `Server` per request.
+3. `registerTool` `inputSchema` is typed `StandardSchemaWithJSON` (Standard Schema v1 + `~standard.jsonSchema`), not a JSON Schema object — spike proves the raw object yields HTTP 500.
+4. `z.object(...)` and the SDK's `fromJsonSchema(json)` both register; zod adds `$schema` to the emitted inputSchema, `fromJsonSchema` passes it through verbatim.
+5. Therefore a Standard Schema is required → `SCHEMA_BRIDGE=zod`; add `zod@4.6.7` explicitly (already the SDK's transitive dependency) per D16/D12.
+6. Legacy stateless fallback (default) answers `tools/list` with no prior `initialize` (verified) and always SSE; modern 2026-07-28 answers JSON by default and needs the `Mcp-Method` header + `_meta` envelope.
+7. Install hazard: the junction node_modules made npm rebuild better-sqlite3 from source and fail (no VS toolchain); restored the prebuilt tree and let npm add only the SDK/zod, so no native rebuild.
+8. Frozen surface: `npm ls --omit=dev --all` and every signature pasted into `docs/sdk-notes.md`; `npm test` stays 84 pass.
