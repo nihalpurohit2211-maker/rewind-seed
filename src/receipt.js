@@ -152,4 +152,106 @@ export function verifyReceipt(db, from, to) {
   return result;
 }
 
+// A ledger this large is not walked on demand; the health check reports that
+// the full chain was skipped rather than blocking the tool call.
+const MAX_CHAIN_ROWS = 100000;
+
+/**
+ * Verify the entire ledger from seq 1 without minting a receipt.
+ *
+ * The rules are the same ones `walkChain` uses: contiguous sequence from 1, a
+ * stored hash that matches a fresh recomputation, a prev_hash that links to the
+ * previous row, and 64 zeros for the first row.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @returns {{
+ *   intact: boolean|null,
+ *   rows: number,
+ *   head_seq: number,
+ *   head_hash: string,
+ *   first_bad_seq?: number,
+ *   skipped?: string,
+ *   checked_at: string,
+ * }}
+ */
+export function verifyChain(db) {
+  const checked_at = new Date().toISOString();
+  const { n: total } = db.prepare('SELECT COUNT(*) AS n FROM ledger').get();
+
+  if (total === 0) {
+    return {
+      intact: true,
+      rows: 0,
+      head_seq: 0,
+      head_hash: ZERO_HASH,
+      checked_at,
+    };
+  }
+
+  if (total > MAX_CHAIN_ROWS) {
+    const head = db
+      .prepare('SELECT seq, hash FROM ledger ORDER BY seq DESC LIMIT 1')
+      .get();
+    return {
+      intact: null,
+      skipped: 'large',
+      rows: total,
+      head_seq: head ? head.seq : 0,
+      head_hash: head ? head.hash : ZERO_HASH,
+      checked_at,
+    };
+  }
+
+  let rows = 0;
+  let head_seq = 0;
+  let head_hash = ZERO_HASH;
+  let expectedSeq = 1;
+
+  for (const row of db.prepare('SELECT * FROM ledger ORDER BY seq').iterate()) {
+    // 1. The sequence must be contiguous from 1.
+    if (row.seq !== expectedSeq) {
+      return {
+        intact: false,
+        rows,
+        head_seq,
+        head_hash,
+        first_bad_seq: expectedSeq,
+        checked_at,
+      };
+    }
+
+    // 2. The stored hash must equal a fresh recomputation from the columns.
+    if (computeRowHash(row) !== row.hash) {
+      return {
+        intact: false,
+        rows,
+        head_seq,
+        head_hash,
+        first_bad_seq: row.seq,
+        checked_at,
+      };
+    }
+
+    // 3. prev_hash must link to the previous row, or 64 zeros for row 1.
+    const expectedPrev = expectedSeq === 1 ? ZERO_HASH : head_hash;
+    if (row.prev_hash !== expectedPrev) {
+      return {
+        intact: false,
+        rows,
+        head_seq,
+        head_hash,
+        first_bad_seq: row.seq,
+        checked_at,
+      };
+    }
+
+    rows += 1;
+    head_seq = row.seq;
+    head_hash = row.hash;
+    expectedSeq += 1;
+  }
+
+  return { intact: true, rows, head_seq, head_hash, checked_at };
+}
+
 export default mintReceipt;

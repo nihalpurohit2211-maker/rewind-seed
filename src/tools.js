@@ -19,6 +19,7 @@
 import { seed } from './seed.js';
 import { runScenario } from './agents.js';
 import { repair } from './repair.js';
+import { verifyChain } from './receipt.js';
 import { rules } from './rules.js';
 
 // The entity the health check reports on. The seed always contains it; the
@@ -118,12 +119,22 @@ function getSystemHealth(db) {
     };
   });
 
+  const ledger = verifyChain(db);
+
   const lines = [`REWIND system health${entity ? ` (${entity})` : ''}`];
   for (const row of evaluated) {
     lines.push(`${row.id} ${row.pass ? 'PASS' : 'FAIL'}`);
   }
 
-  return ok(lines.join('\n'), { entity, rules: evaluated });
+  if (ledger.intact === true) {
+    lines.push(`ledger: intact (${ledger.rows} rows)`);
+  } else if (ledger.intact === false) {
+    lines.push(`ledger: BROKEN at seq ${ledger.first_bad_seq}`);
+  } else {
+    lines.push(`ledger: skipped (large, ${ledger.rows} rows)`);
+  }
+
+  return ok(lines.join('\n'), { entity, rules: evaluated, ledger });
 }
 
 function getAlerts(db) {
