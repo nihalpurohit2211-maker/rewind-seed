@@ -1,14 +1,14 @@
-# PRD — Rewind, finish line
+# PRD — Rewind, final execution
 
-Generated from `session-3/REPORT.md` and verified against source at `b54e1d8`.
-Executed by sessions 4–7. `GOAL.md` holds the standing objective; this file holds the tasks.
+Built from `GOAL.md` and `session-3/REPORT.md`, verified against source at `1075687` on 2026-11-29.
+`GOAL.md` holds the objective; this file holds the tasks. §1 facts were produced by the command
+beside them; anything not run says **not verified**.
 
 ## 0. How to use this document
 
-Each task is atomic: one deliverable, one gate, one commit. Work top to bottom inside a wave; waves
-do not overlap. A task is done only when its gate command prints the expected output on the working
-tree that will be committed. If a gate fails twice for the same reason, `git reset --hard HEAD`, mark
-the task BLOCKED in `STATE.md`, skip its dependents, continue with the next independent task.
+One task = one deliverable = one gate = one commit. Done means the gate prints the expected string
+on the tree being committed. Two same-cause failures: `git reset --hard HEAD`, run the rollback, mark
+BLOCKED in `STATE.md`, skip dependents. A BLOCKED CORE task stops the session.
 
 Commit subject, exactly:
 
@@ -16,409 +16,461 @@ Commit subject, exactly:
 <ID>: <what changed> — gate: <command> → <observed>
 ```
 
+Deploy once after W1.1, W1.3, W1.4 and W1.6 are green
+(`flyctl deploy --app rewind-ledger --ha=false --remote-only`), then run W1.2 and the live probes.
+
+**Full-run order (one sitting, deps respected):** W1.1 → W1.3 → W1.6 → W1.4 → *deploy* → W1.2 →
+W1.5 → W1.7 → W2.1 → W2.2 → W2.3 → W2.4 → *deploy* → W2.5 → W3.1 → W3.2 → Wave 4 → W3.3 → W3.4.
+Never edit `GOLDEN/demo.txt` or existing assertions; add no dependencies. Stop when all seven
+binaries hold.
+
 ## 1. Verified starting state
 
-| Fact | Value | Evidence |
+| Fact | Value | Command |
 |---|---|---|
-| HEAD | `b54e1d8` | `git log --oneline -1` |
-| In-process tests | 89 pass, 0 fail | `npm run verify` |
-| Seam tests | 10 pass, 0 fail | `npm run test:seam` |
-| Container seam | 10 pass, 0 fail in CI | GitHub Actions run `46261746626` |
-| Live `/health?deep=1` | `rows:9`, `alerts.open:0`, `intact:true` | curl |
-| Live `GET /` | `404 {"error":"not_found"}` | curl |
-| Live Origin probe | `200` for `https://evil.example` | curl |
-| Bare `server/discover` | `400 -32602` (needs `_meta`) | curl |
-| Writable columns constrained | 5 of 26 (19.2%) | `session-3/REPORT.md` §6 |
+| HEAD / tree | `1075687`, clean | `git log --oneline -1`; `git status --short` |
+| Full suite | 89 declarations; **not verified** here; last green 89/89 at `7dcdaf9` | `npm run verify` |
+| One-payment test | 9 pass / 0 fail | `node --test test\s04.test.js` |
+| SDK guards | host:1352, origin:1441 | grep `dist/index.mjs` |
+| `host` stripped | `src/mcp.js:43` | read `src/mcp.js:42-50` |
+| Request without host | `headers.get('host') === null` | `node -e` one-liner |
+| Live `/health?deep=1` | `rows:9`, `alerts.open:0`, `intact:true` | `curl.exe -s` |
+| Live `/` / Origin evil | `404` / `200` | `curl.exe` |
+| Modern, no `_meta` | `400 -32602` | POST + `MCP-Protocol-Version: 2026-07-28` |
+| Bare `server/discover` | `200 -32601` | POST, no version header |
+| `docs/proof.html` | absent | `Test-Path docs\proof.html` |
+| Docker ships `docs/` | no | `Dockerfile`; `.dockerignore` |
+| `npm run preflight` | absent | `package.json` |
+| Fly check | `path = "/health"` | `fly.toml:30` |
+| `resetWorld` | `{ archiveDir } = {}`, no `allow` | `src/reset.js:107` |
 
 ## 2. What must not change
 
-| Invariant | Checked by |
+| Invariant | Check |
 |---|---|
-| `GOLDEN/demo.txt` bytes | `npm run golden-check` |
-| Demo contract: `A-1@10`, `A-2@11`, 32 rows, `15/3/1/0`, window 19 | `npm run demo`, `test/s17` |
-| Existing 89 test assertions | `npm test` |
-| Seam S1–S5 behaviour | `npm run test:seam` |
-| `f1` write list (19 writes, incl. `PO-1017.approved_total` at seq 16) | `test/s05.test.js:18-38` |
-| No dependency added | `git diff package.json package-lock.json` empty |
+| `GOLDEN/demo.txt` bytes | `npm run golden-check` → `golden: ok`; `git diff --stat GOLDEN` empty |
+| `A-1@10`, `A-2@11`, 32 rows, `15/3/1/0`, 19 writes | `node --test test\s04.test.js test\s05.test.js` → `fail 0` |
+| 89 existing assertions | `npm test` → `ℹ fail 0`; `git diff --stat test/s01* … test/s22*` empty |
+| f1 list incl. `PO-1017.approved_total` seq 16 | `node --test test\s05.test.js`; file unchanged |
+| Seam S1–S5 | `npm run test:seam` → `ℹ pass 10` |
+| No dependency | `git diff package.json` shows scripts only |
 
-If a task cannot pass without touching any row above, the task is wrong. Reduce its scope.
-
----
+`s20-reset.test.js:58` is the one permitted test edit: W2.3 adds `allow: true`; no assertion changes.
 
 ## 3. Wave 1 — demo-critical
 
-### W1.1 — Origin and Host validation
+### W1.1 — Origin and Host return 403
 
-| Field | Value |
-|---|---|
-| Goal | A request carrying a foreign `Origin` or `Host` is refused with 403 on both the legacy and the 2026 path, local and live. |
-| Files | `src/mcp.js`, `src/config.js`, `test/s23-origin.test.js` (new) |
-| Why | The only defect a judge can demonstrate against the project in one browser tab. Guardrail bonus. |
-| Minutes | 30 |
+**Files:** `src/mcp.js`, `src/config.js`, `test/s23-origin.test.js` (new). **Why:** the only defect a
+judge demonstrates in one browser tab. **Min/deps:** 30 / none.
 
-Implementation notes (verified against the installed SDK):
+Call `originValidationResponse`/`hostHeaderValidationResponse` on a `Request` built with the real authority; a missing host is 403, not a pass. Allowlist:
+`['rewind-ledger.fly.dev','localhost','127.0.0.1','[::1]']`; keep `host` in `HOP_HEADERS`.
 
-- `@modelcontextprotocol/server@2.4.0` exports `originValidationResponse(req, allowedHostnames)` and
-  `hostHeaderValidationResponse(req, allowedHostnames)` from `dist/index.mjs:1352,1441`. Both take a
-  web `Request` and return a 403 `Response` or `undefined`.
-- `src/mcp.js:143-160` `forwardHeaders()` strips `host` (it is in `HOP_HEADERS`). The `Request` built at
-  `:403` therefore has no host, so `hostHeaderValidationResponse` would see `null` and pass. Build the
-  `Request` with the real authority (`http://${req.headers.host ?? '127.0.0.1'}`) or validate
-  `req.headers.host` directly before constructing it. Do not remove `host` from `HOP_HEADERS` — the SDK
-  must not receive it.
-- A missing `Origin` must pass (non-browser clients send none).
-- Allowlist must include `rewind-ledger.fly.dev`, `localhost`, `127.0.0.1`, `[::1]`. The seam harness
-  connects to `127.0.0.1:<port>`; omitting it breaks all 10 seam tests.
-- Add `MCP_ALLOWED_ORIGINS` / `MCP_ALLOWED_HOSTS` to `loadConfig()` with those defaults; `fly.toml`
-  needs no change because the default already contains the production host.
-
-Acceptance:
-
-| # | Criterion |
-|---|---|
-| 1 | `Origin: https://evil.example` on `initialize` → 403, body `{"jsonrpc":"2.0","error":{"code":-32000,...}}` |
-| 2 | Same on `server/discover` with `_meta` → 403 |
-| 3 | No `Origin` header → unchanged behaviour (200) |
-| 4 | `Host: evil.example` → 403 |
-| 5 | `Origin: https://rewind-ledger.fly.dev` → 200 |
-| 6 | All 10 seam tests still pass |
+1. Evil Origin → 403; evil Host → 403.
+2. No Origin → 200; production Origin → 200.
+3. Seam 10/10 still green.
 
 Gate:
 
 ```
-npm run verify:all   → tests 89 pass / 0 fail, smoke 4/4, golden ok, seam 10/10
-curl -s -o NUL -w "%{http_code}" -X POST http://127.0.0.1:8790/mcp -H "Content-Type: application/json" -H "Origin: https://evil.example" --data-binary "@body-init.json"   → 403
+node --test test\s23-origin.test.js        → ℹ pass 4 / ℹ fail 0
+npm run verify:all                         → ℹ fail 0, mcp-smoke: 4/4, golden: ok, seam 10/10
+curl.exe -s -o NUL -w "%{http_code}" -X POST https://rewind-ledger.fly.dev/mcp -H "Content-Type: application/json" -H "Origin: https://evil.example" --data-binary '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"p","version":"0"}}}'   → 403
 ```
 
-Rollback: `git checkout -- src/mcp.js src/config.js && rm test/s23-origin.test.js`.
+Rollback: `git checkout -- src/mcp.js src/config.js; Remove-Item test\s23-origin.test.js`.
 
 ### W1.2 — Live world sits mid-incident
 
-| Field | Value |
-|---|---|
-| Goal | The deployment shows an open, unrepaired f1 incident to a tokenless visitor. |
-| Files | none (operator action) |
-| Why | A judge's first 30 seconds currently show 9 rows and `No alerts.` |
-| Minutes | 10 |
+**Files:** none (operator). **Why:** a judge's first 30 seconds currently show 9 rows and
+`No alerts.` **Min/deps:** 10 / W1.1 deploy.
 
-Steps: `curl` `run_scenario` with `{"id":"f1"}` and the admin bearer, then leave it alone. Do not
-repair. `ALLOW_RESET=true` is already in `fly.toml`, so the reset inside `run_scenario` is permitted.
-This wipes the 9-row seed world first — that is intended.
+Read the bearer from `.secrets\admin_token`; never print it. Do not repair.
 
-Acceptance:
-
-| # | Criterion |
-|---|---|
-| 1 | `/health?deep=1` → `alerts.open: 2`, `rules.failing: 2`, `ledger.rows: 28`, `intact: true` |
-| 2 | `get_alerts` (legacy path) → `A-1 INV-QTY-MATCH INV-1042.qty first_bad_seq=10`, `A-2 INV-NET-BASE INV-1042.net first_bad_seq=11` |
-| 3 | `get_action_log {"entity":"INV-1042","field":"qty"}` → seq 6, 10 rows present |
+1. `run_scenario {"id":"f1"}` → `isError:false`, `writes:19`.
+2. `/health?deep=1` → `alerts.open:2`, `rules.failing:2`, `rows:28`, `intact:true`.
+3. `get_alerts` → `A-1 … first_bad_seq=10`, `A-2 … first_bad_seq=11`.
 
 Gate:
 
 ```
-curl -s "https://rewind-ledger.fly.dev/health?deep=1"   → "alerts":{"open":2}, "rows":28
+$admin = (Get-Content .secrets\admin_token -Raw).Trim()
+curl.exe -s -X POST https://rewind-ledger.fly.dev/mcp -H "Authorization: Bearer $admin" -H "Content-Type: application/json" --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_scenario","arguments":{"id":"f1"}}}'   → "isError":false
+curl.exe -s "https://rewind-ledger.fly.dev/health?deep=1"   → "alerts":{"open":2} and "rows":28
 ```
 
-Rollback: `reset_demo_data` with the admin bearer, or re-run `f1`.
+Rollback: re-run `run_scenario f1`, or `reset_demo_data` with the bearer.
 
 ### W1.3 — Landing page at `/`
 
-| Field | Value |
-|---|---|
-| Goal | `GET /` returns 200 with a one-screen explanation, three live numbers and two links. |
-| Files | `src/landing.js` (new), `src/mcp.js`, `test/s24-landing.test.js` (new) |
-| Why | The URL currently answers `{"error":"not_found"}`. This is the first click. |
-| Minutes | 25 |
+**Files:** `src/landing.js` (new), `src/mcp.js`, `test/s24-landing.test.js` (new). **Why:** the URL
+currently answers `{"error":"not_found"}`; this is the first click. **Min/deps:** 25 / none.
 
-Content, all numbers read from the DB at request time: product name, one-sentence thesis, ledger row
-count, open alert count, rules passing `x/7`, chain state, and links to `/health?deep=1`, `/proof`,
-`/mcp`. Inline CSS, no assets, no framework, no JavaScript. Insert the route in `handle()` before the
-`isMcp` branch at `src/mcp.js:296`, and before the 404 at `:298`.
+Render from `systemHealth(db, config, { deep: true })`: name, thesis, rows, open alerts, rules
+`x/7`, chain state, links to `/health?deep=1`, `/proof`, `/mcp`. Inline CSS, no assets, no
+JavaScript. Insert before `isMcp` at `src/mcp.js:296`.
 
-Acceptance: `GET /` → 200; body contains `Rewind`, the current row count, and `/proof`; `GET /nope` still 404.
+1. `GET /` → 200, body has `Rewind`, the row count, `/proof`.
+2. `GET /nope` → 404; no `<script`, `<form`, `<button`.
 
 Gate:
 
 ```
-curl -s -o NUL -w "%{http_code}" http://127.0.0.1:8790/   → 200
-curl -s http://127.0.0.1:8790/ | Select-String "INV-1042|rows|/proof"   → at least one match each
+node --test test\s24-landing.test.js       → ℹ pass 3 / ℹ fail 0
+curl.exe -s -o NUL -w "%{http_code}" https://rewind-ledger.fly.dev/   → 200
+curl.exe -s https://rewind-ledger.fly.dev/ | Select-String -Pattern "Rewind","/proof","/health"   → 3 matches
 ```
 
-Rollback: revert `src/mcp.js`, delete `src/landing.js`.
+Rollback: delete `src/landing.js`, the test; `git checkout -- src/mcp.js`.
 
 ### W1.4 — `/proof` route and `docs/proof.html`
 
-| Field | Value |
-|---|---|
-| Goal | One page, five bands, rendered from the DB on every request; the same renderer writes `docs/proof.html`. |
-| Files | `src/proof.js` (new, extracted from `session-3/render-proof.mjs`), `src/mcp.js`, `scripts/build-proof.mjs` (new), `docs/proof.html` (generated), `test/s25-proof.test.js` (new) |
-| Why | The video needs a frame that proves `lost 0` and the counterfactual; engineering score. |
-| Minutes | 60 |
+**Files:** `src/proof.js` (new), `src/mcp.js`, `scripts/build-proof.mjs` (new), `docs/proof.html`
+(generated), `test/s25-proof.test.js` (new). **Why:** the video needs a frame that proves `lost 0`
+and the counterfactual. **Min/deps:** 45 / W1.3.
 
-Bands, in order: (1) ledger spine with seq 10–28 bracketed and the failing seq in red; (2) world state —
-invoices, payments, the amber broken row; (3) seven invariants with `INV-TAX-BASE` marked PASS and the
-`18% × 81,000 = 14,580` sentence generated from `po.tax_rate`; (4) four recovery modes priced from the
-repair return value; (5) receipt id, rows, verified, head hash, plus a "still wrong" list generated
-from the DB.
+Bands: spine with seq 10–28 bracketed; world with the broken row amber; seven rules from
+`evaluateRules(db)`; four recovery modes from the latest receipt, or “not yet repaired”; receipt id,
+rows, verified, head, plus the open-alert “still wrong” list. Render at request time; the build
+script uses a temp f1+repair DB; no 64-hex literal, no `<script>`.
 
-Rules: every number derived at render time; no 64-hex literal in the source; the footer states
-`rendered <ISO> from <db path>`; no external assets, no framework, no interactivity, no auth.
-
-Acceptance: `/proof` → 200 with `32 rows`; `docs/proof.html` regenerates byte-identically except the
-timestamp; `session-3/render-proof.mjs` either delegates to `src/proof.js` or is deleted.
+1. Live `/proof` → 200; while unrepaired it shows `28 rows` and “incident open”.
+2. `docs/proof.html` shows `32 rows`, `15 preserved`, `R-1-32`.
+3. Two builds differ only in the timestamp line.
 
 Gate:
 
 ```
-node scripts/build-proof.mjs            → exit 0, "wrote docs/proof.html"
-node scripts/build-proof.mjs            → exit 0, second run identical apart from the timestamp
-curl -s http://127.0.0.1:8790/proof | Select-String "15 preserved|R-1-32"   → matches
+node scripts/build-proof.mjs               → wrote docs/proof.html
+Select-String docs\proof.html -Pattern "32 rows","15 preserved","R-1-32"   → 3 matches
+node --test test\s25-proof.test.js         → ℹ pass 3 / ℹ fail 0
+curl.exe -s -o NUL -w "%{http_code}" https://rewind-ledger.fly.dev/proof   → 200
 ```
 
-Rollback: delete `src/proof.js`, `scripts/build-proof.mjs`, `docs/proof.html`; revert `src/mcp.js`.
+Rollback: delete `src/proof.js`, the script, the page, the test; revert `src/mcp.js`.
 
-Note: this is a UI. Record the deviation in `STATE.md ## deviations` as **D-060**, quoting the
-`AGENTS.md` line it overrides and why a read-only, input-free exhibit is not a second interface.
+Deviation **D-060**: `AGENTS.md` forbids a UI. A read-only, input-free exhibit is not a second
+interface; record the override in `STATE.md ## deviations`. See judgement (b).
 
 ### W1.5 — Documentation truth pass
 
-| Field | Value |
-|---|---|
-| Goal | No sentence in `README.md`, `JUDGE.md`, `DEMO.md` is contradicted by one command. |
-| Files | `README.md`, `JUDGE.md`, `DEMO.md` |
-| Why | Four of this session's findings were doc claims, not code defects. |
-| Minutes | 20 |
+**Files:** `README.md`, `JUDGE.md`, `DEMO.md`. **Why:** four audit findings were doc claims, not code
+defects. **Min/deps:** 20 / W1.4, W1.6.
 
 | Claim | Fix |
 |---|---|
-| `POST /mcp server/discover → 200` | Show the request with the `_meta` envelope; note the bare form is `-32602` by SDK design |
-| "Bad input … never a throw" | True only after W1.6; keep the sentence and let W1.6 make it true, or soften it here |
-| `JUDGE.md` Q2 "pass→fail transition" | Reword to "the first write that breaks a rule", which is what `attribution.js` does |
-| `GOLDEN/demo.txt` pins `aa16eccb…` | Do not edit the golden file. Add one line to `DEMO.md`: the head is run-dependent because repair rows carry wall-clock timestamps; the check normalises it |
-| `README.md` "7 invariants" | Add the coverage sentence from `session-3/REPORT.md` §6: 5 of 26 writable columns are constrained |
+| `README:35` “never a throw” | “Bad input returns `isError:true` plus a sentence; a stack trace is a bug.” |
+| `JUDGE:7,11` “pass→fail transition” | “the first write that breaks a rule”; `attribution.js:44-49` only proves a prior row exists |
+| `GOLDEN:31` pinned head | Do not edit it. Add to `DEMO.md`: the head is run-dependent; `golden-check` normalises 64-hex |
+| `README:73` live health | Add `rows` and `alerts.open` |
+| `DEMO:3` “no UI” | Add “`/proof` is a read-only exhibit with no inputs and no write path.” |
 
-Gate: `node scripts/check-docs.mjs` → exit 0; `Select-String -Path README.md -Pattern "_meta"` → ≥1 match.
+1. `node scripts/check-docs.mjs` → `docs: ok`.
+2. No `never a throw` or `pass→fail` string remains.
+3. Every changed sentence is true against current source.
+
+Gate:
+
+```
+node scripts/check-docs.mjs                → docs: ok
+Select-String README.md,JUDGE.md -Pattern "never a throw|pass.fail transition"   → no match
+```
 
 Rollback: `git checkout -- README.md JUDGE.md DEMO.md`.
 
-### W1.6 — Non-string entity returns `isError`, not a throw
+### W1.6 — Non-string entity returns `isError`
 
-| Field | Value |
-|---|---|
-| Goal | `gateway.write` refuses a non-string `entity` or `field` with a `bad_input` rejection; the MCP call returns `isError:true`. |
-| Files | `src/gateway.js`, `test/s26-input.test.js` (new) |
-| Why | Makes the README's strongest sentence true, and it is five lines. |
-| Minutes | 10 |
+**Files:** `src/gateway.js`, `test/s26-input.test.js` (new). **Why:** makes the README sentence true
+and closes a one-line crash. **Min/deps:** 10 / none.
 
-Add `typeof entity !== 'string' || entity.length === 0` to the pre-transaction validation block at
-`src/gateway.js:282-287`, alongside the existing falsy check. Same for `field`. Do not change any
-other validation — `assertNumericValue` and the column whitelist stay as they are.
+At `src/gateway.js:282-287` add `typeof entity !== 'string' || entity.length === 0` and the same for
+`field`. Do not change `assertNumericValue` or the column whitelist.
 
-Gate: `npm run verify:all` → 89 pass, seam 10/10; a `tools/call` with `{"entity": 42}` → `isError:true`, no `-32603`.
+1. `{"entity":42}` → `isError:true`, no `-32603`.
+2. `{"field":{}}` → `isError:true`.
+
+Gate:
+
+```
+node --test test\s26-input.test.js         → ℹ pass 2 / ℹ fail 0
+npm test                                   → ℹ fail 0
+```
 
 Rollback: `git checkout -- src/gateway.js`.
 
 ### W1.7 — `scripts/preflight.mjs`
 
-| Field | Value |
-|---|---|
-| Goal | One command, one PASS/FAIL table, non-zero exit on any FAIL. |
-| Files | `scripts/preflight.mjs` (new), `package.json` (one script entry) |
-| Why | A judge can run it; it is also the only thing that stops a bad push. |
-| Minutes | 45 |
+**Files:** `scripts/preflight.mjs` (new), `package.json` (one script). **Why:** a judge can run it;
+it is the only thing that stops a bad push. **Min/deps:** 45 / W1.1, W1.3, W1.4, W1.6.
 
-Checks, in order: (1) `npm test`; (2) `npm run test:seam`; (3) `golden-check`; (4) Origin probe → 403;
-(5) `Host` probe → 403; (6) receipt verification over the full chain on a temp DB; (7) quarantine then
-a refused write, on a temp DB; (8) one regression check per Wave-1 fix.
+Eight checks: `npm test`; `test:seam`; `golden-check`; Origin 403; Host 403; receipt verification on
+a 32-row temp DB; quarantine then a refused write; `/` 200, `/proof` 200, non-string `isError`. Use
+No dependency; write only to `os.tmpdir()`; never touch `data/world.db`.
 
-Constraints: uses `node:test`'s runner or plain `child_process`; no new dependency; writes only to
-`os.tmpdir()`; never touches `data/world.db`.
+1. `node scripts/preflight.mjs` → `PASS 8`, exit 0.
+2. Second run identical.
 
-Gate: `node scripts/preflight.mjs` → table with 8 PASS rows, exit 0, twice in a row.
+Gate:
 
-Rollback: delete the file and the `package.json` entry.
+```
+node scripts/preflight.mjs                 → PASS 8, exit 0
+node scripts/preflight.mjs                 → PASS 8, exit 0
+```
 
----
+Rollback: delete the file and the script entry.
 
 ## 4. Wave 2 — credibility
 
-These are not demo-visible. They are the questions a judge asks after the video.
+### W2.1 — Make `INV-ONE-PAYMENT` caller-independent
 
-### W2.1 — `INV-ONE-PAYMENT` actually fires
+**Files:** `src/rules.js`, `test/s27-one-payment-rule.test.js` (new). **Why:** the audit claim is
+stale (C1); the residual defect is `check(db,'PAY-…')` passing without counting. **Min/deps:** 15 /
+none.
 
-| Field | Value |
-|---|---|
-| Goal | A second payment against the same invoice raises an alert. |
-| Files | `src/rules.js`, `test/s27-one-payment.test.js` (new) |
-| Why | Today the rule counts `payments WHERE invoice_id = <PAY-id>`, which is always 0. It has never fired. |
-| Minutes | 30 |
+Resolve `PAY-` via `payments.invoice_id`; pass if absent. Health and alerts already pass `INV-1042`,
+so the golden transcript is unchanged.
 
-Fix: resolve the payment row from the ledger entity, then count payments for that row's `invoice_id`.
-If the entity is not a payment row, pass. The `detail` string must name the invoice and the count.
-`f1` has exactly one payment, so the golden transcript is unchanged.
+1. Direct `check(db,'PAY-1042')` with one payment → PASS.
+2. With a second payment → FAIL, detail names `INV-1042` and `2`.
 
-Gate: `npm run verify:all` → 89 pass, golden ok; new test asserts a second payment produces a FAIL with `n=2`.
+Gate:
+
+```
+node --test test\s27-one-payment-rule.test.js   → ℹ pass 2 / ℹ fail 0
+npm run verify                                  → ℹ fail 0, golden: ok
+```
 
 Rollback: `git checkout -- src/rules.js`.
 
 ### W2.2 — Narrow the writable surface
 
-| Field | Value |
-|---|---|
-| Goal | `invoices.po_id`, `purchase_orders.discount_rate`, `purchase_orders.tax_rate` are no longer writable through the gateway. |
-| Files | `src/gateway.js`, `test/s28-writable.test.js` (new) |
-| Why | Repointing `po_id` silently defeats every rule. Nothing writes `po_id` today — verified across `test/`, `seam/`, `scripts/`. |
-| Minutes | 20 |
+**Files:** `src/gateway.js`, `test/s28-writable.test.js` (new). **Why:** repointing `po_id` silently
+defeats every rule; the rates move the reference truth. **Min/deps:** 20 / none.
 
-Verified safe: `po_id` appears in zero test, seam or script writes. `discount_rate` / `tax_rate` are
-inserted directly by `seed.js:86`, not through the gateway, and `f1` writes neither. Do **not** remove
-`approved_total` or `qty` from `purchase_orders` — `f1` writes `PO-1017.approved_total` at seq 16 and
-`seed.js:59` writes `PO-1042.approved_total`; removing either breaks the golden transcript.
+Remove only `invoices.po_id`, `purchase_orders.discount_rate`, `purchase_orders.tax_rate` from
+`TABLE_COLUMNS` (`src/gateway.js:75,77`). Never remove `approved_total`/`qty`/`unit_price`: f1 seq 16
+and `seed.js:59` need them. Rates are inserted at `seed.js:86`; `po_id` is written by no test, seam
+or script.
 
-Gate: `npm run verify:all` → 89 pass, golden ok; new test asserts a `po_id` write is rejected with `bad_input`.
+1. `po_id` write → `bad_input`.
+2. `discount_rate` / `tax_rate` write → `bad_input`.
+3. `approved_total` still accepted; `golden: ok`.
+
+Gate:
+
+```
+node --test test\s28-writable.test.js      → ℹ pass 3 / ℹ fail 0
+npm run verify                             → ℹ fail 0, golden: ok
+```
 
 Rollback: `git checkout -- src/gateway.js`.
 
 ### W2.3 — `ALLOW_RESET` enforced in `reset.js`
 
-| Field | Value |
-|---|---|
-| Goal | `resetWorld` itself refuses when reset is disabled, not only its two callers. |
-| Files | `src/reset.js`, `test/s29-reset-gate.test.js` (new) |
-| Why | The gate currently lives at `src/tools.js:165,264`. Any future caller bypasses it. |
-| Minutes | 15 |
+**Files:** `src/reset.js`, `src/tools.js`, `test/s20-reset.test.js` (call site),
+`test/s29-reset-gate.test.js` (new). **Why:** the gate lives at `src/tools.js:165,264`; any future
+caller bypasses it. **Min/deps:** 15 / none.
 
-`resetWorld(db, { archiveDir, allow })` throws when `allow !== true`; both tool callers pass
-`config.allowReset`. Tests that call `resetWorld` directly pass `allow: true`.
+Throw unless `allow === true`; callers pass `config.allowReset`; `s20:58` adds `allow: true`. No
+assertion changes.
 
-Gate: `npm run verify:all` → 89 pass, seam 10/10; new test asserts a throw when `allow` is false.
+1. `allow:false` throws.
+2. `allow:true` archives and reseeds.
 
-Rollback: `git checkout -- src/reset.js src/tools.js`.
+Gate:
+
+```
+node --test test\s29-reset-gate.test.js    → ℹ pass 2 / ℹ fail 0
+npm run verify:all                         → ℹ fail 0, seam 10/10
+```
+
+Rollback: `git checkout -- src/reset.js src/tools.js test/s20-reset.test.js`.
 
 ### W2.4 — Fly health check verifies the chain
 
-| Field | Value |
-|---|---|
-| Goal | The platform health check uses `deep=1`, so a tampered volume is not reported healthy. |
-| Files | `fly.toml` |
-| Why | `fly.toml` currently probes `/health`, which returns `intact:null` by design. |
-| Minutes | 10 |
+**Files:** `fly.toml`. **Why:** `fly.toml:30` probes `/health`, which returns `intact:null` by
+design. **Min/deps:** 10 / W1.2.
 
-Change `path = "/health"` to `path = "/health?deep=1"`. Risk: a tampered production volume now fails
-health and Fly restarts the machine. Accept it — that is the correct behaviour — but do not run the
-tamper demo against production.
+Change `path = "/health"` to `path = "/health?deep=1"`. A mid-incident world is still `intact:true`;
+do not tamper production to test.
 
-Gate: `flyctl deploy` succeeds and `flyctl checks list` shows one passing check.
+1. `fly.toml` contains the deep path.
+2. Deploy succeeds; one passing check. **Not verified here**; the command settles it.
+
+Gate:
+
+```
+Select-String fly.toml -Pattern 'path = "/health\?deep=1"'   → 1 match
+& "$env:USERPROFILE\.fly\bin\flyctl.exe" checks list -a rewind-ledger   → one passing check
+```
 
 Rollback: revert `fly.toml` and redeploy.
 
-### W2.5 — Dashboard controls call existing tools only
+### W2.5 — Proof page controls are documentation, not a dashboard
 
-| Field | Value |
-|---|---|
-| Goal | The proof page's control strip triggers `run_scenario f1`, `rollback_agent`, `quarantine_agent`, `reset_demo_data` — nothing new. |
-| Files | `src/proof.js` (buttons are links to a documented curl, or POST to a token-gated form), `DEMO.md` |
-| Why | The reference screenshots show fault injection and a supervised window; those must not become new backend features. |
-| Minutes | 30 |
+**Files:** `src/proof.js`, `DEMO.md`. **Why:** reference screenshots imply fault-injection controls;
+those must not become backend features. **Min/deps:** 20 / W1.4.
 
-Hard constraint: no new tool, no new endpoint that mutates state, no new rule. If a control cannot be
-built from the five existing write tools, cut the control and keep the static page. The page stays
-read-only by default; a control is a link to a copy-pasteable `curl`, not a button that fires
-unauthenticated.
+Five fenced curls, no `<button>`/`<form>`/`<input>`, no new tool, no new mutating route.
 
-Gate: `grep` the diff for new tool registrations → none; `npm run verify:all` green.
+1. `src/tools.js` still defines exactly nine tools.
+2. Proof HTML has no `<button`, `<form`, `<input`.
 
-Rollback: revert the page.
+Gate:
 
----
+```
+(Select-String -Path src\tools.js -Pattern "name: '" | Measure-Object).Count   → 9
+Select-String src\proof.js -Pattern "<button|<form|<input"                      → no match
+node scripts/check-docs.mjs                                                     → docs: ok
+```
+
+Rollback: revert `src/proof.js` and `DEMO.md`.
 
 ## 5. Wave 3 — delivery
 
-### W3.1 — Video
+### W3.1 — Video under 3:00
 
-| Field | Value |
-|---|---|
-| Goal | Under 3:00, six beats, matches the transcript, shows the proof page once. |
-| Files | none in repo except `DONE.md` recording the URL |
-| Minutes | 60 |
+**Files:** `DONE.md` (URL only). **Why:** 10 points, no substitute. **Min/deps:** 45 / W1.2, W1.3,
+W1.4.
 
-Beats from `DEMO.md`, retimed against the live world: 0:00 the 404-free landing; 0:25 `/health?deep=1`
-showing 2 alerts; 0:55 `get_alerts` naming BillingBot at seq 10; 1:25 `rollback_agent A-1` and the
-`15/3/1/0` line; 2:05 the receipt and the ₹76,464 overpayment; 2:35 the proof page and the limits.
+Beats: landing, health, attribution, repair, receipt, proof. Tamper locally only.
 
-Gate: file exists; duration < 180 s; the receipt head in the video equals the head printed by the run
-shown (not a pinned constant).
+1. File exists; duration `< 180 s`.
+2. The receipt head shown equals the run's head, not a pinned constant.
+
+Gate:
+
+```
+Get-Item demo.mp4                                  → exists
+ffprobe -v error -show_entries format=duration -of csv=p=0 demo.mp4   → < 180
+```
+
+If `ffprobe` is absent: **not verified**; use the recorder's duration readout.
+Rollback: re-record; no repo change.
 
 ### W3.2 — README/JUDGE final alignment
 
-| Field | Value |
-|---|---|
-| Goal | Every number in the docs matches the recorded video. |
-| Files | `README.md`, `JUDGE.md`, `DEMO.md` |
-| Minutes | 20 |
+**Files:** `README.md`, `JUDGE.md`, `DEMO.md`. **Why:** a judge tests claims. **Min/deps:** 20 /
+W3.1.
 
-Gate: `node scripts/check-docs.mjs` → 0; every count in `README.md` matches a fresh `npm run demo`.
+1. `node scripts/check-docs.mjs` → `docs: ok`.
+2. `npm run demo` prints 32 rows and `15/3/1/0`.
+
+Gate:
+
+```
+node scripts/check-docs.mjs                → docs: ok
+npm run demo | Select-String "32|15|Preserved"   → 32 and 15 present
+```
+
+Rollback: `git checkout -- README.md JUDGE.md DEMO.md`.
 
 ### W3.3 — Submission
 
-| Field | Value |
-|---|---|
-| Goal | Entry filed with the live URL, repo URL and video URL. |
-| Minutes | 10 |
+**Files:** `DONE.md`. **Why:** no form, no entry. **Min/deps:** 10 / W3.1.
 
-Gate: confirmation captured in `DONE.md`. File this before any further polish.
+1. `DONE.md` holds the submission URL and timestamp.
+2. The confirmation page is captured in `DONE.md`.
 
-### W3.4 — Tag and close
+Gate: `Select-String DONE.md -Pattern "submission"` → one line with a URL. **Not verified** until
+the form confirms.
 
-| Field | Value |
-|---|---|
-| Goal | `v1.1.0-demo` tagged, `DONE.md` written, `seedlocal` synced. |
-| Minutes | 15 |
+Rollback: none; file only after W3.1.
 
-`DONE.md`: the seven-binary table with observed values, the commit range, the submission URL. Then
-stop touching the repo. Sync `seedlocal` from the tagged tree, excluding `.secrets/`, `node_modules/`,
-`data/`.
+### W3.4 — Tag `v1.1.0-demo` and close
 
-Gate: `git tag -l v1.1.0-demo` → one line; `DONE.md` exists with 7 filled rows.
+**Files:** `DONE.md`, git tag. **Why:** a reproducible artifact and the seven-binary record.
+**Min/deps:** 15 / W3.2, W3.3.
 
----
+`DONE.md`: seven-binary table with observed values, commit range, submission URL.
 
-## 6. Wave 4 — documented limits (no code)
+Gate:
 
-Add to `README.md ## Limits`, one sentence each. These are not fixed; they are disclosed.
+```
+git tag -l v1.1.0-demo                    → v1.1.0-demo
+(Select-String DONE.md -Pattern "^\| [1-7] " | Measure-Object).Count   → 7
+```
 
-| Limit | Why it is not fixed |
-|---|---|
-| `f1` legitimately moves `PO-1017.approved_total` at seq 16, so a PO write can move the reference truth | Closing it changes the demo contract and the golden transcript |
-| A drip (50 invoices each 1% off) is invisible | All seven rules are exact identities on one entity |
-| Reads are not audited | Write audit is the thesis; read exfil is monitoring scope |
-| Alert reopen moves `first_bad_seq` forward; the original onset is not recoverable from the ledger alone | The ledger stores no rule outcome |
-| Quarantine and release are not ledger rows | Accepted; the actor is the admin bearer, recorded only in the `mcp.call` log line |
-| The receipt is unsigned and verifiable only by recomputation | Anchoring `head_hash` outside the app is manual by design |
+Rollback: `git tag -d v1.1.0-demo`.
 
-Gate: `node scripts/check-docs.mjs` → 0.
+## 6. Wave 4 — documented limits, no code
 
----
+Add one sentence per row to `README.md ## Limits`. New bullets do not break `check-docs`.
 
-## 7. Session mapping
+| ID | Limit | Why not fixed |
+|---|---|---|
+| L1 | A `purchase_orders` write can move the reference truth | f1 seq 16 and `seed.js:59` require `approved_total`; removing it breaks `GOLDEN` and `test/s05:25` |
+| L2 | A drip (50 invoices each 1% off) is invisible | All seven rules are exact identities on one entity |
+| L3 | Reads are not audited | Write audit is the thesis; read exfil is monitoring scope |
+| L4 | Alert reopen moves `first_bad_seq`; the onset is not recoverable from the ledger alone | The ledger stores no rule outcome |
+| L5 | Quarantine and release are not ledger rows | Recorded only in the `mcp.call` log line |
+| L6 | The receipt is unsigned; verification is recomputation | Anchoring `head_hash` is manual by design |
+
+Also disclose: `/proof` is a read-only exhibit (no controls) and the receipt head is run-dependent.
+Gate: `node scripts/check-docs.mjs` → `docs: ok`; `Select-String README.md -Pattern "approved_total"`
+→ ≥1 match.
+
+## 7. Session mapping and the 60-minute floor
 
 | Session | Tasks | Exit criterion |
 |---|---|---|
-| 4 | W1.1, W1.2, W1.3 | Origin 403 locally, live world mid-incident, `/` returns 200 |
+| 4 | W1.1, W1.2, W1.3 | Origin 403 live, world mid-incident, `/` 200 |
 | 5 | W1.4, W1.5, W1.6, W1.7 | `/proof` renders, docs pass, preflight green twice |
 | 6 | W2.1–W2.5, W3.1 | Wave 2 green, video recorded |
 | 7 | W3.2–W3.4, Wave 4 | Tagged, `DONE.md`, submission filed |
 
-If only one session is available, do W1.1 → W1.2 → W1.3 → W3.1 → W3.3. That is the 60-minute floor:
-a URL that shows an incident, a security check that passes, a video, and a filed entry.
+**60-minute floor:** W1.1 (25) → W1.2 (8) → W1.3 (12) → W3.1 rough one-take (15). Outside the
+floor: `/proof`, preflight, the tamper beat.
 
 ## 8. Risk register
 
 | Risk | Trigger | Response |
 |---|---|---|
-| Origin fix breaks seam tests | Host allowlist omits `127.0.0.1` | Add it; rerun `npm run test:seam` before committing |
-| Golden drift from a Wave-2 rule change | `golden-check` fails | Revert; the task is wrong, not the golden file |
-| Live f1 wipes something wanted | `run_scenario` resets first | Accept — it is demo data; `reset_demo_data` is the rollback |
-| `/proof` becomes a dashboard | More than five bands or any filter | Cut to the five bands in W1.4 |
-| Video exceeds 3:00 | Second take runs long | Cut Beat 5 (tamper); it is the only beat that needs a local terminal |
-| Preflight flakes | Seam timing on Windows | Raise the harness deadline, never lower an assertion |
+| Origin guard breaks seams or health | Allowlist misses `127.0.0.1` or the internal Host | Add it; run `npm run test:seam` before commit |
+| Golden drift from Wave 2 | `golden-check` mismatch | Revert; the task is wrong, not the golden file |
+| W2.2 removes a column f1 writes | Mismatch at seq 16/19 | Restore `approved_total`/`unit_price`/`qty` |
+| W2.3 breaks `s20` | Direct call throws | Add `allow: true` to the call site only |
+| Route shadows `/mcp` | `/mcp` returns HTML | Match exact `pathname`; insert after `isMcp` |
+| Preflight corrupts demo | Opens `data/world.db` | Use `os.tmpdir()` only |
+| Live f1 wipes data | `run_scenario` resets | Accept; `reset_demo_data` is rollback |
+| Video over 3:00 | Long take | Cut the tamper beat |
+| Deploy restarts mid-incident | Fly restart | Volume persists; verify `rows:28` |
+
+## Judgements
+
+**(a) The Wave-2 task that cannot be done.** W2.2's implied removal of
+`purchase_orders.approved_total` cannot ship: f1 writes `PO-1017.approved_total = 9000` at seq 16
+(`src/agents.js:66`), `test/s05:25` pins it, and `seed.js:59` writes `PO-1042.approved_total`.
+Removing it breaks `GOLDEN` and an existing assertion. It stays writable; the residual circular-truth
+hole moves to **Wave 4 L1**. W2.2 ships only `po_id`, `discount_rate`, `tax_rate`. Separately, W2.5's
+“controls” cannot be buttons without a UI; it ships as curls and Wave 4 discloses it.
+
+**(b) `/proof` is a route plus a generated static file.** A static file alone cannot be the live
+page: `Dockerfile` copies only `src`, `migrations`, `scripts`, `package.json`, and `.dockerignore`
+excludes `docs`, so `docs/proof.html` would 404 in production. GOAL binary 6 requires `/proof` to
+render from the DB. The static file is the video artifact and README link. The `AGENTS.md` “No UI”
+deviation is **D-060**; the smallest defensible version is read-only, no inputs, no auth, no
+JavaScript, five bands, a footer naming the DB and render time, and no write path. `DEMO.md` gains
+one sentence saying so.
+
+## Corrections
+
+| # | Correction |
+|---|---|
+| C1 | “`INV-ONE-PAYMENT` has never fired” is **stale**. `src/alerts.js:45-49` resolves a payment to its invoice and `test/s04:249-271` passes (9/9 in that file). Residual: `rules.js:164-170` passes when called directly with `PAY-…`; W2.1 hardens that. |
+| C2 | Bare `server/discover` is `200 -32601` without `MCP-Protocol-Version`, `400 -32602` with `2026-07-28` and no `_meta`. |
+| C3 | The `server/discover → 200` claim lives in `PLAN.md`/`transfer.md`, not the three docs; the truth pass targets `README:35`, `JUDGE:7,11`, the head label. |
+| C4 | Previous PRD said `b54e1d8`; HEAD is `1075687`; the audit was at `7dcdaf9`. |
+| C5 | SDK lines: host:1352, origin:1441. |
+| C6 | A `Request` without `host` is 403, not a pass; use the real authority. |
+| C7 | Live today: `rows:9`, 0 alerts, `intact:true`, `/` 404, Origin evil 200. |
+| C8 | `docs/proof.html` is absent; `session-3/proof.html` is 33,894 B. The image excludes `docs/`, so the route renders at runtime. |
+| C9 | GOAL binaries 6 (“both 32 rows”) and 4 (“unrepaired”) conflict. Resolution: live `/proof` shows the 28-row open incident; `docs/proof.html` shows the completed 32-row run. Do not repair live after the video. |
+| C10 | “89 tests” is declarations, not coverage; `npm run verify` settles it. Rates come from `seed.js:86`; `po_id` is written by no test, seam or script. |
+
+## Session 4 first three tasks
+
+1. W1.1
+2. W1.2
+3. W1.3
