@@ -1,0 +1,40 @@
+# Render blueprint for the Rewind MCP server.
+#
+# Deploy: push this repo to GitHub, then in Render choose
+#   New -> Blueprint -> pick this repo.
+# Render reads this file and creates the service. The Dockerfile already pins
+# Node 24 and installs the native build tools better-sqlite3 needs, so the
+# runtime is "docker".
+#
+# Free-tier notes:
+#   - The service sleeps after ~15 minutes idle and wakes on the next request.
+#     Keep it warm with a free uptime pinger (cron-job.org, UptimeRobot) hitting
+#     /health every 10 minutes.
+#   - The free plan has no persistent disk, so /data is ephemeral: each restart
+#     re-seeds a clean world (src/seed.js is idempotent). Fine for a demo.
+#   - RENDER_EXTERNAL_HOSTNAME is injected by Render and added to the host
+#     allowlist automatically, so no manual ALLOWED_HOSTS is needed.
+services:
+  - type: web
+    name: rewind
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: REWIND_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /data/world.db
+      - key: MCP_WRITES
+        value: bearer
+      - key: ALLOW_RESET
+        value: "true"
+      # TOKEN_SECRET only needs 32+ characters; Render generates it.
+      - key: TOKEN_SECRET
+        generateValue: true
+      # ADMIN_TOKEN must be 16+ characters of [A-Za-z0-9_-]; set it yourself
+      # so the format is guaranteed (Render's generator may not match).
+      - key: ADMIN_TOKEN
+        sync: false
