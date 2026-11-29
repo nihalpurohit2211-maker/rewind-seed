@@ -166,7 +166,7 @@ export const rules = [
       // PAY- -> its invoice so a direct check counts the same rows health and
       // alerts would. A payment with no row (or no invoice) judges nothing.
       let invoiceId = entity;
-      if (entity.startsWith('PAY-')) {
+      if (typeof entity === 'string' && entity.startsWith('PAY-')) {
         const payment = db
           .prepare('SELECT invoice_id FROM payments WHERE id = ?')
           .get(entity);

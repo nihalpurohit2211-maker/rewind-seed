@@ -30,6 +30,11 @@ test('check(PAY-1042) passes when the invoice has one payment', async () => {
   const outcome = rule.check(db, 'PAY-1042');
   assert.equal(outcome.pass, true);
   assert.match(outcome.detail, /INV-1042/);
+
+  // An unseeded/empty world hands health a null entity; the rule must pass
+  // rather than throw on the PAY- prefix test.
+  const empty = rule.check(db, null);
+  assert.equal(empty.pass, true);
 });
 
 test('check(PAY-1042) fails when the invoice has two payments', async () => {
