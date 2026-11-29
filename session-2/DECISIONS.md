@@ -90,3 +90,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: the demo transcript is the human interface and must be clean bare, with no env prefix; counter-argument: cli can no longer surface an operational log line to a human.
   - gave up: operational log visibility during `npm run demo`.
   - reversible: yes (remove the `setSink` call in `src/cli.js`).
+
+- D-021 - change only the frozen assertions that hashing and migration 0002 force (P1.8)
+  - context: D4 moves `ledger.authority` to `authorityOf(storedHash)`, and migration 0002 makes the schema head 2; frozen tests hardcode plaintext authorities and `user_version` 1.
+  - options: leave authority plaintext (plan forbids) | change only the literal authority assertions plus the version head | rewrite the affected tests more broadly
+  - chose: change only `test/s03.test.js:26,57,61`, `test/s05.test.js:83-91` and `test/s07.test.js:46` to `authorityOf(hashToken(...))`; change `test/s13-migrate.test.js:27,48` from 1 to 2.
+  - because: D4 explicitly allows the authority assertion edit, and a v2 head cannot satisfy a hardcoded 1 without skipping the migration. Counter-argument: the task prompt said no other frozen assertion may change, but the version bump is an unavoidable side effect of registering 0002.
+  - gave up: leaving s13 untouched.
+  - reversible: yes (drop migration 0002 and restore the plaintext literals and version 1).

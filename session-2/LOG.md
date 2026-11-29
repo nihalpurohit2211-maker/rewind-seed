@@ -79,3 +79,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 
 <!-- correction 2026-11-29: T-P1.7 recorded sha 5909b03 -> 9a0abfa; the demo-log fix silences the log sink in src/cli.js and the gate passes bare with no LOG_LEVEL prefix. D-020 records the real decision. -->
 
+- T-P1.8 - PASS - b94e553
+  - gate: `node scripts/gate.mjs "node --test test/s19-tokens.test.js && npm test" "pass 4" "pass 81" "fail 0"` -> pass 4 / pass 81, fail 0, GATE PASS
+  - did: added src/tokens.js, migration 0002, hashed gateway resolution and authority, FIXTURE_TOKENS seed, scripts/rotate-token.js and test/s19-tokens.test.js (4 tests)
+  - decided: D-021 (frozen authority literals; s13 user_version 1->2)
+  - next: P1.9
+

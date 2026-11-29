@@ -10,6 +10,7 @@ P1.4 | PASS | 4c15505ab4534a252ac91d4c13c77d0f89ab49f7
 P1.5 | PASS | ca71434
 P1.6 | PASS | aee09f9
 P1.7 | PASS | 9a0abfa
+P1.8 | PASS | b94e55311fc28cece847037387992c53fe18b7a4
 
 ## failures
 
@@ -25,11 +26,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.8 — node scripts/gate.mjs "node --test test/s19-tokens.test.js && npm test" "pass 4" "pass 81" "fail 0"
-### P1.8 plan
-- Hash tokens at rest with `h1:`+HMAC-SHA256(token, TOKEN_SECRET); authority = `authorityOf(storedHash)` = `h1:`+12 hex (D4).
-- Migration 0002 hashes legacy plaintext agent tokens; seed stores only hashes and exports FIXTURE_TOKENS; rotate-token.js mints a new token and prints it once.
-- Frozen authority literals in s03/s05/s07 change only where asserted; s13 version 1→2 because 0002 is the new head. Gate: pass 4 / pass 81 / fail 0.
+P1.9 — node scripts/gate.mjs "npm test && npm run mcp-smoke && npm run golden-check" "pass 84" "fail 0" "mcp-smoke: 4/4" "golden: ok"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
@@ -40,3 +37,4 @@ P1.8 — node scripts/gate.mjs "node --test test/s19-tokens.test.js && npm test"
 - D-016: a commit cannot embed its own sha; from P1.2 onward each task makes its exact-subject commit first, then a separate `chore(state): record <id>` commit writes the real sha into STATE.md and LOG.md (no amend). P0.1/P0.2/P1.1 were amended and their recorded pre-amend shas are corrected by a `chore(state)` commit.
 - D-018: plan listed 7 assertions under "(6)"; grouped invalid-window assertions to honour the gate's `pass 6`.
 - D-020: `npm run demo` is the human interface → `src/cli.js` silences the log sink with `setSink(() => {})` before opening the DB, so the transcript is clean bare; tests set their own sink.
+- D-021: P1.8 hashed tokens → frozen authority literals changed only at `test/s03.test.js:26,57,61`, `test/s05.test.js:83-91` and `test/s07.test.js:46` (D4 allowance); `test/s13-migrate.test.js:27,48` change `user_version` 1→2 because migration 0002 is the new head (unavoidable, no test count changed).
