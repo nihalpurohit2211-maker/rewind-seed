@@ -70,6 +70,29 @@ async function post(headers = {}) {
   };
 }
 
+// GET with an explicit Host, for the platform-probe exemption (W1.1b).
+function getWithHost(host, path) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, path, method: 'GET', headers: { host } },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            json: text.length > 0 ? JSON.parse(text) : null,
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 // node:http lets the test set Host explicitly; fetch forbids overriding it.
 function postWithHost(host) {
   const body = JSON.stringify(initialize);
@@ -151,6 +174,17 @@ test('a request with no Origin passes with 200', async () => {
   assert.equal(res.status, 200);
   assert.ok(res.json.result);
   assert.equal(typeof res.json.result.protocolVersion, 'string');
+
+  // W1.1b: the platform health probe presents the machine's internal Host.
+  // GET /health is exempt (200), but every other path keeps the guard, so the
+  // same internal Host on POST /mcp is still refused (403).
+  const internalHost = '172.19.0.2:8080';
+  const health = await getWithHost(internalHost, '/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.json.status, 'ok');
+
+  const guarded = await postWithHost(internalHost);
+  assert.equal(guarded.status, 403);
 });
 
 test('the production Origin passes with 200', async () => {
