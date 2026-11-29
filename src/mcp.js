@@ -38,6 +38,7 @@ import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
+import { renderProof } from './proof.js';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -324,6 +325,22 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       res.end(html);
     } catch (err) {
       log('error', 'landing.error', { message: err.message });
+      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+    }
+    return;
+  }
+
+  // Proof exhibit (W1.4): exact path only, so it never shadows /mcp.
+  if (req.method === 'GET' && pathname === '/proof') {
+    try {
+      const html = renderProof(db, config);
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'MCP-Protocol-Version': protocol,
+      });
+      res.end(html);
+    } catch (err) {
+      log('error', 'proof.error', { message: err.message });
       sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
     }
     return;
