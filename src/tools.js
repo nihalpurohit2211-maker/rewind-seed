@@ -17,7 +17,9 @@
 // ---------------------------------------------------------------------------
 
 import { runScenario } from './agents.js';
+import { attribute } from './attribution.js';
 import { repair } from './repair.js';
+import { verifyReceipt } from './receipt.js';
 import { resetWorld } from './reset.js';
 import { loadConfig } from './config.js';
 import { systemHealth } from './health.js';
@@ -187,6 +189,10 @@ function rollbackAgent(db, args = {}) {
     return fail(`Alert ${alertId} is already closed.`);
   }
 
+  // Attribution describes the broken world, so read it before the repair writes
+  // move the invoice back. It names first_bad_seq, never the last writer.
+  const attribution = attribute(db, String(alertId));
+
   let result;
   try {
     result = repair(db, String(alertId));
@@ -194,11 +200,36 @@ function rollbackAgent(db, args = {}) {
     return fail(`repair failed and was rolled back: ${err.message}`);
   }
 
+  const counterfactual = {
+    preserved: result.preserved,
+    recomputed: result.recomputed,
+    repaired: result.repaired,
+    lost: result.lost,
+    snapshot_would_lose: result.snapshot_would_lose,
+    window: result.preserved + result.recomputed + result.repaired + result.lost,
+    summary:
+      `preserved ${result.preserved} / recomputed ${result.recomputed} / ` +
+      `repaired ${result.repaired} / lost ${result.lost}`,
+  };
+
+  let receipt = null;
+  if (result.receipt_id) {
+    const { head } = db
+      .prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM ledger')
+      .get();
+    const verified = verifyReceipt(db, 1, head);
+    receipt = {
+      receipt_id: result.receipt_id,
+      rows: verified.rows,
+      verified: verified.ok,
+    };
+  }
+
   const text =
     `Repaired ${result.repaired_field} for ${alert.entity}. ` +
     `Preserved ${result.preserved}, recomputed ${result.recomputed}, lost ${result.lost}.`;
 
-  return ok(text, result);
+  return ok(text, { ...result, attribution, counterfactual, receipt });
 }
 
 function setAgentStatus(db, args, status, verb) {
