@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Proof exhibit at `/proof` (W1.4)
 //
-// A read-only page rendered from the database at request time. Five bands:
+// A read-only page rendered from the database at request time. Six bands:
 //
 //   1. SPINE     the ledger, with the scenario window bracketed and each
 //                alert's first_bad_seq marked as a first bad write.
@@ -12,6 +12,9 @@
 //                incident, or "not yet repaired".
 //   5. RECEIPT   the receipt id, rows, verification and head hash, plus what
 //                is still wrong.
+//   6. REPRODUCE five copyable commands that re-derive the numbers above. The
+//                "controls" are documentation, never buttons: no inputs, no
+//                forms, no JavaScript, no write path on this page.
 //
 // Inline CSS only: no assets, no JavaScript, no inputs, no write path. Every
 // dynamic value is HTML-escaped. Nothing is typed by hand that the database
@@ -370,6 +373,43 @@ export function renderProof(db, config, { now = new Date() } = {}) {
 </section>`;
   }
 
+  // --- 6. REPRODUCE -------------------------------------------------------
+  // Documentation, not a dashboard: five copyable commands, rendered as
+  // escaped text. There is no button, form or script behind them; the admin
+  // command carries the token in a shell variable, never on this page.
+  const bandReproduce = `
+<section class="band">
+  <div class="band-head">
+    <h2>6 · How to reproduce these numbers</h2>
+    <div class="note">five copyable commands · no buttons, no inputs, no write path on this page</div>
+  </div>
+  <p class="legend">Every figure above is reproducible from a terminal. Copy a command; nothing here executes.</p>
+  <figure class="cmd-block">
+    <figcaption>Prints the 32-row transcript deterministically from a fresh local world.</figcaption>
+    <pre class="cmd">npm run demo</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>The live ledger: row count, open alerts and whether the hash chain is intact.</figcaption>
+    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/health?deep=1</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>This page, rendered from the live database at request time.</figcaption>
+    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/proof</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>Resets the live world and replays f1; set <span class="mono">$admin</span> from your secret store first — the token rides in the header, never in this page.</figcaption>
+    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/mcp \\
+  -H "Authorization: Bearer $admin" \\
+  -H 'Content-Type: application/json' \\
+  -H 'Accept: application/json, text/event-stream' \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_scenario","arguments":{"id":"f1"}}}'</pre>
+  </figure>
+  <figure class="cmd-block">
+    <figcaption>The eight pre-demo checks: tests, seam, golden, origin, host, receipt, quarantine, routes.</figcaption>
+    <pre class="cmd">node scripts/preflight.mjs</pre>
+  </figure>
+</section>`;
+
   const dbName = config?.dbPath ? String(config.dbPath) : 'unknown';
 
   return `<!doctype html>
@@ -438,6 +478,9 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   dl.kv dd { margin: 0; font-family: var(--mono); }
   footer { max-width: 1180px; margin: 0 auto; border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 0.76rem; }
   .renderline { margin: 0; }
+  .cmd-block { margin: 12px 0 0; }
+  .cmd-block figcaption { color: var(--muted); font-size: 0.78rem; margin-bottom: 4px; }
+  pre.cmd { margin: 0; padding: 9px 11px; background: #0a0f15; border: 1px solid var(--line-strong); border-radius: 7px; overflow-x: auto; font-family: var(--mono); font-size: 0.8rem; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -456,6 +499,7 @@ ${bandWorld}
 ${bandRules}
 ${bandRecovery}
 ${bandReceipt}
+${bandReproduce}
   <footer>
     <p class="renderline">rendered <span class="mono">${esc(now.toISOString())}</span> from <span class="mono">${esc(dbName)}</span></p>
     <p>Read-only exhibit · inline CSS only · no inputs and no write path · every value read from the database at request time.</p>

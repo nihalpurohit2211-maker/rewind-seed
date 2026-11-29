@@ -2,6 +2,8 @@
 
 Six beats, 180 seconds. The interface is the chat and the terminal transcript; there is no UI. `/proof` is a read-only exhibit with no inputs and no write path. Every number below is the demo contract, not an estimate.
 
+The proof page's "controls" are five copyable commands, not interactive buttons: the demo transcript, the live deep health probe, the live page itself, an admin `run_scenario f1` call, and the eight-check preflight. `/proof` stays read-only — no inputs, no buttons, no write path — so a screenshot can never be mistaken for a fault-injection dashboard.
+
 ### Beat 1 (0:00–0:25) — The problem
 
 Tool call:
