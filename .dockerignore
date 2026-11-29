@@ -1,0 +1,14 @@
+node_modules
+data
+.git
+.env
+.secrets
+test
+seam
+docs
+GOLDEN
+*.md
+STATE.md
+Dockerfile
+.dockerignore
+fly.toml
