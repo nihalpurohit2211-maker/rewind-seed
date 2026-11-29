@@ -5,8 +5,8 @@
 // usage: node scripts/run-seam.mjs <process|container>
 //
 // Windows cmd does not expand `seam/*.seam.mjs`, so the file list is built with
-// readdirSync and handed to `node --test` explicitly. Container mode arrives in
-// P4.2; until then it is a clear, non-zero placeholder.
+// readdirSync and handed to `node --test` explicitly. `REWIND_MODE=container`
+// makes the harness drive the built image instead of a child process (P4.2).
 // ---------------------------------------------------------------------------
 
 import { readdirSync } from 'node:fs';
@@ -21,11 +21,6 @@ const seamDir = join(repoRoot, 'seam');
 const mode = process.argv[2];
 if (mode !== 'process' && mode !== 'container') {
   console.error('seam: usage: node scripts/run-seam.mjs <process|container>');
-  process.exit(1);
-}
-
-if (mode === 'container') {
-  console.log('seam: container mode requires P4.2');
   process.exit(1);
 }
 

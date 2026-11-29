@@ -1,25 +1,86 @@
 // ---------------------------------------------------------------------------
-// Seam harness (P3.1)
+// Seam harness (P3.1, container mode P4.2)
 //
 // Start the real server as a child process on a fresh temp database, talk to it
-// over HTTP, and tear it down cleanly. The same helpers become container-aware
-// in P4.2; at this phase MODE is 'process'.
+// over HTTP, and tear it down cleanly. With `REWIND_MODE=container` the same
+// helpers drive the built image (`rewind:local`) with a named volume, so the
+// seam tests run against the deployed shape: production env, non-root, /data.
 //
 // Windows adaptation (D-034/D-035): a console process cannot receive a
 // catchable SIGTERM, so `stop(h, 'SIGTERM')` POSTs the dev-only `/__shutdown`
 // route (D-031) with the admin bearer and awaits the exit. SIGKILL force-kills
-// on both platforms.
+// on both platforms. Container mode is platform-agnostic: `docker stop -t 15`
+// is the graceful signal and `docker kill` is the hard one.
 // ---------------------------------------------------------------------------
 
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
 
-export const MODE = process.env.REWIND_MODE ?? 'process'; // 'container' added in P4.2
+export const MODE = process.env.REWIND_MODE ?? 'process'; // 'process' | 'container'
 export const ADMIN = 'seam-admin-token-0123456789';
 export const SECRET = 'seam-secret-seam-secret-seam-secret-00';
+
+const DOCKER_IMAGE = 'rewind:local';
+
+// Every docker call is synchronous and its `status` is checked by the caller.
+const docker = (args) => spawnSync('docker', args, { encoding: 'utf8' });
+
+const inspectExit = (name) => {
+  const r = docker(['inspect', '-f', '{{.State.ExitCode}}', name]);
+  if (r.status !== 0) {
+    throw new Error(`seam: docker inspect ${name} failed: ${r.stderr.trim()}`);
+  }
+  return Number(r.stdout.trim());
+};
+
+// true / false when the container exists, null when it does not.
+const inspectRunning = (name) => {
+  const r = docker(['inspect', '-f', '{{.State.Running}}', name]);
+  if (r.status !== 0) return null;
+  return r.stdout.trim() === 'true';
+};
+
+// Server output is `docker logs`; follow it into h.out so a failed start can
+// report why and S4 can assert the output leaked no secret.
+const followLogs = (h) => {
+  if (h.logProc) h.logProc.kill();
+  h.logProc = spawn('docker', ['logs', '-f', h.name], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  for (const s of [h.logProc.stdout, h.logProc.stderr]) {
+    s.on('data', (d) => h.out.push(String(d)));
+  }
+};
+
+const removeContainer = (h) => {
+  if (h.logProc) h.logProc.kill();
+  docker(['rm', '-f', h.name]);
+  docker(['volume', 'rm', '-f', h.vol]);
+};
+
+const waitContainerHealthy = async (h) => {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    if (inspectRunning(h.name) === false) {
+      throw new Error(
+        `seam: container ${h.name} is not running\n` + h.out.join('')
+      );
+    }
+    try {
+      if ((await fetch(`http://127.0.0.1:${h.port}/health`)).ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await sleep(100);
+  }
+  throw new Error(
+    `seam: container ${h.name} not healthy within 10s\n` + h.out.join('')
+  );
+};
 
 export const freePort = () =>
   new Promise((ok, no) => {
@@ -49,6 +110,81 @@ const baseEnv = (h, writes, extra) => ({
 });
 
 export async function start({ dir, writes = 'bearer', extraEnv = {} } = {}) {
+  if (MODE === 'container') {
+    const rand = randomBytes(4).toString('hex');
+    const h = {
+      dir: dir ?? mkdtempSync(join(tmpdir(), 'rewind-seam-')),
+      port: await freePort(),
+      out: [],
+      writes,
+      extraEnv,
+      name: `rewind-seam-${rand}`,
+      vol: `rewind-seam-${rand}`,
+    };
+    // Only used by host-spawned helpers; the server reads its env from docker.
+    h.env = baseEnv(h, writes, extraEnv);
+
+    const created = docker(['volume', 'create', h.vol]);
+    if (created.status !== 0) {
+      throw new Error(
+        `seam: docker volume create ${h.vol} failed: ${created.stderr.trim()}`
+      );
+    }
+
+    // Do NOT set REWIND_ENV (the image's production env is the point) and do
+    // NOT pass --user (the image runs as node; a fresh named volume inherits
+    // /data's ownership, so the server can write).
+    const ran = docker([
+      'run',
+      '-d',
+      '--name',
+      h.name,
+      '-p',
+      `${h.port}:8080`,
+      '-v',
+      `${h.vol}:/data`,
+      '-e',
+      `TOKEN_SECRET=${SECRET}`,
+      '-e',
+      `ADMIN_TOKEN=${ADMIN}`,
+      '-e',
+      `MCP_WRITES=${writes}`,
+      '-e',
+      'ALLOW_RESET=true',
+      '-e',
+      'ALLOW_TAMPER_DEMO=true',
+      ...Object.entries(extraEnv).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+      DOCKER_IMAGE,
+    ]);
+    if (ran.status !== 0) {
+      removeContainer(h);
+      rmSync(h.dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
+      throw new Error(
+        `seam: docker run ${h.name} failed: ${ran.stderr.trim()}`
+      );
+    }
+
+    followLogs(h);
+    try {
+      await waitContainerHealthy(h);
+    } catch (err) {
+      removeContainer(h);
+      rmSync(h.dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
+      throw err;
+    }
+    return h;
+  }
+
   const h = {
     dir: dir ?? mkdtempSync(join(tmpdir(), 'rewind-seam-')),
     port: await freePort(),
@@ -103,6 +239,20 @@ async function waitExit(h, ms) {
 }
 
 export async function stop(h, sig = 'SIGTERM') {
+  if (MODE === 'container') {
+    if (sig === 'SIGKILL') {
+      docker(['kill', h.name]);
+      return { code: inspectExit(h.name), signal: 'SIGKILL' };
+    }
+    const r = docker(['stop', '-t', '15', h.name]);
+    if (r.status !== 0) {
+      throw new Error(
+        `seam: docker stop ${h.name} failed: ${r.stderr.trim()}`
+      );
+    }
+    return { code: inspectExit(h.name), signal: null };
+  }
+
   if (sig === 'SIGKILL') {
     // Explicit 'SIGKILL' is a real force-kill on POSIX; Windows ignores the
     // signal name and terminates abruptly either way.
@@ -127,6 +277,19 @@ export async function stop(h, sig = 'SIGTERM') {
 }
 
 export async function restart(h, sig = 'SIGTERM') {
+  if (MODE === 'container') {
+    const exit = await stop(h, sig);
+    const r = docker(['start', h.name]);
+    if (r.status !== 0) {
+      throw new Error(
+        `seam: docker start ${h.name} failed: ${r.stderr.trim()}`
+      );
+    }
+    followLogs(h);
+    await waitContainerHealthy(h);
+    return { exit, h2: h };
+  }
+
   const exit = await stop(h, sig);
   const h2 = await start({
     dir: h.dir,
@@ -183,6 +346,36 @@ export const health = async (h, deep = false) =>
   ).json();
 
 export const runScript = (h, script, args = []) => {
+  if (MODE === 'container') {
+    // Running: exec inside the live container. Stopped: a one-shot container
+    // on the same named volume. Never touch the DB file from the host.
+    const argv =
+      inspectRunning(h.name) === true
+        ? ['exec', h.name, 'node', script, ...args]
+        : [
+            'run',
+            '--rm',
+            '-v',
+            `${h.vol}:/data`,
+            '-e',
+            'DB_PATH=/data/world.db',
+            '-e',
+            'REWIND_ENV=production',
+            '-e',
+            'ALLOW_TAMPER_DEMO=true',
+            '-e',
+            `TOKEN_SECRET=${SECRET}`,
+            '-e',
+            `ADMIN_TOKEN=${ADMIN}`,
+            DOCKER_IMAGE,
+            'node',
+            script,
+            ...args,
+          ];
+    const r = docker(argv);
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  }
+
   const r = spawnSync(process.execPath, [script, ...args], {
     env: h.env,
     encoding: 'utf8',
@@ -192,6 +385,17 @@ export const runScript = (h, script, args = []) => {
 };
 
 export async function cleanup(h) {
+  if (MODE === 'container') {
+    removeContainer(h);
+    rmSync(h.dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+    return;
+  }
+
   if (h.proc.exitCode === null && h.proc.signalCode === null) await stop(h);
   rmSync(h.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
