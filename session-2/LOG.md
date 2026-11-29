@@ -118,3 +118,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: no new decision (D-028/D-030 unchanged); the batch loop is a correctness fix, not a design change
   - next: P2.3
 
+- T-P2.3 — PASS — e3e6f49
+  - gate: `node scripts/gate.mjs "npm run verify" "pass 89" "fail 0" "mcp-smoke: 4/4" "golden: ok"` → pass 89, fail 0, mcp-smoke: 4/4, golden: ok
+  - did: `src/health.js` shares rule evaluation between the tool and GET /health (pinned body + `?deep=1` verifyChain); `src/counters.js` counts write.ok/write.rejected/mcp.denied from log(); graceful SIGTERM/SIGINT shutdown with WAL checkpoint; dev-only `POST /__shutdown` for Windows (D-013); s22 (3 tests)
+  - decided: D-031 (dev-only shutdown route), D-032 (process-wide counters), D-033 (non-enumerable health report for the tool)
+  - next: P3.1
+

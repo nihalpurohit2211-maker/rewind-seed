@@ -162,3 +162,28 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: one startup path with no duplicated config/seed/shutdown; counter-argument: the non-awaited import is subtler than a straight `await`.
   - gave up: the more obvious top-level `await run()`.
   - reversible: yes.
+
+- D-031 - dev-only POST /__shutdown because Windows has no catchable SIGTERM (P2.3, D-013)
+  - context: the plan's graceful-shutdown gate is SIGTERM, but Windows terminates a console process without delivering SIGTERM to a listener, so a spawned test cannot exercise the POSIX path on this host.
+  - options: make the test POSIX-only | expose a token-guarded shutdown route in every env | expose it only when `config.env !== 'production'` and no handler is wired
+  - chose: `POST /__shutdown`, Bearer `config.adminToken`, 404 in production (and when no handler exists), 202 then `res.once('finish')` invokes the same shutdown function SIGTERM uses.
+  - because: the real production path stays SIGTERM-only and the test still proves the shutdown sequence on win32; counter-argument: a dev/test HTTP surface could be mistaken for a production control.
+  - gave up: a catchable Windows signal.
+  - reversible: yes (delete the route; POSIX behaviour is unchanged).
+
+- D-032 - counters bump inside log() before the level filter (P2.3)
+  - context: `write.ok`, `write.rejected` and `mcp.denied` are log events, but the health counters must count even when `LOG_LEVEL` suppresses the line (tests run at `error`).
+  - options: count at each call site | count in log() after the level check | count in log() before the level check
+  - chose: a tiny `src/counters.js` with `bump(event)` called at the top of `log()`; `snapshot()` feeds `/health`, process-wide, reset on restart.
+  - because: one hook catches all three events with no call-site edits and no dependency on emission; counter-argument: `log()` now has a side effect beyond writing.
+  - gave up: counters that survive a restart.
+  - reversible: yes (move the calls or persist the snapshot).
+
+- D-033 - the health report carries non-enumerable tool detail (P2.3)
+  - context: `get_system_health` needs the per-rule detail and the raw `verifyChain` result, while `/health` must stay the exact pinned JSON shape.
+  - options: two near-identical builders | add detail keys and accept a wider body | attach detail as non-enumerable properties
+  - chose: `systemHealth()` returns the pinned object and defines `entity`, `evaluated` (and the deep ledger's `chain`) as non-enumerable, so `JSON.stringify` emits exactly the plan's keys while the tool reads the detail.
+  - because: one builder keeps rules and ledger state from drifting between the tool and HTTP; counter-argument: non-enumerable fields are less obvious than explicit parameters.
+  - gave up: a literal one-to-one object shape shared by both callers.
+  - reversible: yes (split into two functions or return `{ health, report }`).
+
