@@ -275,3 +275,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - gave up: copying hammer scripts into the container (docker exec reuses the image's `/app/scripts`).
   - reversible: yes; the container gate stays SKIPPED (`DOCKER=absent`) and R3 is unproven on this host.
 
+- D-046 — post-deploy proof is HTTPS-only and polls for a lower uptime (P4.3)
+  - context: `seam/post-deploy.mjs` must prove a real platform restart; the plan says "over HTTPS" but does not say how to tell the new process apart while the old one is still draining.
+  - options: sleep a fixed interval | poll `/health` until `uptime_s` drops | compare only `head_seq`/`head_hash`.
+  - chose: reject a non-https `BASE_URL`, then poll `/health` every 500 ms for up to 90 s until `uptime_s` is lower than the recorded pre-restart value, and only then assert head/intact/alerts on a fresh `?deep=1` read.
+  - because: a lower `uptime_s` is the only field that distinguishes the restarted process from the old one, and polling removes the fixed-sleep race; counter-argument: a machine restarted within the same wall-clock second could still report the same integer `uptime_s`, but `f1` + repair take well over a second so the pre-restart value is > 0.
+  - gave up: accepting a plain-http local target for ad-hoc testing.
+  - reversible: yes (relax the scheme check).
+

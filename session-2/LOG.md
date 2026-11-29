@@ -172,3 +172,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - did: `runScript` bridges host-file args (`docker cp` running / `-v dir:/tmp/host:ro` stopped), new `spawnScript` runs hammers via `docker exec` in container mode, SIGKILL uses `docker wait`, cleanup surfaces rm/volume-rm failures; supersedes 6bb1163
   - decided: D-045
   - next: P4.3
+
+- T-P4.3 — SKIPPED — bfaef3dcad727ef3c0f2435492632ea65888dff5
+  - gate: SKIPPED — `FLY=absent`; no `fly` command run; `node --check seam/post-deploy.mjs` -> ok; fly.toml -> all 21 required keys present
+  - did: wrote `fly.toml` (app rewind-ledger, bom, kill_timeout 15, /data volume, 8080 health check, shared-cpu-1x/256mb), `seam/post-deploy.mjs` (f1 + A-1, deep health, restart via RESTART_CMD, 90 s poll, head/intact/alerts assertions), `DEPLOY.md` (bash + PowerShell runbook, backup/rollback/rotate); `DEPLOY_URL=PENDING_HUMAN`
+  - decided: D-046 (D-012 already records FLY=absent)
+  - next: P5.1
