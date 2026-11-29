@@ -282,8 +282,20 @@ export function write(db, input, options = {}) {
     if (!entity) {
       throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: an entity is required');
     }
+    if (typeof entity !== 'string' || entity.length === 0) {
+      throw reject(
+        REJECTION_REASONS.BAD_INPUT,
+        `gateway: entity must be a non-empty string, got ${typeof entity} ${JSON.stringify(entity)}`
+      );
+    }
     if (!field) {
       throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: a field is required');
+    }
+    if (typeof field !== 'string' || field.length === 0) {
+      throw reject(
+        REJECTION_REASONS.BAD_INPUT,
+        `gateway: field must be a non-empty string, got ${typeof field} ${JSON.stringify(field)}`
+      );
     }
 
     // The token is the only way in. agent_id and authority come from this row,
