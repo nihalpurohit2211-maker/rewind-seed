@@ -32,7 +32,7 @@ The nine MCP tools, defined once in `src/tools.js` (spec §15):
 | `release_agent` | Set an agent status back to active. |
 | `reset_demo_data` | Rebuild and seed the demo world from scratch. |
 
-Reads carry `readOnlyHint: true`; `destructiveHint: true` is set only on `quarantine_agent`, `release_agent` and `reset_demo_data`. Bad input returns `isError: true` plus a sentence — never a throw, never a stack trace.
+Reads carry `readOnlyHint: true`; `destructiveHint: true` is set only on `quarantine_agent`, `release_agent` and `reset_demo_data`. Bad input returns `isError: true` plus a sentence; a stack trace is a bug.
 
 ## The demo
 
@@ -70,7 +70,7 @@ Local: `npm run verify:all` runs 89 in-process tests plus 10 process seam tests.
 
 `DEPLOY.md` is the runbook: one Fly machine, one volume, HTTP health check, graceful `SIGTERM`, a live restart proof, backup, rollback and credential rotation.
 
-Live URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; `GET /health?deep=1` → `intact: true`).
+Live URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; `GET /health?deep=1` → `intact: true`, and after `run_scenario f1` → `rows: 28`, `alerts.open: 2`).
 
 ## Configuration
 

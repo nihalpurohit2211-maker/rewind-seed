@@ -1,6 +1,6 @@
 # Rewind — the three-minute demo
 
-Six beats, 180 seconds. The interface is the chat and the terminal transcript; there is no UI. Every number below is the demo contract, not an estimate.
+Six beats, 180 seconds. The interface is the chat and the terminal transcript; there is no UI. `/proof` is a read-only exhibit with no inputs and no write path. Every number below is the demo contract, not an estimate.
 
 ### Beat 1 (0:00–0:25) — The problem
 
@@ -41,6 +41,8 @@ tools/call get_action_log {"entity":"INV-1042"}
 ```
 
 Say: "The repair's receipt covers 32 rows and verifies. The ledger is intact, no write touches PAY-1042, and the ₹95,580 payment is left for a human to re-issue."
+
+The receipt head is run-dependent because the hash chain includes write timestamps; `scripts/golden-check.js` normalises 64-hex values before comparing against `GOLDEN/demo.txt`.
 
 ### Beat 5 (2:05–2:40) — Tamper, and restore
 
