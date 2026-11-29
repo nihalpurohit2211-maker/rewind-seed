@@ -37,6 +37,7 @@ import { tools, WRITE_TOOLS } from './tools.js';
 import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
 import { systemHealth } from './health.js';
+import { renderLanding } from './landing.js';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -307,6 +308,22 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       sendJson(res, 200, systemHealth(db, config, { deep }), protocol);
     } catch (err) {
       log('error', 'health.error', { message: err.message });
+      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+    }
+    return;
+  }
+
+  // Landing page (W1.3): exact path only, so it never shadows /mcp.
+  if (req.method === 'GET' && pathname === '/') {
+    try {
+      const html = renderLanding(db, config);
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'MCP-Protocol-Version': protocol,
+      });
+      res.end(html);
+    } catch (err) {
+      log('error', 'landing.error', { message: err.message });
       sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
     }
     return;
