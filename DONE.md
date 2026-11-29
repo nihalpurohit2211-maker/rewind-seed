@@ -11,7 +11,7 @@ one machine, one 1 GB volume at `/data`).
 | 1 | `npm run verify:all` green, twice | tests 109 / pass 109 / fail 0 (89 original + 20 Wave-1/2 regression tests incl. `s30` health-status), mcp-smoke 4/4, golden: ok, seam 10/10, exit 0 (two consecutive runs) | `npm run verify:all` |
 | 2 | `npm run preflight` green, twice | `PASS 8/8`, exit 0, identical output both runs | `node scripts/preflight.mjs` (×2) |
 | 3 | Live `/` returns 200 and explains the incident | `200`, page shows `Ledger rows 28`, `Open alerts 2`, `Rules passing 5/7`, links to `/health?deep=1`, `/proof`, `/mcp` | `curl.exe -s -o NUL -w "%{http_code}" https://rewind-ledger.fly.dev/` |
-| 4 | Live `/health?deep=1` shows the incident unrepaired | `alerts.open:2`, `rules.failing:2`, `rows:28`, `intact:true`, `head_seq:28` | `curl.exe -s "https://rewind-ledger.fly.dev/health?deep=1"` |
+| 4 | Live `/health?deep=1` shows the incident unrepaired | `alerts.open:2`, `rules.failing:2`, `rows:28`, `intact:true`, `head_seq:28`; the deep path also answers `503` on a broken chain, so the platform check fails on tamper | `curl.exe -s "https://rewind-ledger.fly.dev/health?deep=1"` |
 | 5 | Live Origin probe is refused | `403` for `Origin: https://evil.example`; `/health` stays `200` for Fly's internal probe only | `curl.exe -X POST https://rewind-ledger.fly.dev/mcp -H "Origin: https://evil.example"` |
 | 6 | `/proof` renders from the DB and `docs/proof.html` exists | live `/proof` → `200`, `28 rows`, `incident open`, A-1/A-2 at first bad seq; `docs/proof.html` → `32 rows`, `15 preserved`, `R-1-32`, reproducible except the render timestamp | `curl.exe -s https://rewind-ledger.fly.dev/proof`; `node scripts/build-proof.mjs` |
 | 7 | Video exists, under 3:00, matches the transcript; submission filed | `demo.mp4`, 1280×720, **2:46** (166 s), seven slides that quote the live responses and the `npm run demo` transcript (receipt head from the run, not a constant). Submission: **not filed — the form URL is not in the repo; see below.** | `ffmpeg -i demo.mp4` |
@@ -41,6 +41,34 @@ one machine, one 1 GB volume at `/data`).
 | `c75c9c6` | W2.4 Fly deep health check |
 | `6359219`, `5c21c6b` | W2.5 proof controls are five copyable commands |
 | `38c3cda`, `b755895`, `49c1dd9` | W3.2 README/JUDGE alignment, Wave 4 limits |
+| `98f672e` | T6 deep `/health` answers `503` when the chain is broken (closes the S5 residual: the platform keys on status) |
+| `d8442cc` | T1 CI runs `scripts/preflight.mjs`; the image `HEALTHCHECK` probes `/health?deep=1` |
+| `a23b267` | T3 landing labels the MCP endpoint `POST /mcp` |
+| `ac474ac` | T4 preflight pins the test count (109); `s27`/`s29` assertions tightened |
+| `2a6c0ad`, `20ca5b5` | T5/T5b session-4 why-log; `SESSION_DIR` points at it |
+| `078ad59`, `2111258` | T2/T2b evidence links, `DEPLOY` truth pass, live-vs-completed proof separated |
+
+## Polish round (post-release)
+
+The release shipped with the deep health path present but a `200` on a broken chain, CI that never
+ran `scripts/preflight.mjs`, and docs that conflated the live proof with the completed proof. This
+round closed those three gaps and re-deployed.
+
+- T6: `/health?deep=1` answers `503` when the chain is broken, so the platform check actually fails on tamper.
+- T1: CI runs `scripts/preflight.mjs`; the image `HEALTHCHECK` probes `/health?deep=1`.
+- T3: the landing page labels the MCP endpoint `POST /mcp`.
+- T4: preflight pins the test count at 109; the `s27`/`s29` assertions are tightened.
+- `docs/proof.html` was regenerated with the five copyable commands.
+
+Tag: `v1.1.0-demo` is re-pointed to the final HEAD of this round so the release includes T6 — it read
+`434451b` before the re-tag; verify with `git rev-list -n1 v1.1.0-demo`.
+
+Deploy: one further `flyctl deploy --app rewind-ledger --ha=false --remote-only` after T6/T1/T3.
+Live re-probed: `/` `200` with `POST /mcp`, `/proof` `200`, `/health?deep=1` `200` (`rows:28`,
+`alerts.open:2`, `rules.failing:2`, `intact:true`), evil `Origin` `403`, Fly check `passing`.
+
+Verification: `npm run verify:all` → 109/109 + smoke 4/4 + golden ok + seam 10/10;
+`node scripts/preflight.mjs` → PASS 8/8 (twice); `node scripts/check-docs.mjs` → docs: ok.
 
 ## Video
 
