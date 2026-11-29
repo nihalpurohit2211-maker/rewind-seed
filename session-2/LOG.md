@@ -198,3 +198,10 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - BLOCKED: none; SKIPPED: P0.2/P4.1/P4.2 (`DOCKER=absent`), P4.3 (`FLY=absent`, `DEPLOY_URL=PENDING_HUMAN`)
 - remaining: 0
 - next command: `DONE` (release tags `v1.0.0-prod`, `ck-3`)
+
+- T-DEPLOY — PASS — <sha>
+  - gate: Fly `post-deploy: ok head=32 intact=true restarted=true`; GitHub Actions run 46238469579 both jobs green, container seam 10/10
+  - did: deployed to Fly `rewind-ledger` (org `personal`, region `sin`) and pushed the public GitHub repo
+  - ci: `in-process-and-seam` green (`npm ci`, `verify:all`, `check-docs.mjs`); `container` green (`docker build`, `test:seam:container` 10/10)
+  - decided: D-054 (P0.2/P4.1/P4.2 PASS on CI evidence)
+  - next: DONE

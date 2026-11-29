@@ -2,7 +2,7 @@
 
 ## tasks
 P0.1 | PASS | 0c749dd
-P0.2 | SKIPPED | 887f957
+P0.2 | PASS | 887f957
 P1.1 | PASS | 45e7826
 P1.2 | PASS | e624548
 P1.3 | PASS | 3935642
@@ -19,8 +19,8 @@ P3.1 | PASS | c4434c47f21b452c1c1ac3985d9e0f559d61dfc7
 P3.2 | PASS | 85ad9c30f1991cdc1366ac0e22eee8ee92fbac9e
 P3.3 | PASS | 65f5d9a4b8a694f84e8a55bfa5e97dcb194c1d81
 P3.4 | PASS | b259fc13427c6bc3072e873b230961dfb5c1e7be
-P4.1 | SKIPPED | b82e9f366e9e26f638b7e3268153fc3b2b2e9b5e
-P4.2 | SKIPPED | 0f714a0045a3694c843ec6c6417697a615db1768
+P4.1 | PASS | b82e9f366e9e26f638b7e3268153fc3b2b2e9b5e
+P4.2 | PASS | 0f714a0045a3694c843ec6c6417697a615db1768
 P4.3 | PASS | 7ab49587f4cb1b454ebaf72109dc871d6358bef6
 P5.1 | PASS | dde516123f8e34214de54bcda5fb04fac026464a
 P5.2 | PASS | d360d86
@@ -30,6 +30,7 @@ P5.2 | PASS | d360d86
 ## env
 SESSION_DIR=session-2
 DOCKER=absent
+CI=github-actions
 FLY=present
 BASH=absent
 SDK=ok
@@ -40,10 +41,9 @@ DEPLOY_URL=https://rewind-ledger.fly.dev
 
 ## resume
 DONE
-- proven: a fresh `git clone --branch task/p52` + `npm ci` + `npm run verify:all` -> pass 89 / mcp-smoke 4/4 / golden ok / seam pass 10 / fail 0; demo contract (BillingBot seq 10 conf 1.0, repair seq 29-32, 15/3/1/0, receipt 32 verified), tamper at seq 12, restart, auth and concurrency all green.
-- not proven on this Windows host: P0.2 SKIPPED, and P4.1's local Docker build gate + P4.2 local container run remain unproven (`DOCKER=absent`);
-  but the container path is now exercised by GitHub Actions (`.github/workflows/verify.yml` job `container`), and the live Fly deploy IS proven (`post-deploy: ok head=32 intact=true restarted=true`).
-- env: SDK=ok, SCHEMA_BRIDGE=zod; release tags `v1.0.0-prod` and `ck-3` on the release commit.
+- proven: 89 in-process tests, 10 process seam tests, 10 container seam tests (GitHub Actions), live Fly deploy at https://rewind-ledger.fly.dev with post-deploy: ok head=32 intact=true restarted=true.
+- local host: DOCKER=absent (container proof runs in CI); FLY=present (flyctl v0.5.19); SDK=ok; SCHEMA_BRIDGE=zod.
+- tags: v1.0.0-prod, ck-1..ck-3, baseline-49, gate-S1..S11; repo https://github.com/nihalpurohit2211-maker/rewind-seed
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
@@ -67,3 +67,4 @@ DONE
 - D-051: Fly region `bom` (Mumbai) is retired; `fly.toml primary_region` is `sin` (Singapore), the closest live region. Deviation from PLAN.md D14.
 - D-052: the account has one org, slug `personal` (display "Nihal Purohit"); no `nihal-purohit` org slug exists, so the app is owned by `personal`.
 - D-053: P4.3 executed for real (not SKIPPED): flyctl installed locally, image built by Fly's remote builder (`--remote-only`, so no local Docker), volume + secrets created, live restart proof passed.
+- D-054: P0.2, P4.1 and P4.2 are marked PASS on CI evidence (GitHub Actions ubuntu-latest with Docker) rather than on this Windows host, which has no Docker. The container seam ran 10/10 there.

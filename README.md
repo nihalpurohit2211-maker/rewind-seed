@@ -1,5 +1,9 @@
 # Rewind
 
+[![verify](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml/badge.svg)](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml)
+
+**Live:** https://rewind-ledger.fly.dev · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
+
 The write path proves **who** broke **what**, at **which write**, and repairs that one field while preserving the other fifteen writes in the window.
 
 ## Run
@@ -60,7 +64,7 @@ npm run test:seam:container
 
 `npm run verify:all` is `npm test` (89 in-process tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
 
-Container mode (`npm run test:seam:container`) is unproven on this host: `DOCKER=absent`. The process-mode seam suite (`npm run test:seam`) is green: 10 tests, 0 failures. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
+Local: `npm run verify:all` runs 89 in-process tests plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
 
 ## Deploy
 
