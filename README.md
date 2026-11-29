@@ -78,8 +78,8 @@ Local: `npm run verify:all` runs 109 in-process tests (89 original plus 20 Wave-
 
 - `demo.mp4` — the 2:46 walkthrough (landing → deep health → attribution → repair → receipt → `/proof` → Origin 403 + preflight).
 - `docs/proof.html` — the static proof exhibit for the completed run (32 rows, 15/3/1/0, receipt `R-1-32`); regenerate with `node scripts/build-proof.mjs`.
-- `DONE.md` — the seven-binary done record with observed values, the commit range and the submission table.
-- https://rewind-ledger.fly.dev/proof — the same exhibit rendered live from the database.
+- `DONE.md` — the seven-binary done record with observed values, the commit list and the submission table.
+- https://rewind-ledger.fly.dev/proof — the live render of the current world (28 rows, incident open); `docs/proof.html` is the completed run.
 
 ## Deploy
 

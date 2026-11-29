@@ -8,7 +8,7 @@ one machine, one 1 GB volume at `/data`).
 
 | # | Binary | Observed | Command |
 |---|---|---|---|
-| 1 | `npm run verify:all` green, twice | tests 108 / pass 108 / fail 0, mcp-smoke 4/4, golden: ok, seam 10/10, exit 0 (two consecutive runs) | `npm run verify:all` |
+| 1 | `npm run verify:all` green, twice | tests 109 / pass 109 / fail 0 (89 original + 20 Wave-1/2 regression tests incl. `s30` health-status), mcp-smoke 4/4, golden: ok, seam 10/10, exit 0 (two consecutive runs) | `npm run verify:all` |
 | 2 | `npm run preflight` green, twice | `PASS 8/8`, exit 0, identical output both runs | `node scripts/preflight.mjs` (×2) |
 | 3 | Live `/` returns 200 and explains the incident | `200`, page shows `Ledger rows 28`, `Open alerts 2`, `Rules passing 5/7`, links to `/health?deep=1`, `/proof`, `/mcp` | `curl.exe -s -o NUL -w "%{http_code}" https://rewind-ledger.fly.dev/` |
 | 4 | Live `/health?deep=1` shows the incident unrepaired | `alerts.open:2`, `rules.failing:2`, `rows:28`, `intact:true`, `head_seq:28` | `curl.exe -s "https://rewind-ledger.fly.dev/health?deep=1"` |
@@ -76,5 +76,5 @@ one machine, one 1 GB volume at `/data`).
 | Tag | `v1.1.0-demo` |
 | Video | `demo.mp4` in the repo root, 2:46, 1280×720 |
 | Track | SEED Hackathon 2026 — "The Age of Autonomy" — Kill Switch |
-| Verified | `npm run verify:all` → 108/108 + 10/10 seam; `node scripts/preflight.mjs` → PASS 8/8 (twice); `node scripts/check-docs.mjs` → docs: ok |
+| Verified | `npm run verify:all` → 109/109 + 10/10 seam; `node scripts/preflight.mjs` → PASS 8/8 (twice); `node scripts/check-docs.mjs` → docs: ok |
 | What it proves | The incident is live and unrepaired (28 rows, 2 open alerts, chain intact); attribution names BillingBot at seq 10; repair appends seq 29–32; `15 preserved / 3 recomputed / 1 repaired / 0 lost` over a 19-write window; receipt `R-1-32` verifies 32 rows; tamper at seq 12 is reported broken at seq 12. |

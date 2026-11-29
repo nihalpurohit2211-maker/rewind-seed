@@ -8,7 +8,8 @@ runbook.
 
 - Deployed: yes — https://rewind-ledger.fly.dev
 - App: rewind-ledger · Org: personal · Region: sin (bom retired) · Machine: 1 (shared-cpu-1x:256MB) · Volume: rewind_data 1 GB
-- Last proof: post-deploy: ok · /health?deep=1 rows=28 alerts.open=2 rules.failing=2 intact=true · Fly check passing
+- Last post-deploy proof: post-deploy: ok head=32 intact=true restarted=true
+- Current live state (unrepaired): /health?deep=1 → rows=28 alerts.open=2 rules.failing=2 intact=true · Fly check passing
 
 The Fly health check probes `GET /health?deep=1`, which verifies the whole hash chain rather than the shallow `GET /health`. `flyctl checks list -a rewind-ledger` shows the check passing.
 
