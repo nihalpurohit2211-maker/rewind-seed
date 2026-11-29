@@ -15,6 +15,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "test:seam": "node scripts/run-seam.mjs process",
     "test:seam:container": "node scripts/run-seam.mjs container",
+    "preflight": "node scripts/preflight.mjs",
     "verify": "npm test && npm run mcp-smoke && npm run golden-check",
     "verify:all": "npm run verify && npm run test:seam",
     "token:rotate": "node --env-file-if-exists=.env scripts/rotate-token.js"
