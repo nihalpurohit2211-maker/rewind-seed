@@ -104,6 +104,23 @@ test('bearer mode refuses an untokened write, accepts bearer and path secret, le
   assert.equal(denied.headers.get('www-authenticate'), 'Bearer');
   assert.equal(head(), before, 'a denied write must not move the ledger');
 
+  const batchDenied = await post(base, '/mcp', [
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'rollback_agent', arguments: { alert_id: 'A-1' } },
+    },
+  ]);
+  assert.equal(batchDenied.status, 401);
+  assert.equal(batchDenied.json.error.code, -32001);
+  assert.equal(
+    batchDenied.headers.get('www-authenticate'),
+    'Bearer',
+    'a denied batch write must challenge for a bearer'
+  );
+  assert.equal(head(), before, 'a denied batch write must not move the ledger');
+
   const badBearer = await post(
     base,
     '/mcp',

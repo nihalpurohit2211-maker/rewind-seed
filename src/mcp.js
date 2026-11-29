@@ -198,9 +198,12 @@ async function pipeResponse(res, response, protocol) {
 // Authorization (D5)
 // ---------------------------------------------------------------------------
 
-function authorize(req, pathSecret, config, method, toolName) {
+// `messages` is every JSON-RPC element in the request: one object, or every
+// element of a batch array. A batch cannot smuggle a write past the check, so
+// each write-tool element is authorised in turn and the first failure denies
+// the whole request before it reaches the handler.
+function authorize(req, pathSecret, config, messages) {
   if (config.writes !== 'bearer') return { ok: true };
-  if (method !== 'tools/call' || !WRITE_TOOLS.has(toolName)) return { ok: true };
 
   const header = req.headers.authorization;
   const hasHeader = typeof header === 'string' && header.length > 0;
@@ -209,11 +212,26 @@ function authorize(req, pathSecret, config, method, toolName) {
       ? header.slice('Bearer '.length)
       : undefined;
   const hasPath = typeof pathSecret === 'string' && pathSecret.length > 0;
+  const headerOk = bearer !== undefined && eq(bearer, config.adminToken);
+  const pathOk = hasPath && eq(pathSecret, config.adminToken);
 
-  if (!hasHeader && !hasPath) return { ok: false, reason: 'missing_bearer' };
-  if (bearer !== undefined && eq(bearer, config.adminToken)) return { ok: true };
-  if (hasPath && eq(pathSecret, config.adminToken)) return { ok: true };
-  return { ok: false, reason: 'bad_bearer' };
+  for (const message of messages) {
+    if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      continue;
+    }
+    if (message.method !== 'tools/call') continue;
+
+    const toolName = message.params?.name;
+    if (!WRITE_TOOLS.has(toolName)) continue;
+
+    if (!hasHeader && !hasPath) {
+      return { ok: false, tool: toolName, reason: 'missing_bearer' };
+    }
+    if (headerOk || pathOk) continue;
+    return { ok: false, tool: toolName, reason: 'bad_bearer' };
+  }
+
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -314,20 +332,22 @@ async function handle(req, res, { config, handler }) {
     return;
   }
 
+  const batch = Array.isArray(message);
+  const single = batch ? null : message;
   const id =
-    message && typeof message === 'object' && !Array.isArray(message) &&
-    Object.prototype.hasOwnProperty.call(message, 'id')
-      ? message.id
+    single && typeof single === 'object' &&
+    Object.prototype.hasOwnProperty.call(single, 'id')
+      ? single.id
       : null;
   const method =
-    message && typeof message === 'object' && !Array.isArray(message)
-      ? message.method
-      : undefined;
-  const toolName = method === 'tools/call' ? message?.params?.name : undefined;
+    single && typeof single === 'object' ? single.method : undefined;
+  const toolName = method === 'tools/call' ? single?.params?.name : undefined;
 
-  const auth = authorize(req, secret, config, method, toolName);
+  // A batch must authorise every write-tool element, not just a top-level
+  // method that an array does not have.
+  const auth = authorize(req, secret, config, batch ? message : [message]);
   if (!auth.ok) {
-    log('warn', 'mcp.denied', { tool: toolName, reason: auth.reason });
+    log('warn', 'mcp.denied', { tool: auth.tool, reason: auth.reason });
     sendJson(
       res,
       401,
