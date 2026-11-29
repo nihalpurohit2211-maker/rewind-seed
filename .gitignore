@@ -7,3 +7,5 @@ data/*.db
 .secrets/
 data/
 .opencode/
+# CLI session transcript exports
+session-ses_*.md
