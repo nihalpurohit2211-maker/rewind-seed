@@ -20,6 +20,11 @@ import { rules } from './rules.js';
 import { attribute } from './attribution.js';
 import { repair } from './repair.js';
 import { mintReceipt, verifyReceipt } from './receipt.js';
+import { setSink } from './log.js';
+
+// The demo transcript is the human interface, so operational logs are silenced
+// here; tests set their own sink and keep the default.
+setSink(() => {});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
