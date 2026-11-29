@@ -8,6 +8,7 @@ P1.2 | PASS | e624548
 P1.3 | PASS | 3935642
 P1.4 | PASS | 4c15505ab4534a252ac91d4c13c77d0f89ab49f7
 P1.5 | PASS | ca71434
+P1.6 | PASS | aee09f9
 
 ## failures
 
@@ -23,7 +24,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.6 — node scripts/gate.mjs "node --test test/s17-counterfactual.test.js && npm test" "pass 3" "pass 73" "fail 0"
+P1.7 — node scripts/gate.mjs "node --test test/s18-chain.test.js && npm run verify" "pass 4" "pass 77" "mcp-smoke: 4/4" "golden: ok"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.

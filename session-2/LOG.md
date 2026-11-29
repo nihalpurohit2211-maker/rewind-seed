@@ -65,3 +65,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-018 (6-test grouping), D-019 (non-enumerable window to preserve s08 deep-equal)
   - next: P1.6
 
+- T-P1.6 - PASS - aee09f9
+  - gate: `node scripts/gate.mjs "node --test test/s17-counterfactual.test.js && npm test" "pass 3" "pass 73" "fail 0"` -> pass 3 / pass 73, fail 0, GATE PASS
+  - did: added the D2 comment to the existing counterfactual definition (window = head - first_bad_seq + 1; preserved = window - recomputed - repaired; lost = 0) and test/s17-counterfactual.test.js (3 tests: f1, f3, identity over f1/f2/f3); f3 already produced 15/1/1/0, so no behaviour change
+  - decided: none (D2 already in PLAN.md §3; the code matched it, only the comment was missing)
+  - next: P1.7
+
