@@ -13,42 +13,28 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import {
   start,
   tool,
   health,
   runScript,
+  spawnScript,
   cleanup,
   ADMIN,
 } from './harness.mjs';
 
 const head = async (h) => (await health(h)).ledger.head_seq;
 
-// A real child process, not spawnSync: the four must run at the same time.
-function spawnHammer(h, token, count, entity, field) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ['scripts/hammer.mjs', token, String(count), entity, field],
-      {
-        env: h.env,
-        cwd: process.cwd(),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }
-    );
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (d) => {
-      stdout += d;
-    });
-    child.stderr.on('data', (d) => {
-      stderr += d;
-    });
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
+// A real child, not spawnSync: the four must run at the same time. In process
+// mode `spawnScript` runs `node hammer.mjs`; in container mode it `docker exec`s
+// into the live container so the children share the container's DB.
+const spawnHammer = (h, token, count, entity, field) =>
+  spawnScript(h, 'scripts/hammer.mjs', [
+    token,
+    String(count),
+    entity,
+    field,
+  ]).done;
 
 test('S5.1: twenty parallel repairs produce exactly one repair', async () => {
   const h = await start({ writes: 'bearer' });

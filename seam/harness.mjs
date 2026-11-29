@@ -15,9 +15,9 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import net from 'node:net';
 
 export const MODE = process.env.REWIND_MODE ?? 'process'; // 'process' | 'container'
@@ -28,6 +28,17 @@ const DOCKER_IMAGE = 'rewind:local';
 
 // Every docker call is synchronous and its `status` is checked by the caller.
 const docker = (args) => spawnSync('docker', args, { encoding: 'utf8' });
+
+// A script argument that names an existing host file (e.g. S2.2's exported
+// rows.json) must cross into the container; every other argument is a literal.
+const isHostFile = (value) => {
+  if (typeof value !== 'string') return false;
+  try {
+    return statSync(value).isFile();
+  } catch {
+    return false;
+  }
+};
 
 const inspectExit = (name) => {
   const r = docker(['inspect', '-f', '{{.State.ExitCode}}', name]);
@@ -56,10 +67,20 @@ const followLogs = (h) => {
   }
 };
 
+// A leak (a container or volume that will not go away) must be visible, not
+// swallowed; a not-yet-created resource is the only benign non-zero.
 const removeContainer = (h) => {
   if (h.logProc) h.logProc.kill();
-  docker(['rm', '-f', h.name]);
-  docker(['volume', 'rm', '-f', h.vol]);
+  const rm = docker(['rm', '-f', h.name]);
+  if (rm.status !== 0 && !/no such container/i.test(rm.stderr)) {
+    h.out.push(`seam: docker rm -f ${h.name} failed: ${rm.stderr.trim()}\n`);
+  }
+  const vrm = docker(['volume', 'rm', '-f', h.vol]);
+  if (vrm.status !== 0 && !/no such volume/i.test(vrm.stderr)) {
+    h.out.push(
+      `seam: docker volume rm -f ${h.vol} failed: ${vrm.stderr.trim()}\n`
+    );
+  }
 };
 
 const waitContainerHealthy = async (h) => {
@@ -241,8 +262,21 @@ async function waitExit(h, ms) {
 export async function stop(h, sig = 'SIGTERM') {
   if (MODE === 'container') {
     if (sig === 'SIGKILL') {
-      docker(['kill', h.name]);
-      return { code: inspectExit(h.name), signal: 'SIGKILL' };
+      const killed = docker(['kill', h.name]);
+      if (killed.status !== 0) {
+        throw new Error(
+          `seam: docker kill ${h.name} failed: ${killed.stderr.trim()}`
+        );
+      }
+      // `docker wait` blocks until the container stops and prints the real exit
+      // code; reading State.ExitCode immediately after `kill` can race.
+      const waited = docker(['wait', h.name]);
+      if (waited.status !== 0) {
+        throw new Error(
+          `seam: docker wait ${h.name} failed: ${waited.stderr.trim()}`
+        );
+      }
+      return { code: Number(waited.stdout.trim()), signal: 'SIGKILL' };
     }
     const r = docker(['stop', '-t', '15', h.name]);
     if (r.status !== 0) {
@@ -345,33 +379,64 @@ export const health = async (h, deep = false) =>
     )
   ).json();
 
+// Map host file arguments to a path the container can read. Running: copy the
+// file in with `docker cp`. Stopped (one-shot `docker run`): mount its
+// directory read-only. Returns the rewritten args plus the mounts to apply.
+const bridgeArgs = (h, args, running) => {
+  const mounts = [];
+  const mapped = args.map((value) => {
+    if (!isHostFile(value)) return value;
+    const base = basename(value);
+    if (running) {
+      const dest = `/tmp/${base}`;
+      const cp = docker(['cp', value, `${h.name}:${dest}`]);
+      if (cp.status !== 0) {
+        throw new Error(
+          `seam: docker cp ${value} -> ${h.name}:${dest} failed: ${cp.stderr.trim()}`
+        );
+      }
+      return dest;
+    }
+    const dir = dirname(value);
+    let slot = mounts.indexOf(dir);
+    if (slot === -1) slot = mounts.push(dir) - 1;
+    return `${slot === 0 ? '/tmp/host' : `/tmp/host${slot + 1}`}/${base}`;
+  });
+  return { mapped, mounts };
+};
+
 export const runScript = (h, script, args = []) => {
   if (MODE === 'container') {
     // Running: exec inside the live container. Stopped: a one-shot container
     // on the same named volume. Never touch the DB file from the host.
-    const argv =
-      inspectRunning(h.name) === true
-        ? ['exec', h.name, 'node', script, ...args]
-        : [
-            'run',
-            '--rm',
+    const running = inspectRunning(h.name) === true;
+    const { mapped, mounts } = bridgeArgs(h, args, running);
+    const argv = running
+      ? ['exec', h.name, 'node', script, ...mapped]
+      : [
+          'run',
+          '--rm',
+          '-v',
+          `${h.vol}:/data`,
+          ...mounts.flatMap((dir, i) => [
             '-v',
-            `${h.vol}:/data`,
-            '-e',
-            'DB_PATH=/data/world.db',
-            '-e',
-            'REWIND_ENV=production',
-            '-e',
-            'ALLOW_TAMPER_DEMO=true',
-            '-e',
-            `TOKEN_SECRET=${SECRET}`,
-            '-e',
-            `ADMIN_TOKEN=${ADMIN}`,
-            DOCKER_IMAGE,
-            'node',
-            script,
-            ...args,
-          ];
+            `${dir}:${i === 0 ? '/tmp/host' : `/tmp/host${i + 1}`}:ro`,
+          ]),
+          '-e',
+          'DB_PATH=/data/world.db',
+          '-e',
+          'REWIND_ENV=production',
+          '-e',
+          'ALLOW_TAMPER_DEMO=true',
+          '-e',
+          `TOKEN_SECRET=${SECRET}`,
+          '-e',
+          `ADMIN_TOKEN=${ADMIN}`,
+          DOCKER_IMAGE,
+          'node',
+          script,
+          ...mapped,
+        ];
     const r = docker(argv);
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   }
@@ -382,6 +447,35 @@ export const runScript = (h, script, args = []) => {
     cwd: process.cwd(),
   });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+
+// A real child, not spawnSync: callers launch several at once. Process mode
+// runs `node <script>` with h.env; container mode runs it inside the container
+// via `docker exec` so the child sees the container's DB_PATH and tokens.
+export const spawnScript = (h, script, args = []) => {
+  const child =
+    MODE === 'container'
+      ? spawn('docker', ['exec', h.name, 'node', script, ...args], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      : spawn(process.execPath, [script, ...args], {
+          env: h.env,
+          cwd: process.cwd(),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => {
+    stdout += d;
+  });
+  child.stderr.on('data', (d) => {
+    stderr += d;
+  });
+  const done = new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+  return { child, done };
 };
 
 export async function cleanup(h) {
