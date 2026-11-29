@@ -131,7 +131,7 @@ async function main() {
   let scenarioId;
 
   try {
-    resetWorld(midDb, { archiveDir: undefined });
+    resetWorld(midDb, { archiveDir: undefined, allow: true });
     const scenario = runScenario(midDb, 'f1');
     scenarioId = scenario.id;
 
