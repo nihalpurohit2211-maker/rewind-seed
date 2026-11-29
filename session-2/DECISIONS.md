@@ -58,3 +58,11 @@ Append only. Only choices that are not already in PLAN.md §3. If one contradict
   - because: the recorded sha is the one a resume actually sees; counter-argument: it adds a commit per task.
   - gave up: strictly one commit per task.
   - reversible: yes (squash later).
+
+- D-017 - bad_input is a value guard, not only a shape guard (P1.3)
+  - context: P1.3 requires a `bad_input` reason from a real path; a non-numeric value on an INTEGER column (`qty:'abc'`) would otherwise reach the transaction and fail as an opaque SQLite bind error, unlogged.
+  - options: use only a non-writable column as the bad_input case | add a pre-transaction numeric guard | catch bind errors inside the transaction
+  - chose: validate integer columns before the transaction and reject NaN as `bad_input`; map any non-active status to `agent_quarantined` (the schema has `status`, not a `quarantined` column).
+  - because: keeps every rejection outside the transaction, logged with a reason, and messages unchanged; counter-argument: it adds a validation rule the prototype did not have.
+  - gave up: a purely additive change (one new rejection path).
+  - reversible: yes (delete the guard; the non-writable-column case still exercises bad_input).

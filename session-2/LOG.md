@@ -40,5 +40,12 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
 - T-P1.2 — PASS — e624548
   - gate: `node scripts/gate.mjs "node --test test/s13-migrate.test.js && npm test" "pass 5" "pass 58" "fail 0"` → pass 5 / pass 58, fail 0, GATE PASS
   - did: added src/migrate.js, migrations/0001_baseline.js, migrations/index.js; db.js now runs migrate with WAL, busy_timeout, synchronous=FULL; test/s13-migrate.test.js (5 tests)
-  - decided: none (PLAN.md §P1.2 code followed verbatim)
+  - decided: none (PLAN.md ��P1.2 code followed verbatim)
   - next: P1.3
+
+- T-P1.3 - PASS - 561b005
+  - gate: `node scripts/gate.mjs "node --test test/s14-gateway-tx.test.js && npm test" "pass 3" "pass 61" "fail 0"` -> pass 3 / pass 61, fail 0, GATE PASS
+  - did: wrapped write steps 4-7 in db.transaction(fn).immediate(); added a reason to every rejection plus write.rejected/write.ok logs; test/s14-gateway-tx.test.js (3 tests)
+  - decided: D-017 (bad_input numeric guard; quarantined maps to status != active)
+  - note: the rolled-back INV-1042.qty assertion is 40 (set by seq 6), not the "6" in the task prompt
+  - next: P1.4

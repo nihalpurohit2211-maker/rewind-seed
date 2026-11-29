@@ -5,6 +5,7 @@ P0.1 | PASS | 0c749dd
 P0.2 | SKIPPED | 887f957
 P1.1 | PASS | 45e7826
 P1.2 | PASS | e624548
+P1.3 | PASS | 561b005
 
 ## failures
 
@@ -20,7 +21,7 @@ DEPLOY_APP=
 DEPLOY_URL=PENDING_HUMAN
 
 ## resume
-P1.3 — node scripts/gate.mjs "node --test test/s14-gateway-tx.test.js && npm test" "pass 3" "pass 61" "fail 0"
+P1.4 — node scripts/gate.mjs "node --test test/s15-repair-atomic.test.js && npm test" "pass 3" "pass 64" "fail 0"
 
 ## deviations
 - D-011: `bash` absent on Windows → `scripts/gate.mjs` implements the identical whole-token gate; `scripts/gate.sh` kept for POSIX.
