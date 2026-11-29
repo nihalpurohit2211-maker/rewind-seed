@@ -31,6 +31,7 @@ W1.4 | PASS | 31c0ca4
 W1.1b | PASS | 4c563d4
 W1.2 | PASS | 9da60d9
 W1.5 | PASS | c16592b
+W1.7 | PASS | a26a8c1
 
 ## failures
 
