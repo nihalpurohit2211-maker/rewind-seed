@@ -112,3 +112,9 @@ Append only. One entry per task, six lines maximum. Never rewrite an entry.
   - decided: D-028 (zod validator + verbatim JSON Schema, SSE unwrap), D-029 (health keeps `ok:true`), D-030 (non-awaited server.js import)
   - next: P2.3
 
+- T-P2.2 (correction) — PASS — 75824da
+  - gate: `node scripts/gate.mjs "npm run verify" "pass 86" "fail 0" "mcp-smoke: 4/4" "golden: ok"` → pass 86, fail 0, mcp-smoke: 4/4, golden: ok
+  - did: closed the reviewer's batch auth bypass — `authorize` now iterates every element of a JSON-RPC batch array and denies on the first write-tool element that fails, before the handler; added one batch assertion to the existing s21 bearer test (still 2 tests)
+  - decided: no new decision (D-028/D-030 unchanged); the batch loop is a correctness fix, not a design change
+  - next: P2.3
+
