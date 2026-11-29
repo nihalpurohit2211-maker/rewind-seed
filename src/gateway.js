@@ -1,4 +1,25 @@
 import { createHash } from 'node:crypto';
+import { log } from './log.js';
+
+// ---------------------------------------------------------------------------
+// Rejections
+//
+// A rejected write always carries one of these four reasons, both as the
+// `reason` property on the thrown error and in the `write.rejected` log line.
+// ---------------------------------------------------------------------------
+
+export const REJECTION_REASONS = Object.freeze({
+  UNKNOWN_TOKEN: 'unknown_token',
+  AGENT_QUARANTINED: 'agent_quarantined',
+  NO_PERMISSION: 'no_permission',
+  BAD_INPUT: 'bad_input',
+});
+
+function reject(reason, message) {
+  const error = new Error(message);
+  error.reason = reason;
+  return error;
+}
 
 // ---------------------------------------------------------------------------
 // Hash chain (spec §9)
@@ -71,13 +92,19 @@ function targetTableFor(entity, field) {
   for (const [prefix, table] of PREFIX_TABLES) {
     if (entity.startsWith(prefix)) return table;
   }
-  throw new Error(`gateway: cannot resolve a table for entity "${entity}"`);
+  throw reject(
+    REJECTION_REASONS.BAD_INPUT,
+    `gateway: cannot resolve a table for entity "${entity}"`
+  );
 }
 
 function assertWritableColumn(table, field) {
   const columns = TABLE_COLUMNS[table];
   if (!columns || !columns.includes(field)) {
-    throw new Error(`gateway: "${field}" is not a writable column on ${table}`);
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: "${field}" is not a writable column on ${table}`
+    );
   }
 }
 
@@ -104,7 +131,8 @@ function assertPermission(agent, table, tool, field) {
 
   if (markPaidException) return;
 
-  throw new Error(
+  throw reject(
+    REJECTION_REASONS.NO_PERMISSION,
     `gateway: agent ${agent.id} has no permission to write ${table}.${field}`
   );
 }
@@ -209,30 +237,76 @@ export function write(db, input, options = {}) {
   const { token, tool, entity, field } = input;
   const { value, source_doc } = input;
 
-  if (!token) throw new Error('gateway: a token is required');
-  if (!tool) throw new Error('gateway: a tool name is required');
-  if (!entity) throw new Error('gateway: an entity is required');
-  if (!field) throw new Error('gateway: a field is required');
+  // Steps 1-3 of T§3 — token resolution, status, permission, and input
+  // validation — stay outside the transaction: a rejection writes nothing, so
+  // there is nothing to roll back. Every rejection carries a `reason` and is
+  // logged once, here.
+  let agent;
+  let table;
 
-  // The token is the only way in. agent_id and authority come from this row,
-  // never from the caller.
-  const agent = db.prepare('SELECT * FROM agents WHERE token = ?').get(token);
-  if (!agent) {
-    throw new Error(`gateway: unknown token "${token}"`);
-  }
-  if (agent.status !== 'active') {
-    throw new Error(
-      `gateway: agent ${agent.id} is ${agent.status}, not active; write rejected`
-    );
-  }
+  try {
+    if (!token) {
+      throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: a token is required');
+    }
+    if (!tool) {
+      throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: a tool name is required');
+    }
+    if (!entity) {
+      throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: an entity is required');
+    }
+    if (!field) {
+      throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: a field is required');
+    }
 
-  const table = targetTableFor(entity, field);
-  assertWritableColumn(table, field);
-  assertPermission(agent, table, tool, field);
+    // The token is the only way in. agent_id and authority come from this row,
+    // never from the caller.
+    agent = db.prepare('SELECT * FROM agents WHERE token = ?').get(token);
+    if (!agent) {
+      throw reject(
+        REJECTION_REASONS.UNKNOWN_TOKEN,
+        `gateway: unknown token "${token}"`
+      );
+    }
+    if (agent.status !== 'active') {
+      throw reject(
+        REJECTION_REASONS.AGENT_QUARANTINED,
+        `gateway: agent ${agent.id} is ${agent.status}, not active; write rejected`
+      );
+    }
+
+    table = targetTableFor(entity, field);
+    assertWritableColumn(table, field);
+    assertPermission(agent, table, tool, field);
+
+    if (
+      INTEGER_COLUMNS.has(field) &&
+      value !== null &&
+      value !== undefined &&
+      Number.isNaN(Number(value))
+    ) {
+      throw reject(
+        REJECTION_REASONS.BAD_INPUT,
+        `gateway: value "${value}" for ${entity}.${field} is not a number`
+      );
+    }
+  } catch (error) {
+    log('warn', 'write.rejected', {
+      reason: error.reason ?? REJECTION_REASONS.BAD_INPUT,
+      agent_id: agent?.id,
+      entity,
+      field,
+      tool,
+    });
+    throw error;
+  }
 
   const at = options.at ?? new Date().toISOString();
 
-  const run = db.transaction(() => {
+  // Steps 4-7 of T§3 — read old, write the world, append the ledger row,
+  // evaluate rules and open/close alerts — are one immediate transaction. A
+  // failure anywhere in the block leaves no trace: the world row, the ledger
+  // row, and any alert change all roll back together.
+  const result = db.transaction(() => {
     // `old` is only read when this (entity, field) has been written before.
     // A first write therefore records NULL even if a directly-seeded world row
     // already carried a value — that is what makes seq 6 a genuine first write.
@@ -313,7 +387,15 @@ export function write(db, input, options = {}) {
       old,
       new: newValue,
     };
+  }).immediate();
+
+  log('info', 'write.ok', {
+    seq: result.seq,
+    agent_id: result.agent_id,
+    entity,
+    field,
+    tool,
   });
 
-  return run();
+  return result;
 }
