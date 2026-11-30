@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 1 | task: P1-13 | branch: program/v2 | head: 1c51bf7 | updated: 2026-11-30
+phase: 1 | task: P1-13 | branch: program/v2 | head: 8cc664f | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
+inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -20,7 +20,8 @@ P1-06 51f0bc7 2026-11-30 — test/s31-legacy-contract.test.js names every Legacy
 P1-07 confirmed 2026-11-30 — s17-counterfactual.test.js already asserts f3 15/1/1/0 over window 17 and passes 3/3; code agrees with document, no change [IMP-04 D4].
 P1-08 4de0c6e 2026-11-30 — receipt edge holes: test/s16 9/9 green (typed invalid_range, window_anchored false when predecessor absent, window_rows/rows_examined on failure); f1 receipt hash and 32 rows unchanged (golden-check ok); src/receipt.js fixed [LED-04].
 P1-09 1c51bf7 2026-11-30 — HISTORICAL banner on docs/transfer.md; README authority order; test/s37 4/4 green; check-docs ok [D7].
-P1-10 in progress — /health additive business/evidence statuses; test/s30 4/4 green; full suite 130/130/0; not yet committed.
+P1-10 8cc664f 2026-11-30 — /health additive business/evidence statuses; test/s30 4/4 green; full suite 130/130/0 [LED-05].
+P1-13 in progress — scripts/trace-check.mjs written; self-test passes; all 8 P0/P1 ids from completed phases appear in test titles [NFR-06]; baseline.json phases_done populated; not yet committed.
 
 ## Failed-log
 (none)

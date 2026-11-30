@@ -11,7 +11,7 @@ function run(args) {
   return spawnSync(process.execPath, args, { cwd: repoRoot, encoding: 'utf8' });
 }
 
-test('demo transcript prints all eight sections and the key lines', () => {
+test('demo transcript prints all eight sections and the key lines [MCP-01]', () => {
   const result = run(['src/cli.js']);
 
   assert.equal(result.status, 0, result.stderr);

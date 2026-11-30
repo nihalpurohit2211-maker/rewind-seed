@@ -48,7 +48,7 @@ test('DELETE FROM ledger is rejected as append-only', async () => {
   );
 });
 
-test('resetWorld archives the file DB, then rebuilds a verified 9-row ledger with both triggers', async () => {
+test('resetWorld archives the file DB, then rebuilds a verified 9-row ledger with both triggers [OPS-05]', async () => {
   const db = await fresh('reset.db');
   const archiveDir = join(dir, 'archive');
 

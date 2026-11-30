@@ -47,7 +47,7 @@ test('f1 counterfactual is 15 / 3 / 1 / 0 over window 19', async () => {
   assert.equal(result.lost, 0);
 });
 
-test('f3 is 15 / 1 / 1 / 0 over window 17, tax then payable', async () => {
+test('f3 is 15 / 1 / 1 / 0 over window 17, tax then payable [IMP-04]', async () => {
   const db = await freshScenario('f3');
 
   // Exactly one alert: the tax base, first seen at seq 10.

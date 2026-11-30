@@ -8,7 +8,7 @@ import { loadConfig, DEV_SECRET } from '../src/config.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 
-test('fly.toml locks ALLOW_RESET off on prod', () => {
+test('fly.toml locks ALLOW_RESET off on prod [SEC-02]', () => {
   const flyToml = readFileSync(join(repoRoot, 'fly.toml'), 'utf8');
   assert.match(flyToml, /^\s*ALLOW_RESET\s*=\s*"false"\s*$/m);
 });

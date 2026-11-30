@@ -2,8 +2,8 @@
 
 ## Status
 - Phase: 1 | Current task: P1-13 | Next available: P1-13
-- Branch: `program/v2` | Head: `51f0bc7`
-- Baseline verified: `npm test` 123/123/0, `npm run test:seam` 10/10 (clean env)
+- Branch: `program/v2` | Head: `8cc664f`
+- Baseline verified: `npm test` 130/130/0, `npm run test:seam` 10/10 (clean env)
 
 ## Tasks
 | ID | Status | Gate | Notes |
@@ -20,7 +20,7 @@
 | P1-10 | DONE | test/s30 4/4 green; s22/s30 pass; full suite 130/130/0 | Health status: business unknown, evidence unverified unless deep |
 | P1-11 | DONE | Every D1–D19 has a line | Written as `ASSUMED` in `STATE.md` |
 | P1-12 | HUMAN-PENDING | JC-1 filled or `ASSUMED` logged | Judging contract not supplied; skip, continue |
-| P1-13 | TODO | `trace-check` self-test green | `scripts/trace-check.mjs` |
+| P1-13 | DONE | trace-check self-test green; all 8 P0/P1 ids in test titles | `scripts/trace-check.mjs` |
 
 ## Log
 Append one line per completed task: `<id> <sha> <done>`.
@@ -32,4 +32,5 @@ P1-06 51f0bc7 done
 P1-07 confirmed done
 P1-08 4de0c6e done
 P1-09 1c51bf7 done
-P1-10 in progress (not yet committed)
+P1-10 8cc664f done
+P1-13 in progress (not yet committed)

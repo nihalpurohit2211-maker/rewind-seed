@@ -76,7 +76,7 @@ test('a forged row 5 prev_hash is detected at seq 5', async (t) => {
   assert.equal(result.first_bad_seq, 5);
 });
 
-test('tampering seq 12 reports rows 12 and window 32', async (t) => {
+test('tampering seq 12 reports rows 12 and window 32 [LED-04]', async (t) => {
   const db = await freshRepaired();
   t.after(() => db.close());
 

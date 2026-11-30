@@ -8,5 +8,6 @@
   "demo": "ok",
   "mcp_smoke": "4/4",
   "floor_inproc_tests": 109,
-  "floor_seam_tests": 10
+  "floor_seam_tests": 10,
+  "phases_done": ["P1-02", "P1-03", "P1-04", "P1-05", "P1-06", "P1-07", "P1-08", "P1-09", "P1-10", "P1-11"]
 }

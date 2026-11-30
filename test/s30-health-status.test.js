@@ -81,7 +81,7 @@ test('deep /health answers 503 when the chain is broken at seq 12', async (t) =>
   assert.equal(shallow.body.ledger.rows, 28);
 });
 
-test('deep /health intact reports business unknown and evidence verified', async (t) => {
+test('deep /health intact reports business unknown and evidence verified [LED-05]', async (t) => {
   const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
   const db = open(':memory:', config);
   await seed(db);

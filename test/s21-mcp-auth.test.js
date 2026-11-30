@@ -72,7 +72,7 @@ function call(name, args) {
   };
 }
 
-test('bearer mode refuses an untokened write, accepts bearer and path secret, leaves reads open', async (t) => {
+test('bearer mode refuses an untokened write, accepts bearer and path secret, leaves reads open [SEC-01]', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rewind-s21-bearer-'));
   const config = makeConfig(dir, 'bearer');
   const db = open(config.dbPath, config);
