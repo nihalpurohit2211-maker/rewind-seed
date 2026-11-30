@@ -1,0 +1,1958 @@
+// ---------------------------------------------------------------------------
+// Operator console (DSH-01..05, P5-06)
+//
+// A no-build, read-only analytical dashboard served by this Node process at
+// `/console`. Every page renders from the same SQLite world the MCP tools read,
+// so the console can never disagree with the machine surface. It performs no
+// writes: investigation and repair-preview figures are composed from the pure
+// engine helpers, and anything that would append a control event is shown as
+// "run via MCP" instead.
+//
+// Design contract:
+//   * light theme, left navigation, dense operator layout
+//   * honest states: demo data is labelled, empty/error states are real
+//   * every graph has a table alternative, and edge certainty is styled apart
+//     (confirmed / derived / inferred) so the graph never implies certainty
+//
+// Routes:
+//   /console                     overview
+//   /console/incidents           incident list + filters
+//   /console/incidents/<id>      incident detail
+//   /console/repairs             proposed / approved / executed repairs
+//   /console/compare             clean-vs-faulted twin run diff
+//   /console/receipts            recovery receipts + JSON export
+//   /console/blast               blast radius
+//   /console/activity            ledger + control-plane search
+//   /console/integrations        source systems, evidence coverage, capabilities
+//   /console/policies            read-only rules and policy versions
+//   /console/history             recovery history
+// ---------------------------------------------------------------------------
+
+import { systemHealth } from './health.js';
+import { rules } from './rules.js';
+import { tools } from './tools.js';
+import { verifyControlChain } from './control.js';
+import { attributeV2, buildTimeline, findContradictions, findGaps, stateTrusted } from './engine/investigate.js';
+import { computeScope } from './engine/impact.js';
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+const ESCAPES = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+const esc = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (char) => ESCAPES[char]);
+
+const attr = esc;
+
+const ZERO_HASH = '0'.repeat(64);
+
+function rows(db, sql, params = []) {
+  try {
+    return db.prepare(sql).all(...params);
+  } catch {
+    return [];
+  }
+}
+
+function row(db, sql, params = []) {
+  try {
+    return db.prepare(sql).get(...params) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function scalar(db, sql, params = []) {
+  const result = row(db, sql, params);
+  if (!result) return 0;
+  const first = Object.values(result)[0];
+  return typeof first === 'number' ? first : Number(first ?? 0);
+}
+
+function tableExists(db, name) {
+  return Boolean(
+    row(db, "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?", [name])
+  );
+}
+
+const inr = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return '₹' + new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n);
+};
+
+const num = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return new Intl.NumberFormat('en-IN').format(n);
+};
+
+function shortHash(hash) {
+  const text = String(hash ?? '');
+  if (!text) return '—';
+  return text.length > 14 ? text.slice(0, 10) + '…' + text.slice(-4) : text;
+}
+
+function fmtTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return esc(value);
+  return date.toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+}
+
+function relTime(value) {
+  if (!value) return '—';
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) return '—';
+  const delta = Math.max(0, Date.now() - then);
+  const minutes = Math.floor(delta / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes + 'm ago';
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + 'h ago';
+  const days = Math.floor(hours / 24);
+  return days + 'd ago';
+}
+
+const TONES = {
+  ok: 'ok',
+  good: 'ok',
+  pass: 'ok',
+  healthy: 'ok',
+  verified: 'ok',
+  resolved: 'ok',
+  open: 'warn',
+  planned: 'info',
+  reconciling: 'info',
+  escalated: 'bad',
+  fail: 'bad',
+  broken: 'bad',
+  degraded: 'bad',
+  unknown: 'muted',
+  unverified: 'muted',
+  closed: 'muted',
+  muted: 'muted',
+  info: 'info',
+  warn: 'warn',
+  bad: 'bad',
+};
+
+function tone(value) {
+  return TONES[String(value ?? '').toLowerCase()] ?? 'muted';
+}
+
+function pill(label, kind = 'muted', extraClass = '') {
+  const cls = 'pill pill-' + (TONES[kind] ?? kind ?? 'muted') + (extraClass ? ' ' + extraClass : '');
+  return '<span class="' + cls + '">' + esc(label) + '</span>';
+}
+
+function statusPill(value) {
+  return pill(value ?? 'unknown', tone(value));
+}
+
+function card(title, body, options = {}) {
+  const sub = options.subtitle ? '<p class="card-sub">' + esc(options.subtitle) + '</p>' : '';
+  const actions = options.actions ? '<div class="card-actions">' + options.actions + '</div>' : '';
+  const cls = 'card' + (options.className ? ' ' + options.className : '');
+  return [
+    '<section class="' + cls + '">',
+    '<header class="card-head">',
+    '<div><h2 class="card-title">' + esc(title) + '</h2>' + sub + '</div>',
+    actions,
+    '</header>',
+    '<div class="card-body">' + body + '</div>',
+    '</section>',
+  ].join('');
+}
+
+function emptyState(title, detail, action) {
+  return [
+    '<div class="empty">',
+    '<div class="empty-mark" aria-hidden="true">◌</div>',
+    '<p class="empty-title">' + esc(title) + '</p>',
+    '<p class="empty-detail">' + esc(detail) + '</p>',
+    action ? '<p class="empty-action">' + action + '</p>' : '',
+    '</div>',
+  ].join('');
+}
+
+function table(columns, rowList, options = {}) {
+  if (!rowList || rowList.length === 0) {
+    return emptyState(
+      options.emptyTitle ?? 'Nothing here yet',
+      options.emptyDetail ?? 'No rows match this view.'
+    );
+  }
+  const head = columns
+    .map((c) => '<th' + (c.align ? ' class="align-' + c.align + '"' : '') + '>' + esc(c.label) + '</th>')
+    .join('');
+  const body = rowList
+    .map((item) => {
+      const cells = columns
+        .map((c) => {
+          const value = c.render ? c.render(item) : esc(item[c.key]);
+          return '<td' + (c.align ? ' class="align-' + c.align + '"' : '') + '>' + value + '</td>';
+        })
+        .join('');
+      return '<tr>' + cells + '</tr>';
+    })
+    .join('');
+  return (
+    '<div class="table-wrap"><table class="table"><thead><tr>' +
+    head +
+    '</tr></thead><tbody>' +
+    body +
+    '</tbody></table></div>'
+  );
+}
+
+function bars(items, options = {}) {
+  if (!items || items.length === 0) {
+    return emptyState(
+      options.emptyTitle ?? 'No data',
+      options.emptyDetail ?? 'There is nothing to chart yet.'
+    );
+  }
+  const max = Math.max(...items.map((i) => Number(i.value) || 0), 1);
+  return (
+    '<ul class="bars">' +
+    items
+      .map((item) => {
+        const width = Math.round(((Number(item.value) || 0) / max) * 100);
+        const kind = item.kind ? ' bar-' + item.kind : '';
+        return [
+          '<li class="bar-row">',
+          '<span class="bar-label" title="' + attr(item.label) + '">' + esc(item.label) + '</span>',
+          '<span class="bar-track"><span class="bar-fill' + kind + '" style="width:' + width + '%"></span></span>',
+          '<span class="bar-value">' + esc(item.display ?? item.value) + '</span>',
+          '</li>',
+        ].join('');
+      })
+      .join('') +
+    '</ul>'
+  );
+}
+
+function sparkline(values, options = {}) {
+  const points = (values ?? []).map((v) => Number(v) || 0);
+  if (points.length < 2) return '';
+  const width = options.width ?? 120;
+  const height = options.height ?? 32;
+  const max = Math.max(...points, 1);
+  const min = Math.min(...points, 0);
+  const span = max - min || 1;
+  const step = width / (points.length - 1);
+  const path = points
+    .map((v, i) => {
+      const x = (i * step).toFixed(1);
+      const y = (height - ((v - min) / span) * (height - 4) - 2).toFixed(1);
+      return (i === 0 ? 'M' : 'L') + x + ' ' + y;
+    })
+    .join(' ');
+  const stroke = options.color ?? 'var(--accent)';
+  return (
+    '<svg class="spark" viewBox="0 0 ' +
+    width +
+    ' ' +
+    height +
+    '" width="' +
+    width +
+    '" height="' +
+    height +
+    '" role="img" aria-label="' +
+    attr(options.label ?? 'trend') +
+    '"><path d="' +
+    path +
+    '" fill="none" stroke="' +
+    attr(stroke) +
+    '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  );
+}
+
+function kpi(label, value, sub, options = {}) {
+  const trend = options.spark ? '<div class="kpi-spark">' + options.spark + '</div>' : '';
+  const kind = options.tone ? ' kpi-' + options.tone : '';
+  return [
+    '<article class="kpi' + kind + '">',
+    '<p class="kpi-label">' + esc(label) + '</p>',
+    '<p class="kpi-value">' + esc(value) + '</p>',
+    '<p class="kpi-sub">' + (options.htmlSub ?? esc(sub ?? '')) + '</p>',
+    trend,
+    '</article>',
+  ].join('');
+}
+
+// ---------------------------------------------------------------------------
+// Shell: sidebar + topbar
+// ---------------------------------------------------------------------------
+
+const NAV_GROUPS = [
+  {
+    label: 'Monitor',
+    items: [
+      { href: '/console', page: 'overview', label: 'Overview', icon: '◧' },
+      { href: '/console/incidents', page: 'incidents', label: 'Incidents', icon: '◉' },
+      { href: '/console/activity', page: 'activity', label: 'Activity', icon: '≡' },
+    ],
+  },
+  {
+    label: 'Recover',
+    items: [
+      { href: '/console/repairs', page: 'repairs', label: 'Repairs & approvals', icon: '⚒' },
+      { href: '/console/blast', page: 'blast', label: 'Blast radius', icon: '◎' },
+      { href: '/console/compare', page: 'compare', label: 'Clean vs faulted', icon: '⇄' },
+    ],
+  },
+  {
+    label: 'Evidence',
+    items: [
+      { href: '/console/receipts', page: 'receipts', label: 'Receipts', icon: '▤' },
+      { href: '/console/history', page: 'history', label: 'Recovery history', icon: '↺' },
+      { href: '/console/policies', page: 'policies', label: 'Policies', icon: '§' },
+      { href: '/console/integrations', page: 'integrations', label: 'Integrations', icon: '⧉' },
+    ],
+  },
+];
+
+const STYLES = `
+:root {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-2: #334155;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --accent: #4f46e5;
+  --accent-soft: #eef2ff;
+  --accent-text: #4338ca;
+  --ok: #047857;
+  --ok-soft: #ecfdf5;
+  --warn: #b45309;
+  --warn-soft: #fffbeb;
+  --bad: #b91c1c;
+  --bad-soft: #fef2f2;
+  --info: #0369a1;
+  --info-soft: #f0f9ff;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent-text); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; width: 236px;
+  background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 16px; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 8px; background: var(--accent);
+  color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 15px;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.35);
+}
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-name { font-weight: 650; letter-spacing: -0.01em; }
+.brand-sub { font-size: 11px; color: var(--muted); }
+.nav { flex: 1; overflow-y: auto; padding: 6px 10px 14px; }
+.nav-group { margin-bottom: 14px; }
+.nav-label {
+  margin: 0 0 6px; padding: 0 8px; font-size: 10px; font-weight: 650;
+  letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint);
+}
+.nav-item {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px; margin: 1px 0;
+  border-radius: var(--radius-sm); color: var(--text-2); font-size: 13px; font-weight: 500;
+}
+.nav-item:hover { background: var(--surface-2); text-decoration: none; color: var(--text); }
+.nav-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.nav-icon { width: 16px; text-align: center; color: var(--faint); font-size: 13px; }
+.nav-item.active .nav-icon { color: var(--accent); }
+.sidebar-foot {
+  border-top: 1px solid var(--border); padding: 12px 16px; font-size: 11px; color: var(--muted);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.sidebar-foot .dot-row { display: flex; align-items: center; gap: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot-ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.dot-bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.dot-warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.main { margin-left: 236px; min-height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px;
+  padding: 14px 28px; background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
+}
+.topbar h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+.topbar .crumb { color: var(--faint); font-size: 12px; }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.content { padding: 24px 28px 56px; max-width: 1320px; width: 100%; }
+.page-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.page-head h2 { margin: 0; font-size: 20px; letter-spacing: -0.015em; }
+.page-head p { margin: 3px 0 0; color: var(--muted); font-size: 13px; max-width: 72ch; }
+.page-head .page-actions { margin-left: auto; display: flex; gap: 8px; }
+.grid { display: grid; gap: 16px; }
+.grid-kpi { grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); margin-bottom: 16px; }
+.grid-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.grid-main { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 1080px) { .grid-main { grid-template-columns: minmax(0, 1fr); } }
+.kpi {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; box-shadow: var(--shadow); position: relative; overflow: hidden;
+}
+.kpi::after { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: transparent; }
+.kpi-ok::after { background: var(--ok); }
+.kpi-warn::after { background: var(--warn); }
+.kpi-bad::after { background: var(--bad); }
+.kpi-info::after { background: var(--info); }
+.kpi-label { margin: 0; font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.kpi-value { margin: 6px 0 2px; font-size: 27px; font-weight: 660; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.kpi-sub { margin: 0; font-size: 12px; color: var(--muted); }
+.kpi-spark { position: absolute; right: 12px; bottom: 10px; opacity: 0.9; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 16px; overflow: hidden; }
+.card-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 10px; }
+.card-title { margin: 0; font-size: 13.5px; font-weight: 650; letter-spacing: -0.005em; }
+.card-sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.card-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.card-body { padding: 4px 16px 16px; }
+.card-body.flush { padding: 0 0 2px; }
+.table-wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th {
+  text-align: left; padding: 8px 10px; font-size: 10.5px; font-weight: 650; letter-spacing: 0.07em;
+  text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.table td { padding: 9px 10px; border-bottom: 1px solid var(--surface-2); vertical-align: top; }
+.table tbody tr:last-child td { border-bottom: 0; }
+.table tbody tr:hover { background: #fbfcfe; }
+.table .align-right { text-align: right; font-variant-numeric: tabular-nums; }
+.table .align-center { text-align: center; }
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap;
+}
+.pill-ok { background: var(--ok-soft); color: var(--ok); box-shadow: inset 0 0 0 1px #a7f3d0; }
+.pill-warn { background: var(--warn-soft); color: var(--warn); box-shadow: inset 0 0 0 1px #fde68a; }
+.pill-bad { background: var(--bad-soft); color: var(--bad); box-shadow: inset 0 0 0 1px #fecaca; }
+.pill-info { background: var(--info-soft); color: var(--info); box-shadow: inset 0 0 0 1px #bae6fd; }
+.pill-muted { background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.bar-row { display: grid; grid-template-columns: 132px minmax(0, 1fr) 44px; align-items: center; gap: 10px; font-size: 12px; }
+.bar-label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.bar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.bar-fill.bar-ok { background: var(--ok); }
+.bar-fill.bar-warn { background: var(--warn); }
+.bar-fill.bar-bad { background: var(--bad); }
+.bar-value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.empty { text-align: center; padding: 26px 16px; }
+.empty-mark { font-size: 22px; color: var(--faint); line-height: 1; }
+.empty-title { margin: 8px 0 2px; font-weight: 600; font-size: 13.5px; }
+.empty-detail { margin: 0 auto; max-width: 46ch; color: var(--muted); font-size: 12.5px; }
+.empty-action { margin: 10px 0 0; font-size: 12.5px; }
+.status-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; background: var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.status-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); }
+.status-row .status-name { font-weight: 550; font-size: 13px; }
+.status-row .status-note { margin-left: auto; color: var(--muted); font-size: 12px; }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 18px; position: relative; }
+.timeline::before { content: ""; position: absolute; left: 4px; top: 4px; bottom: 4px; width: 2px; background: var(--surface-3); }
+.tl-item { position: relative; padding: 0 0 14px 12px; }
+.tl-item::before {
+  content: ""; position: absolute; left: -18px; top: 5px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--border-strong);
+}
+.tl-item.tl-bad::before { border-color: var(--bad); background: var(--bad-soft); }
+.tl-item.tl-ok::before { border-color: var(--ok); background: var(--ok-soft); }
+.tl-item.tl-info::before { border-color: var(--info); background: var(--info-soft); }
+.tl-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.tl-seq { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.tl-meta { color: var(--muted); font-size: 11.5px; }
+.tl-detail { margin: 3px 0 0; font-size: 12.5px; color: var(--text-2); }
+.kv { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 12.5px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.mono { font-family: var(--mono); }
+.nowrap { white-space: nowrap; }
+.truncate { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.filters { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.input, .select {
+  padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); font: inherit; font-size: 13px; color: var(--text); min-width: 0;
+}
+.input:focus, .select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer; text-decoration: none;
+}
+.btn:hover { background: var(--surface-2); text-decoration: none; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-text); }
+.btn-sm { padding: 4px 9px; font-size: 12px; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.panel { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--surface); }
+.panel h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.note { border-left: 3px solid var(--border-strong); padding: 8px 12px; background: var(--surface-2); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: 12.5px; color: var(--text-2); margin: 10px 0 0; }
+.note-warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.note-bad { border-left-color: var(--bad); background: var(--bad-soft); }
+.note-info { border-left-color: var(--info); background: var(--info-soft); }
+.banner {
+  display: flex; gap: 10px; align-items: center; padding: 9px 14px; margin-bottom: 16px;
+  border: 1px solid #fde68a; background: var(--warn-soft); color: var(--warn);
+  border-radius: var(--radius-sm); font-size: 12.5px;
+}
+.banner strong { font-weight: 650; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.swatch-confirmed { background: var(--ok); }
+.swatch-derived { background: var(--info); }
+.swatch-inferred { background: var(--warn); }
+.edge-confirmed { color: var(--ok); font-weight: 600; }
+.edge-derived { color: var(--info); font-weight: 600; }
+.edge-inferred { color: var(--warn); font-weight: 600; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.compare-head { padding: 10px 14px; font-size: 12px; font-weight: 650; border-bottom: 1px solid var(--border); }
+.compare-head.clean { background: var(--ok-soft); color: var(--ok); }
+.compare-head.faulted { background: var(--bad-soft); color: var(--bad); }
+.compare-col { padding: 0; }
+.compare-col + .compare-col { border-left: 1px solid var(--border); }
+.diff-line { display: flex; gap: 8px; padding: 7px 14px; font-size: 12.5px; border-bottom: 1px solid var(--surface-2); }
+.diff-line:last-child { border-bottom: 0; }
+.diff-add { background: var(--bad-soft); }
+.diff-same { color: var(--muted); }
+.footer { margin-top: 8px; padding: 18px 0 0; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; display: flex; gap: 16px; flex-wrap: wrap; }
+@media (max-width: 820px) {
+  .sidebar { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .nav { display: flex; gap: 4px; overflow-x: auto; padding: 0 10px 10px; }
+  .nav-group { margin: 0; display: flex; gap: 4px; }
+  .nav-label { display: none; }
+  .main { margin-left: 0; }
+  .content { padding: 18px 16px 40px; }
+  .topbar { padding: 12px 16px; }
+  .compare { grid-template-columns: 1fr; }
+  .compare-col + .compare-col { border-left: 0; border-top: 1px solid var(--border); }
+}
+`;
+
+function sidebar(activePage, config, health) {
+  const groups = NAV_GROUPS.map((group) => {
+    const items = group.items
+      .map((item) => {
+        const cls = 'nav-item' + (item.page === activePage ? ' active' : '');
+        return (
+          '<a class="' + cls + '" href="' + item.href + '">' +
+          '<span class="nav-icon" aria-hidden="true">' + item.icon + '</span>' +
+          '<span>' + esc(item.label) + '</span></a>'
+        );
+      })
+      .join('');
+    return '<div class="nav-group"><p class="nav-label">' + esc(group.label) + '</p>' + items + '</div>';
+  }).join('');
+
+  const chainOk = health?.ledger?.intact;
+  const dotClass = chainOk === true ? 'dot dot-ok' : chainOk === false ? 'dot dot-bad' : 'dot dot-warn';
+  const chainText =
+    chainOk === true ? 'chain intact' : chainOk === false ? 'chain broken' : 'chain unchecked';
+  const profile = config?.profile ?? config?.env ?? 'dev';
+
+  return [
+    '<aside class="sidebar">',
+    '<div class="brand">',
+    '<div class="brand-mark" aria-hidden="true">R</div>',
+    '<div class="brand-text"><span class="brand-name">Rewind</span><span class="brand-sub">Operator console</span></div>',
+    '</div>',
+    '<nav class="nav" aria-label="Console sections">' + groups + '</nav>',
+    '<div class="sidebar-foot">',
+    '<span class="dot-row"><span class="' + dotClass + '"></span>' + esc(chainText) + '</span>',
+    '<span>profile: ' + esc(profile) + ' · read-only</span>',
+    '</div>',
+    '</aside>',
+  ].join('');
+}
+
+function layout(options) {
+  const { page, activePage, title, subtitle, body, config, health, actions } = options;
+  const headActions = actions ? '<div class="page-actions">' + actions + '</div>' : '';
+  const sub = subtitle ? '<p>' + esc(subtitle) + '</p>' : '';
+  return [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>' + esc(page) + ' · Rewind console</title>',
+    '<style>' + STYLES + '</style>',
+    '</head>',
+    '<body>',
+    sidebar(activePage, config, health),
+    '<div class="main">',
+    '<header class="topbar">',
+    '<div><h1>' + esc(page) + '</h1></div>',
+    '<div class="topbar-right">',
+    '<span class="mono">' + esc(config?.profile ?? 'dev') + '</span>',
+    '<a class="btn btn-sm" href="/console">Refresh</a>',
+    '</div>',
+    '</header>',
+    '<main class="content">',
+    '<div class="page-head"><div><h2>' + esc(title) + '</h2>' + sub + '</div>' + headActions + '</div>',
+    body,
+    '<footer class="footer"><span>Rewind v2 · read-only console</span><span>MCP surface: <span class="mono">POST /mcp</span></span><span>Every figure is read from the same SQLite world the tools use.</span></footer>',
+    '</main>',
+    '</div>',
+    '</body>',
+    '</html>',
+  ].join('');
+}
+
+function demoBanner(config) {
+  const profile = String(config?.profile ?? '');
+  const openAuth = String(config?.writes ?? '') === 'open';
+  if (profile !== 'demo' && !openAuth) return '';
+  return (
+    '<div class="banner"><strong>Demo data.</strong>' +
+    'This instance runs the <span class="mono">demo</span> profile with open authentication. ' +
+    'Figures are real reads of a seeded world, not live customer telemetry.</div>'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+function pageOverview(db, config) {
+  const health = systemHealth(db, config, { deep: true });
+  const incidentStates = rows(
+    db,
+    "SELECT COALESCE(state, 'open') AS state, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY 2 DESC"
+  );
+  const totalIncidents = incidentStates.reduce((sum, r) => sum + r.n, 0);
+  const openIncidents = incidentStates
+    .filter((r) => ['open', 'planned', 'reconciling'].includes(r.state))
+    .reduce((sum, r) => sum + r.n, 0);
+  const awaitingApproval = scalar(
+    db,
+    "SELECT COUNT(*) AS n FROM incidents WHERE state = 'planned'"
+  );
+  const escalated = scalar(
+    db,
+    "SELECT COUNT(*) AS n FROM incidents WHERE next_step LIKE '%escalat%'"
+  );
+
+  const perDay = rows(
+    db,
+    "SELECT substr(at, 1, 10) AS day, COUNT(*) AS n FROM ledger GROUP BY day ORDER BY day DESC LIMIT 14"
+  ).reverse();
+  const perTool = rows(
+    db,
+    'SELECT tool, COUNT(*) AS n FROM ledger GROUP BY tool ORDER BY n DESC LIMIT 8'
+  );
+  const recentEvents = rows(
+    db,
+    'SELECT id, event_type, actor, actor_role, ref_type, ref_id, at FROM control_events ORDER BY id DESC LIMIT 8'
+  );
+  const failing = (health.evaluated ?? []).filter((r) => !r.pass);
+  const passing = (health.evaluated ?? []).length - failing.length;
+
+  const coverageWarnings = [];
+  if (health.warnings?.includes('reset_enabled')) {
+    coverageWarnings.push('Reset is enabled on this instance. Any demo run can erase the world.');
+  }
+  if (health.evidence !== 'verified') {
+    coverageWarnings.push(
+      'Evidence status is "' + health.evidence + '": the ledger chain has not been verified in this view.'
+    );
+  }
+  if (health.business === 'unknown') {
+    coverageWarnings.push(
+      'Business status is "unknown" until a reconciliation scan has run. No scan_runs row exists yet.'
+    );
+  }
+  if (!tableExists(db, 'investigation_reports')) {
+    coverageWarnings.push(
+      'Investigation reports are not persisted yet, so incident pages compose them live from the ledger.'
+    );
+  }
+  if (failing.length > 0) {
+    coverageWarnings.push(
+      failing.length + ' invariant(s) fail on ' + (health.entity ?? 'the health entity') + '.'
+    );
+  }
+
+  const kpis = [
+    kpi('Ledger rows', num(health.ledger.rows), 'head seq ' + health.ledger.head_seq + ' · ' + shortHash(health.ledger.head_hash), {
+      tone: health.ledger.intact === false ? 'bad' : 'ok',
+      spark: sparkline(perDay.map((d) => d.n), { label: 'daily write volume' }),
+    }),
+    kpi('Open incidents', num(openIncidents), num(totalIncidents) + ' total · ' + num(awaitingApproval) + ' awaiting approval', {
+      tone: openIncidents > 0 ? 'warn' : 'ok',
+    }),
+    kpi('Open alerts', num(health.alerts.open), num(escalated) + ' escalated · ' + num(totalIncidents) + ' incidents', {
+      tone: health.alerts.open > 0 ? 'bad' : 'ok',
+    }),
+    kpi('Invariants', passing + '/' + (health.evaluated ?? []).length, failing.length === 0 ? 'all passing on ' + (health.entity ?? '—') : failing.length + ' failing', {
+      tone: failing.length === 0 ? 'ok' : 'bad',
+    }),
+  ].join('');
+
+  const statusRows = [
+    ['Ledger', health.status === 'ok' ? 'healthy' : 'degraded', 'hash chain over ' + num(health.ledger.rows) + ' rows'],
+    ['Business', health.business, 'reconciliation scans'],
+    ['Evidence', health.evidence, 'chain verification'],
+  ]
+    .map(
+      ([name, value, note]) =>
+        '<li class="status-row"><span class="status-name">' + esc(name) + '</span>' +
+        statusPill(value) +
+        '<span class="status-note">' + esc(note) + '</span></li>'
+    )
+    .join('');
+
+  const ruleRows = (health.evaluated ?? []).map((rule) => ({
+    id: rule.id,
+    status: rule.pass ? 'pass' : 'fail',
+    detail: rule.detail,
+  }));
+
+  const eventRows = recentEvents.map((event) => ({
+    ...event,
+    when: relTime(event.at),
+  }));
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-kpi">' + kpis + '</div>',
+    '<div class="grid grid-2">',
+    card('System status', '<ul class="status-list">' + statusRows + '</ul>', {
+      subtitle: 'Three independent statuses; none of them can stand in for another.',
+    }),
+    card(
+      'Incidents by state',
+      bars(
+        incidentStates.map((s) => ({
+          label: s.state,
+          value: s.n,
+          display: String(s.n),
+          kind: s.state === 'resolved' ? 'ok' : s.state === 'escalated' ? 'bad' : 'warn',
+        })),
+        { emptyTitle: 'No incidents', emptyDetail: 'The world is clean: no invariant has failed since the last scan.' }
+      ),
+      { subtitle: 'open → planned → reconciling → resolved' }
+    ),
+    '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Write volume',
+      bars(
+        perTool.map((t) => ({ label: t.tool, value: t.n, display: String(t.n) })),
+        { emptyTitle: 'No writes yet', emptyDetail: 'The ledger is empty. Seed the world or run a scenario via MCP.' }
+      ),
+      { subtitle: 'ledger rows by tool · ' + perDay.length + ' active day(s)' }
+    ),
+    card(
+      'Invariants',
+      table(
+        [
+          { label: 'Rule', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+          { label: 'Status', key: 'status', render: (r) => statusPill(r.status) },
+          { label: 'Detail', key: 'detail', render: (r) => '<span class="muted">' + esc(r.detail) + '</span>' },
+        ],
+        ruleRows,
+        { emptyTitle: 'No rules evaluated', emptyDetail: 'The world has no invoice to check.' }
+      ),
+      { subtitle: 'evaluated against ' + (health.entity ?? '—') }
+    ),
+    '</div>',
+    card(
+      'Recent control-plane events',
+      table(
+        [
+          { label: 'When', key: 'when', render: (r) => '<span class="nowrap">' + esc(r.when) + '</span>' },
+          { label: 'Event', key: 'event_type', render: (r) => '<span class="mono">' + esc(r.event_type) + '</span>' },
+          { label: 'Actor', key: 'actor', render: (r) => esc(r.actor) + ' <span class="faint">(' + esc(r.actor_role) + ')</span>' },
+          { label: 'Ref', key: 'ref_id', render: (r) => '<span class="mono">' + esc(r.ref_type ?? '—') + '</span> ' + esc(r.ref_id ?? '') },
+        ],
+        eventRows,
+        { emptyTitle: 'No control events', emptyDetail: 'Decisions appear here once a plan is proposed, approved or executed.' }
+      ),
+      { subtitle: 'second hash chain: every decision, not every write' }
+    ),
+    card(
+      'Coverage warnings',
+      coverageWarnings.length === 0
+        ? '<p class="muted">No coverage gaps detected for this instance.</p>'
+        : '<ul class="chips">' +
+          coverageWarnings.map((w) => '<li class="chip">' + esc(w) + '</li>').join('') +
+          '</ul>',
+      { subtitle: 'what this console cannot yet see, stated plainly' }
+    ),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Overview',
+      activePage: 'overview',
+      title: 'Operational overview',
+      subtitle:
+        'Who broke the number, at which sequence, and what is still open. Every panel reads the same world the MCP tools read.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Incidents
+// ---------------------------------------------------------------------------
+
+function incidentFilter(query) {
+  const where = [];
+  const params = [];
+  const state = query.state ?? '';
+  if (state && state !== 'all') {
+    where.push("COALESCE(i.state, 'open') = ?");
+    params.push(state);
+  }
+  const rule = query.rule ?? '';
+  if (rule && rule !== 'all') {
+    where.push('a.rule_id = ?');
+    params.push(rule);
+  }
+  const q = (query.q ?? '').trim();
+  if (q) {
+    where.push('(i.id LIKE ? OR a.entity LIKE ? OR a.field LIKE ? OR i.next_step LIKE ?)');
+    const like = '%' + q + '%';
+    params.push(like, like, like, like);
+  }
+  return { clause: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
+}
+
+function pageIncidents(db, config, query) {
+  const health = systemHealth(db, config);
+  const { clause, params } = incidentFilter(query);
+  const list = rows(
+    db,
+    'SELECT i.*, a.rule_id, a.entity, a.field, a.first_bad_seq, a.status AS alert_status ' +
+      'FROM incidents i LEFT JOIN alerts a ON a.id = i.alert_id ' +
+      clause +
+      ' ORDER BY COALESCE(i.opened_seq, 0) DESC, i.id DESC LIMIT 200',
+    params
+  );
+
+  const states = rows(
+    db,
+    "SELECT DISTINCT COALESCE(state, 'open') AS state FROM incidents ORDER BY 1"
+  ).map((r) => r.state);
+  const ruleIds = rows(db, 'SELECT DISTINCT rule_id FROM alerts ORDER BY 1').map((r) => r.rule_id);
+
+  const stateOptions = ['all', ...states]
+    .map(
+      (s) =>
+        '<option value="' + attr(s) + '"' + (String(query.state ?? 'all') === s ? ' selected' : '') + '>' +
+        esc(s) + '</option>'
+    )
+    .join('');
+  const ruleOptions = ['all', ...ruleIds]
+    .map(
+      (r) =>
+        '<option value="' + attr(r) + '"' + (String(query.rule ?? 'all') === r ? ' selected' : '') + '>' +
+        esc(r) + '</option>'
+    )
+    .join('');
+
+  const filters = [
+    '<form class="filters" method="get" action="/console/incidents">',
+    '<div class="field"><label for="f-state">State</label><select class="select" id="f-state" name="state">' + stateOptions + '</select></div>',
+    '<div class="field"><label for="f-rule">Rule</label><select class="select" id="f-rule" name="rule">' + ruleOptions + '</select></div>',
+    '<div class="field"><label for="f-q">Search</label><input class="input" id="f-q" name="q" value="' + attr(query.q ?? '') + '" placeholder="entity, incident id, next step"></div>',
+    '<button class="btn btn-primary" type="submit">Filter</button>',
+    '<a class="btn" href="/console/incidents">Reset</a>',
+    '</form>',
+  ].join('');
+
+  const listTable = table(
+    [
+      { label: 'Incident', key: 'id', render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
+      { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity ?? '—') + '</span>' },
+      { label: 'Rule', key: 'rule_id', render: (r) => esc(r.rule_id ?? '—') },
+      { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field ?? '—') + '</span>' },
+      { label: 'First bad seq', key: 'first_bad_seq', align: 'right', render: (r) => esc(r.first_bad_seq ?? '—') },
+      { label: 'State', key: 'state', render: (r) => statusPill(r.state ?? 'open') },
+      { label: 'Next step', key: 'next_step', render: (r) => '<span class="muted">' + esc(r.next_step ?? '—') + '</span>' },
+      { label: 'Owner', key: 'owner', render: (r) => esc(r.owner ?? '—') },
+    ],
+    list,
+    {
+      emptyTitle: 'No incidents match this view',
+      emptyDetail:
+        'Incidents open when an invariant fails on a write. Run the faulted scenario through MCP, or clear the filters.',
+    }
+  );
+
+  const body = [
+    demoBanner(config),
+    filters,
+    card('Incidents', listTable, {
+      subtitle: num(list.length) + ' shown · filters are server-side and shareable',
+      className: 'flush-body',
+    }),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Incidents',
+      activePage: 'incidents',
+      title: 'Incidents',
+      subtitle: 'One row per fault. Attribution names the first bad sequence, never the last writer.',
+      body,
+      config,
+      health,
+      actions: '<a class="btn" href="/console/activity">Activity</a>',
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Incident detail
+// ---------------------------------------------------------------------------
+
+function timelineItem(kind, head, detail) {
+  return (
+    '<li class="tl-item tl-' + kind + '"><div class="tl-head">' + head + '</div>' +
+    (detail ? '<p class="tl-detail">' + detail + '</p>' : '') +
+    '</li>'
+  );
+}
+
+function pageIncidentDetail(db, config, incidentId) {
+  const health = systemHealth(db, config);
+  const incident = row(db, 'SELECT * FROM incidents WHERE id = ?', [incidentId]);
+  if (!incident) {
+    return {
+      status: 404,
+      contentType: 'text/html; charset=utf-8',
+      body: layout({
+        page: 'Incident not found',
+        activePage: 'incidents',
+        title: 'Incident ' + incidentId + ' does not exist',
+        subtitle: 'It may have been reset away, or the id is mistyped.',
+        body: '<div class="card"><div class="card-body">' +
+          emptyState('No such incident', 'The console reads incidents straight from the incidents table.', '<a class="btn" href="/console/incidents">Back to incidents</a>') +
+          '</div></div>',
+        config,
+        health,
+      }),
+    };
+  }
+
+  const alert = row(db, 'SELECT * FROM alerts WHERE id = ?', [incident.alert_id]);
+  const entity = alert?.entity ?? null;
+  const firstBad = alert?.first_bad_seq ?? incident.repaired_seq ?? null;
+
+  const ledgerRows = entity ? rows(db, 'SELECT * FROM ledger WHERE entity = ? ORDER BY seq', [entity]) : [];
+  let investigation = null;
+  let investigationError = null;
+  try {
+    if (alert) {
+      investigation = {
+        timeline: buildTimeline(db, entity),
+        contradictions: findContradictions(db, entity),
+        gaps: findGaps(db, entity),
+        attribution: attributeV2(db, incident.id),
+        state_trusted: stateTrusted(db, incident.id),
+      };
+    }
+  } catch (err) {
+    investigationError = err.message;
+  }
+
+  let scope = null;
+  try {
+    scope = computeScope(db, { incidentId: incident.id });
+  } catch {
+    scope = null;
+  }
+
+  const events = rows(
+    db,
+    'SELECT id, event_type, actor, actor_role, payload, at FROM control_events WHERE ref_id = ? OR payload LIKE ? ORDER BY id DESC LIMIT 30',
+    [incident.id, '%' + incident.id + '%']
+  );
+
+  const planEvents = events.filter((e) => e.event_type === 'propose_plan');
+  const decisionEvents = events.filter((e) =>
+    ['approve_plan', 'reject_plan', 'execute_plan', 'simulate_plan'].includes(e.event_type)
+  );
+
+  const attribution = investigation?.attribution;
+  const faultWrite = attribution?.causality?.find((c) => c.is_fault) ?? null;
+  const confidence = attribution?.legacy?.confidence;
+
+  const timeline = (investigation?.timeline ?? [])
+    .map((t) => {
+      const isFault = t.seq === firstBad;
+      const kind = isFault ? 'bad' : incident.repaired_seq && t.seq >= incident.repaired_seq ? 'ok' : '';
+      const head = [
+        '<span class="tl-seq">#' + esc(t.seq) + '</span>',
+        '<span class="mono">' + esc(t.field) + '</span>',
+        '<span class="tl-meta">' + esc(t.actor) + ' · ' + esc(t.tool) + ' · ' + esc(fmtTime(t.at)) + '</span>',
+        isFault ? pill('first bad write', 'bad') : '',
+        incident.repaired_seq === t.seq ? pill('repair', 'ok') : '',
+      ].join(' ');
+      const detail =
+        '<span class="mono">' + esc(t.old ?? '∅') + ' → ' + esc(t.new ?? '∅') + '</span>';
+      return timelineItem(kind, head, detail);
+    })
+    .join('');
+
+  const eventTimeline = events
+    .slice()
+    .reverse()
+    .map((e) =>
+      timelineItem(
+        'info',
+        '<span class="tl-seq">' + esc(shortHash(e.id)) + '</span>' +
+          '<span class="mono">' + esc(e.event_type) + '</span>' +
+          '<span class="tl-meta">' + esc(e.actor) + ' · ' + esc(fmtTime(e.at)) + '</span>'
+      )
+    )
+    .join('');
+
+  const facts = [
+    ['Entity', entity ?? '—'],
+    ['Rule', alert?.rule_id ?? '—'],
+    ['Field', alert?.field ?? '—'],
+    ['First bad seq', firstBad ?? '—'],
+    ['Fault key', incident.fault_key ?? '—'],
+    ['State', incident.state ?? 'open'],
+    ['Basis seq', incident.basis_seq ?? '—'],
+    ['Policy version', incident.policy_version ?? 'v1'],
+  ];
+
+  const gaps = investigation?.gaps ?? [];
+  const contradictions = investigation?.contradictions ?? [];
+
+  const aside = [
+    card(
+      'Attribution',
+      '<dl class="kv">' +
+        '<dt>First bad seq</dt><dd class="mono">' + esc(firstBad ?? '—') + '</dd>' +
+        '<dt>Named actor</dt><dd>' + esc(faultWrite?.actor ?? attribution?.legacy?.agent_id ?? '—') + '</dd>' +
+        '<dt>Tool</dt><dd class="mono">' + esc(faultWrite?.tool ?? '—') + '</dd>' +
+        '<dt>Confidence</dt><dd>' + (confidence === undefined || confidence === null ? '—' : esc(confidence)) + '</dd>' +
+        '<dt>State trusted</dt><dd>' + statusPill(investigation?.state_trusted ? 'verified' : 'unverified') + '</dd>' +
+        '</dl>' +
+        '<p class="note note-info">Attribution names the write at the first bad sequence. Later writers are downstream, not culprits.</p>',
+      { subtitle: 'why this is believed, and how strongly' }
+    ),
+    card(
+      'Next step',
+      '<p style="margin:0 0 8px">' + esc(incident.next_step ?? 'No next step recorded.') + '</p>' +
+        '<dl class="kv"><dt>Owner</dt><dd>' + esc(incident.owner ?? 'unassigned') + '</dd>' +
+        '<dt>Opened at seq</dt><dd class="mono">' + esc(incident.opened_seq ?? '—') + '</dd>' +
+        '<dt>Closed</dt><dd>' + esc(incident.closed_at ? fmtTime(incident.closed_at) : '—') + '</dd></dl>'
+    ),
+    card(
+      'Gaps & contradictions',
+      (gaps.length === 0 && contradictions.length === 0
+        ? '<p class="muted" style="margin:0">None found for this entity.</p>'
+        : '<ul class="chips">' +
+          gaps.map((g) => '<li class="chip">' + esc(g.gap ?? 'gap') + ': ' + esc(g.detail ?? '') + '</li>').join('') +
+          contradictions
+            .map((c) => '<li class="chip">contradiction: ' + esc(c.field ?? '') + ' at seq ' + esc(c.seq ?? '') + '</li>')
+            .join('') +
+          '</ul>') +
+        (investigationError ? '<p class="note note-warn">' + esc(investigationError) + '</p>' : ''),
+      { subtitle: 'what would make this report wrong' }
+    ),
+    card(
+      'Blast radius',
+      scope
+        ? '<dl class="kv"><dt>In scope</dt><dd>' + esc(scope.scope.length) + ' entities</dd>' +
+          '<dt>Preserve set</dt><dd>' + (scope.preserve_set.length ? esc(scope.preserve_set.join(', ')) : 'none') + '</dd>' +
+          '<dt>Truncated</dt><dd>' + (scope.truncated ? 'yes' : 'no') + '</dd></dl>' +
+          '<p class="note note-warn">Payments already issued are downstream effects: preserved, never rewritten.</p>' +
+          '<p style="margin:10px 0 0"><a class="btn btn-sm" href="/console/blast?incident=' + encodeURIComponent(incident.id) + '">Open blast radius</a></p>'
+        : '<p class="muted" style="margin:0">Impact could not be computed for this incident.</p>'
+    ),
+  ].join('');
+
+  const repairPanel = [
+    card(
+      'Repair preview',
+      planEvents.length === 0
+        ? emptyState(
+            'No plan proposed yet',
+            'Repair previews are generated by the deterministic planner and recorded as a control event. Call propose_plan over MCP for this incident.',
+            '<a class="btn btn-sm" href="/console/repairs">See repairs</a>'
+          )
+        : table(
+            [
+              { label: 'Plan', key: 'ref_id', render: (r) => '<span class="mono">' + esc(r.ref_id) + '</span>' },
+              { label: 'Proposed', key: 'at', render: (r) => esc(fmtTime(r.at)) },
+              { label: 'By', key: 'actor', render: (r) => esc(r.actor) },
+              {
+                label: 'Payload',
+                key: 'payload',
+                render: (r) => '<span class="mono truncate">' + esc(r.payload) + '</span>',
+              },
+            ],
+            planEvents
+          ) +
+          (decisionEvents.length
+            ? '<div class="chips" style="margin-top:10px">' +
+              decisionEvents
+                .map((e) => '<span class="chip">' + esc(e.event_type) + ' · ' + esc(relTime(e.at)) + '</span>')
+                .join('') +
+              '</div>'
+            : ''),
+      { subtitle: 'ordered actions, before/after, risk and approval need' }
+    ),
+  ].join('');
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-main">',
+    '<div>',
+    card('Ledger timeline', timeline || emptyState('No ledger rows', 'This incident has no writes to its entity.'), {
+      subtitle: 'every write to ' + (entity ?? 'the entity') + ', in sequence order',
+    }),
+    card('Decision timeline', eventTimeline || emptyState('No decisions recorded', 'Control events for this incident will appear here.'), {
+      subtitle: 'plans, approvals, executions and investigations',
+    }),
+    repairPanel,
+    '</div>',
+    '<div>' + aside + '</div>',
+    '</div>',
+    card(
+      'Facts',
+      '<dl class="kv">' +
+        facts.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') +
+        '</dl>',
+      { subtitle: 'facts carry a sequence number; hypotheses do not' }
+    ),
+    card(
+      'Evidence',
+      table(
+        [
+          { label: 'Source', key: 'source_system', render: (r) => esc(r.source_system) },
+          { label: 'Event', key: 'source_event_id', render: (r) => '<span class="mono">' + esc(r.source_event_id) + '</span>' },
+          { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
+          { label: 'Received', key: 'received_at', render: (r) => esc(fmtTime(r.received_at)) },
+        ],
+        rows(db, 'SELECT * FROM evidence_items ORDER BY received_at DESC LIMIT 50'),
+        { emptyTitle: 'No evidence ingested', emptyDetail: 'Evidence arrives through integration_events; the ledger is its own evidence.' }
+      )
+    ),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Incident ' + incident.id,
+      activePage: 'incidents',
+      title: incident.id + (entity ? ' · ' + entity : ''),
+      subtitle:
+        (alert?.rule_id ? alert.rule_id + ' failed at seq ' + firstBad + '. ' : '') +
+        'Facts are sequence-backed; anything else is labelled a hypothesis.',
+      body,
+      config,
+      health,
+      actions: '<a class="btn" href="/console/incidents">All incidents</a>',
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Repairs & approvals
+// ---------------------------------------------------------------------------
+
+const PLAN_EVENTS = ['propose_plan', 'simulate_plan', 'approve_plan', 'reject_plan', 'execute_plan'];
+
+function pageRepairs(db, config) {
+  const health = systemHealth(db, config);
+  const events = rows(
+    db,
+    'SELECT id, event_type, actor, actor_role, ref_type, ref_id, payload, at FROM control_events ' +
+      "WHERE event_type IN ('propose_plan','simulate_plan','approve_plan','reject_plan','execute_plan') ORDER BY id DESC LIMIT 300"
+  );
+
+  const byPlan = new Map();
+  for (const event of events) {
+    const key = event.ref_id ?? event.id;
+    if (!byPlan.has(key)) {
+      byPlan.set(key, { plan: key, incident: '—', proposed: null, steps: null, hash: null, events: [] });
+    }
+    const entry = byPlan.get(key);
+    entry.events.push(event);
+    let payload = null;
+    try {
+      payload = event.payload ? JSON.parse(event.payload) : null;
+    } catch {
+      payload = null;
+    }
+    if (payload) {
+      if (payload.incident_id) entry.incident = payload.incident_id;
+      if (payload.plan_hash) entry.hash = payload.plan_hash;
+      if (typeof payload.steps === 'number') entry.steps = payload.steps;
+    }
+    if (event.event_type === 'propose_plan') entry.proposed = event.at;
+  }
+
+  const planRows = [...byPlan.values()].map((entry) => {
+    const types = entry.events.map((e) => e.event_type);
+    const status = types.includes('execute_plan')
+      ? 'executed'
+      : types.includes('approve_plan')
+        ? 'approved'
+        : types.includes('reject_plan')
+          ? 'rejected'
+          : 'proposed';
+    return {
+      plan: entry.plan,
+      incident: entry.incident,
+      steps: entry.steps,
+      hash: entry.hash,
+      status,
+      proposed: entry.proposed,
+      types: types.join(' → '),
+    };
+  });
+
+  const pending = planRows.filter((p) => p.status === 'proposed' || p.status === 'approved');
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('Plans recorded', num(planRows.length), 'from the control chain', { tone: 'info' }),
+    kpi('Awaiting approval', num(planRows.filter((p) => p.status === 'proposed').length), 'approve or reject over MCP', {
+      tone: planRows.some((p) => p.status === 'proposed') ? 'warn' : 'ok',
+    }),
+    kpi('Executed', num(planRows.filter((p) => p.status === 'executed').length), 'ledgered as new rows', { tone: 'ok' }),
+    '</div>',
+    card(
+      'Pending approvals',
+      table(
+        [
+          { label: 'Plan', key: 'plan', render: (r) => '<span class="mono">' + esc(r.plan) + '</span>' },
+          { label: 'Incident', key: 'incident', render: (r) => (r.incident && r.incident !== '—' ? '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.incident) + '">' + esc(r.incident) + '</a>' : '—') },
+          { label: 'Steps', key: 'steps', align: 'right', render: (r) => esc(r.steps ?? '—') },
+          { label: 'Status', key: 'status', render: (r) => statusPill(r.status) },
+          { label: 'Plan hash', key: 'hash', render: (r) => '<span class="mono">' + esc(shortHash(r.hash)) + '</span>' },
+          { label: 'Proposed', key: 'proposed', render: (r) => esc(r.proposed ? fmtTime(r.proposed) : '—') },
+        ],
+        pending,
+        {
+          emptyTitle: 'No plans awaiting approval',
+          emptyDetail: 'Propose a plan for an open incident with the propose_plan MCP tool.',
+        }
+      ),
+      { subtitle: 'approval is a distinct principal in prod; the demo maps a built-in approver' }
+    ),
+    card(
+      'All repair decisions',
+      table(
+        [
+          { label: 'Plan', key: 'plan', render: (r) => '<span class="mono">' + esc(r.plan) + '</span>' },
+          { label: 'Incident', key: 'incident', render: (r) => esc(r.incident ?? '—') },
+          { label: 'Status', key: 'status', render: (r) => statusPill(r.status) },
+          { label: 'Lifecycle', key: 'types', render: (r) => '<span class="muted mono">' + esc(r.types) + '</span>' },
+          { label: 'Steps', key: 'steps', align: 'right', render: (r) => esc(r.steps ?? '—') },
+          { label: 'Proposed', key: 'proposed', render: (r) => esc(r.proposed ? fmtTime(r.proposed) : '—') },
+        ],
+        planRows,
+        { emptyTitle: 'No repair decisions', emptyDetail: 'The control chain has no plan events yet.' }
+      )
+    ),
+    '<p class="note note-info">Approving or executing a plan is a write and therefore lives on the MCP surface. The console shows the decision chain and never mutates it.</p>',
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Repairs & approvals',
+      activePage: 'repairs',
+      title: 'Repairs & approvals',
+      subtitle: 'Proposed plans, their approvals, and what actually ran. Repairs are new ledger rows; history is never rewritten.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Receipts
+// ---------------------------------------------------------------------------
+
+function receiptRows(db) {
+  return rows(db, 'SELECT * FROM incidents ORDER BY COALESCE(opened_seq, 0) DESC, id DESC').map((incident) => {
+    let receipt = null;
+    try {
+      receipt = incident.receipt ? JSON.parse(incident.receipt) : null;
+    } catch {
+      receipt = null;
+    }
+    return {
+      id: incident.id,
+      alert_id: incident.alert_id,
+      state: incident.state ?? 'open',
+      preserved: incident.preserved,
+      recomputed: incident.recomputed,
+      lost: incident.lost,
+      closed_at: incident.closed_at,
+      receipt,
+      rows: Array.isArray(receipt?.rows) ? receipt.rows.length : Array.isArray(receipt) ? receipt.length : null,
+    };
+  });
+}
+
+function pageReceipts(db, config, query) {
+  const health = systemHealth(db, config);
+  const all = receiptRows(db);
+  const exportable = all.filter((r) => r.receipt);
+
+  if (String(query.format ?? '') === 'json') {
+    return {
+      status: 200,
+      contentType: 'application/json; charset=utf-8',
+      body: JSON.stringify(
+        {
+          generated_at: new Date().toISOString(),
+          head_seq: health.ledger.head_seq,
+          head_hash: health.ledger.head_hash,
+          receipts: exportable.map((r) => ({ incident_id: r.id, receipt: r.receipt })),
+        },
+        null,
+        2
+      ),
+    };
+  }
+
+  const listTable = table(
+    [
+      { label: 'Incident', key: 'id', render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
+      { label: 'Alert', key: 'alert_id', render: (r) => '<span class="mono">' + esc(r.alert_id) + '</span>' },
+      { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
+      { label: 'Preserved', key: 'preserved', align: 'right', render: (r) => esc(r.preserved ?? '—') },
+      { label: 'Recomputed', key: 'recomputed', align: 'right', render: (r) => esc(r.recomputed ?? '—') },
+      { label: 'Lost', key: 'lost', align: 'right', render: (r) => esc(r.lost ?? '—') },
+      { label: 'Receipt rows', key: 'rows', align: 'right', render: (r) => esc(r.rows ?? '—') },
+      { label: 'Closed', key: 'closed_at', render: (r) => esc(r.closed_at ? fmtTime(r.closed_at) : '—') },
+    ],
+    all,
+    {
+      emptyTitle: 'No recovery receipts',
+      emptyDetail: 'A receipt is written when an incident is repaired. Run the demo scenario, then repair it.',
+    }
+  );
+
+  const sample = exportable[0];
+  let sampleBody = emptyState('No receipt to inspect', 'Receipts are JSON documents anchored to a ledger sequence.');
+  if (sample) {
+    const parsed = sample.receipt;
+    const rowsArr = Array.isArray(parsed?.rows) ? parsed.rows : Array.isArray(parsed) ? parsed : [];
+    sampleBody =
+      '<dl class="kv">' +
+      '<dt>Incident</dt><dd class="mono">' + esc(sample.id) + '</dd>' +
+      '<dt>Anchor seq</dt><dd class="mono">' + esc(parsed?.head_seq ?? parsed?.anchor_seq ?? '—') + '</dd>' +
+      '<dt>Rows</dt><dd>' + esc(rowsArr.length) + '</dd>' +
+      '</dl>' +
+      table(
+        [
+          { label: 'Seq', key: 'seq', align: 'right', render: (r) => esc(r.seq ?? '—') },
+          { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity ?? '—') + '</span>' },
+          { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field ?? '—') + '</span>' },
+          { label: 'Value', key: 'new', render: (r) => '<span class="mono">' + esc(r.new ?? '—') + '</span>' },
+        ],
+        rowsArr.slice(0, 12)
+      );
+  }
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('Receipts', num(exportable.length), num(all.length) + ' incidents total', { tone: 'info' }),
+    kpi('Ledger head', '#' + num(health.ledger.head_seq), shortHash(health.ledger.head_hash), { tone: 'ok' }),
+    kpi('Chain', health.ledger.intact === false ? 'broken' : health.ledger.intact === true ? 'intact' : 'unchecked', 'deep verification', {
+      tone: health.ledger.intact === false ? 'bad' : 'ok',
+    }),
+    '</div>',
+    card('Recovery receipts', listTable, {
+      subtitle: 'one receipt per repaired incident',
+      actions: '<a class="btn btn-sm" href="/console/receipts?format=json">Export JSON</a>',
+    }),
+    card('Latest receipt', sampleBody, { subtitle: 'the artifact a human can hand to an auditor' }),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Receipts',
+      activePage: 'receipts',
+      title: 'Recovery receipts',
+      subtitle: 'What was preserved, recomputed and lost, anchored to the ledger sequence that proves it.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Blast radius
+// ---------------------------------------------------------------------------
+
+function pageBlast(db, config, query) {
+  const health = systemHealth(db, config);
+  const incidents = rows(db, 'SELECT id, alert_id FROM incidents ORDER BY COALESCE(opened_seq, 0) DESC, id DESC LIMIT 50');
+  const requested = query.incident ?? incidents[0]?.id ?? null;
+
+  let scope = null;
+  let error = null;
+  if (requested) {
+    try {
+      scope = computeScope(db, { incidentId: requested });
+    } catch (err) {
+      error = err.message;
+    }
+  }
+
+  const incidentOptions = incidents
+    .map(
+      (i) =>
+        '<option value="' + attr(i.id) + '"' + (i.id === requested ? ' selected' : '') + '>' + esc(i.id) + '</option>'
+    )
+    .join('');
+
+  const picker =
+    incidents.length === 0
+      ? ''
+      : '<form class="filters" method="get" action="/console/blast">' +
+        '<div class="field"><label for="b-incident">Incident</label><select class="select" id="b-incident" name="incident">' +
+        incidentOptions +
+        '</select></div><button class="btn btn-primary" type="submit">Show</button></form>';
+
+  const edgeType = (type) =>
+    '<span class="edge-' + esc(type) + '">' + esc(type) + '</span>';
+
+  const edgeTable = scope
+    ? table(
+        [
+          { label: 'From', key: 'source', render: (r) => '<span class="mono">' + esc(r.source) + '</span>' },
+          { label: 'To', key: 'target', render: (r) => '<span class="mono">' + esc(r.target) + '</span>' },
+          { label: 'Certainty', key: 'type', render: (r) => edgeType(r.type) },
+          { label: 'Via', key: 'tool', render: (r) => '<span class="muted mono">' + esc(r.tool ?? '—') + '</span>' },
+        ],
+        scope.edges,
+        { emptyTitle: 'No edges', emptyDetail: 'Nothing downstream of this entity.' }
+      )
+    : emptyState(
+        'No incident selected',
+        incidents.length === 0
+          ? 'Impact is computed from an incident. Open one first.'
+          : 'Pick an incident above to compute its blast radius.'
+      );
+
+  const preserve = scope?.preserve_set?.length
+    ? '<ul class="chips">' + scope.preserve_set.map((p) => '<li class="chip">' + esc(p) + '</li>').join('') + '</ul>'
+    : '<p class="muted" style="margin:0">No external effects: every affected entity is safe to recompute.</p>';
+
+  const body = [
+    demoBanner(config),
+    picker,
+    error ? '<p class="note note-bad">' + esc(error) + '</p>' : '',
+    '<div class="grid grid-kpi">',
+    kpi('Entities in scope', scope ? num(scope.scope.length) : '—', 'bounded traversal', { tone: 'info' }),
+    kpi('Preserve set', scope ? num(scope.preserve_set.length) : '—', 'never rolled back', { tone: scope?.preserve_set?.length ? 'warn' : 'ok' }),
+    kpi('Truncated', scope ? (scope.truncated ? 'yes' : 'no') : '—', 'depth or node cap hit', { tone: scope?.truncated ? 'warn' : 'ok' }),
+    '</div>',
+    '<div class="grid grid-2">',
+    card('Affected entities', scope && scope.scope.length
+      ? '<ul class="chips">' + scope.scope.map((s) => '<li class="chip mono">' + esc(s) + '</li>').join('') + '</ul>'
+      : emptyState('Nothing in scope', 'No entity is downstream of this incident.'), {
+      subtitle: 'table alternative to the graph',
+    }),
+    card('Preserve set', preserve, {
+      subtitle: 'payments and other external effects a repair must leave alone',
+    }),
+    '</div>',
+    card('Edges', edgeTable, {
+      subtitle: 'certainty is explicit: confirmed, derived or inferred',
+      actions:
+        '<div class="legend"><span><i class="swatch swatch-confirmed"></i>confirmed</span>' +
+        '<span><i class="swatch swatch-derived"></i>derived</span>' +
+        '<span><i class="swatch swatch-inferred"></i>inferred</span></div>',
+    }),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Blast radius',
+      activePage: 'blast',
+      title: 'Blast radius',
+      subtitle: 'What else the fault touched, how sure we are, and what must not be rolled back.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Clean vs faulted comparison (DSH-02)
+// ---------------------------------------------------------------------------
+
+function pageCompare(db, config, query) {
+  const health = systemHealth(db, config);
+  const runs = rows(db, 'SELECT * FROM scan_runs ORDER BY started_at DESC LIMIT 10');
+
+  const body = [
+    demoBanner(config),
+    card(
+      'How this comparison works',
+      '<p style="margin:0 0 10px">Two twin worlds are seeded identically. The clean run writes the correct value; the faulted run has one provider boundary corrupted (the price lookup returns a different number). Everything else is held constant, so the only difference in the diff is the fault.</p>' +
+        '<div class="chips">' +
+        '<span class="chip">same seed</span><span class="chip">same scenario</span>' +
+        '<span class="chip">same clock offset</span><span class="chip">one injected fault</span>' +
+        '</div>' +
+        '<p class="note note-info">The comparison itself is an MCP tool, <span class="mono">compare_runs</span>, so a judge can reproduce it with their own assistant. This page renders the same JSON.</p>',
+      { subtitle: 'a controlled experiment, not a screenshot' }
+    ),
+    card(
+      'Scan runs',
+      table(
+        [
+          { label: 'Run', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+          { label: 'Started', key: 'started_at', render: (r) => esc(fmtTime(r.started_at)) },
+          { label: 'Status', key: 'status', render: (r) => statusPill(r.status) },
+          { label: 'Evaluated', key: 'rules_evaluated', align: 'right' },
+          { label: 'Passing', key: 'rules_passing', align: 'right' },
+          { label: 'Failing', key: 'rules_failing', align: 'right' },
+        ],
+        runs,
+        {
+          emptyTitle: 'No scans recorded',
+          emptyDetail: 'reconcile_world writes a scan_run each time it re-evaluates the world.',
+        }
+      )
+    ),
+    card(
+      'Clean vs faulted',
+      emptyState(
+        'Comparison is generated on demand',
+        'Run compare_runs over MCP to produce the clean and faulted twin runs. The console renders alertDiff and writeDiff side by side, with the revert path.',
+        '<a class="btn btn-sm" href="/console/incidents">See what a fault looks like</a>'
+      ),
+      { subtitle: 'side-by-side diff of the two twin runs' }
+    ),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Clean vs faulted',
+      activePage: 'compare',
+      title: 'Clean vs faulted',
+      subtitle: 'The same scenario, run twice, with exactly one injected fault. The diff is the evidence.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Activity
+// ---------------------------------------------------------------------------
+
+function pageActivity(db, config, query) {
+  const health = systemHealth(db, config);
+  const q = (query.q ?? '').trim();
+  const like = '%' + q + '%';
+
+  const ledgerList = q
+    ? rows(
+        db,
+        'SELECT * FROM ledger WHERE entity LIKE ? OR field LIKE ? OR agent_id LIKE ? OR tool LIKE ? ORDER BY seq DESC LIMIT 100',
+        [like, like, like, like]
+      )
+    : rows(db, 'SELECT * FROM ledger ORDER BY seq DESC LIMIT 100');
+
+  const controlList = q
+    ? rows(
+        db,
+        'SELECT * FROM control_events WHERE event_type LIKE ? OR actor LIKE ? OR ref_id LIKE ? OR payload LIKE ? ORDER BY id DESC LIMIT 100',
+        [like, like, like, like]
+      )
+    : rows(db, 'SELECT * FROM control_events ORDER BY id DESC LIMIT 100');
+
+  const filters =
+    '<form class="filters" method="get" action="/console/activity">' +
+    '<div class="field"><label for="a-q">Search</label><input class="input" id="a-q" name="q" value="' + attr(q) + '" placeholder="entity, agent, tool, event"></div>' +
+    '<button class="btn btn-primary" type="submit">Search</button>' +
+    '<a class="btn" href="/console/activity">Clear</a></form>';
+
+  const body = [
+    demoBanner(config),
+    filters,
+    card(
+      'Ledger',
+      table(
+        [
+          { label: 'Seq', key: 'seq', align: 'right', render: (r) => '<span class="mono">' + esc(r.seq) + '</span>' },
+          { label: 'When', key: 'at', render: (r) => '<span class="nowrap">' + esc(fmtTime(r.at)) + '</span>' },
+          { label: 'Agent', key: 'agent_id', render: (r) => '<span class="mono">' + esc(r.agent_id) + '</span>' },
+          { label: 'Tool', key: 'tool', render: (r) => esc(r.tool) },
+          { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity) + '</span>' },
+          { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field) + '</span>' },
+          { label: 'Change', key: 'new', render: (r) => '<span class="mono">' + esc(r.old ?? '∅') + ' → ' + esc(r.new ?? '∅') + '</span>' },
+        ],
+        ledgerList,
+        { emptyTitle: 'No ledger rows', emptyDetail: q ? 'Nothing matches "' + q + '".' : 'The ledger is empty.' }
+      ),
+      {
+        subtitle: 'append-only · ' + num(health.ledger.rows) + ' rows · head #' + health.ledger.head_seq,
+        actions: '<a class="btn btn-sm" href="/console/activity?format=json">Export JSON</a>',
+      }
+    ),
+    card(
+      'Control plane',
+      table(
+        [
+          { label: 'When', key: 'at', render: (r) => '<span class="nowrap">' + esc(fmtTime(r.at)) + '</span>' },
+          { label: 'Event', key: 'event_type', render: (r) => '<span class="mono">' + esc(r.event_type) + '</span>' },
+          { label: 'Actor', key: 'actor', render: (r) => esc(r.actor) },
+          { label: 'Role', key: 'actor_role', render: (r) => '<span class="muted">' + esc(r.actor_role) + '</span>' },
+          { label: 'Ref', key: 'ref_id', render: (r) => '<span class="mono">' + esc(r.ref_id ?? '—') + '</span>' },
+          { label: 'Hash', key: 'hash', render: (r) => '<span class="mono">' + esc(shortHash(r.hash)) + '</span>' },
+        ],
+        controlList,
+        { emptyTitle: 'No control events', emptyDetail: q ? 'Nothing matches "' + q + '".' : 'No decisions recorded yet.' }
+      ),
+      { subtitle: 'decisions, separately chained from writes' }
+    ),
+  ].join('');
+
+  if (String(query.format ?? '') === 'json') {
+    return {
+      status: 200,
+      contentType: 'application/json; charset=utf-8',
+      body: JSON.stringify({ ledger: ledgerList, control_events: controlList }, null, 2),
+    };
+  }
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Activity',
+      activePage: 'activity',
+      title: 'Activity & evidence search',
+      subtitle: 'Every write and every decision, searchable. Nothing is editable from here.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Integrations
+// ---------------------------------------------------------------------------
+
+function pageIntegrations(db, config) {
+  const health = systemHealth(db, config);
+  const sources = rows(
+    db,
+    'SELECT source_system, COUNT(*) AS events, MAX(received_at) AS last_at FROM integration_events GROUP BY source_system ORDER BY events DESC'
+  );
+  const evidenceStates = rows(
+    db,
+    'SELECT state, COUNT(*) AS n FROM evidence_items GROUP BY state ORDER BY n DESC'
+  );
+
+  const readTools = tools.filter((t) => t.annotations?.readOnlyHint === true);
+  const writeTools = tools.filter((t) => t.annotations?.readOnlyHint !== true);
+
+  const chain = verifyControlChain(db);
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('MCP tools', num(tools.length), num(readTools.length) + ' read · ' + num(writeTools.length) + ' write', { tone: 'info' }),
+    kpi('Source systems', num(sources.length), 'integration events', { tone: sources.length ? 'ok' : 'warn' }),
+    kpi('Evidence items', num(evidenceStates.reduce((s, e) => s + e.n, 0)), 'ingested and classified', { tone: 'info' }),
+    kpi('Control chain', chain.ok ? 'intact' : 'broken', 'decision hash chain', { tone: chain.ok ? 'ok' : 'bad' }),
+    '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Source systems',
+      table(
+        [
+          { label: 'System', key: 'source_system', render: (r) => '<span class="mono">' + esc(r.source_system) + '</span>' },
+          { label: 'Events', key: 'events', align: 'right', render: (r) => num(r.events) },
+          { label: 'Last received', key: 'last_at', render: (r) => esc(fmtTime(r.last_at)) },
+        ],
+        sources,
+        { emptyTitle: 'No integrations connected', emptyDetail: 'The ledger is the first source; external systems appear here once they post events.' }
+      ),
+      { subtitle: 'coverage gaps are visible, not hidden' }
+    ),
+    card(
+      'Evidence coverage',
+      bars(
+        evidenceStates.map((e) => ({ label: e.state, value: e.n, display: String(e.n) })),
+        { emptyTitle: 'No evidence', emptyDetail: 'No external evidence has been ingested yet.' }
+      ),
+      { subtitle: 'unknown is an honest state, not a failure' }
+    ),
+    '</div>',
+    card(
+      'Capabilities',
+      table(
+        [
+          { label: 'Tool', key: 'name', render: (r) => '<span class="mono">' + esc(r.name) + '</span>' },
+          { label: 'Access', key: 'access', render: (r) => pill(r.access, r.access === 'read' ? 'ok' : 'warn') },
+          { label: 'Description', key: 'description', render: (r) => '<span class="muted">' + esc(r.description) + '</span>' },
+        ],
+        tools.map((t) => ({
+          name: t.name,
+          access: t.annotations?.readOnlyHint === true ? 'read' : 'write',
+          description: t.description,
+        }))
+      ),
+      { subtitle: 'the whole surface, as an assistant sees it' }
+    ),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Integrations',
+      activePage: 'integrations',
+      title: 'Integrations',
+      subtitle: 'What is connected, what is covered, and what the assistant can actually call.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Policies
+// ---------------------------------------------------------------------------
+
+function pagePolicies(db, config) {
+  const health = systemHealth(db, config);
+  const hasPolicies = tableExists(db, 'policies');
+  const policyRows = hasPolicies ? rows(db, 'SELECT * FROM policies ORDER BY id') : [];
+
+  const ruleRows = rules.map((rule) => ({
+    id: rule.id,
+    sentence: rule.sentence,
+    fields: (rule.fields ?? []).join(', '),
+    version: rule.version ?? 'v1',
+  }));
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('Rules', num(rules.length), 'deterministic, versioned', { tone: 'info' }),
+    kpi('Policy rows', hasPolicies ? num(policyRows.length) : '0', hasPolicies ? 'stored policy versions' : 'table not present yet', { tone: hasPolicies ? 'ok' : 'warn' }),
+    kpi('Approval', 'distinct principal', 'operator proposes, approver approves', { tone: 'ok' }),
+    '</div>',
+    card(
+      'Rules',
+      table(
+        [
+          { label: 'Rule', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+          { label: 'Version', key: 'version', render: (r) => pill(r.version, 'muted') },
+          { label: 'Fields', key: 'fields', render: (r) => '<span class="mono muted">' + esc(r.fields) + '</span>' },
+          { label: 'Sentence', key: 'sentence', render: (r) => esc(r.sentence) },
+        ],
+        ruleRows
+      ),
+      { subtitle: 'no model decides whether a rule passes' }
+    ),
+    card(
+      'Stored policies',
+      hasPolicies
+        ? table(
+            [
+              { label: 'Id', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+              { label: 'Version', key: 'version', render: (r) => esc(r.version ?? '—') },
+              { label: 'Active', key: 'active', render: (r) => statusPill(Number(r.active) ? 'verified' : 'unverified') },
+              { label: 'Body', key: 'body', render: (r) => '<span class="mono truncate">' + esc(r.body ?? '') + '</span>' },
+            ],
+            policyRows
+          )
+        : emptyState(
+            'No policy table yet',
+            'Phase 4 adds a policies table with versioned, read-only policy documents. Until then the rule registry above is the whole policy surface.'
+          ),
+      { subtitle: 'read-only: policy changes are migrations, not clicks' }
+    ),
+    '<p class="note note-info">Approval requirements, action allowlists and risk thresholds are data. No literal rate lives in a rule, and no model can approve its own plan.</p>',
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Policies',
+      activePage: 'policies',
+      title: 'Policies',
+      subtitle: 'The deterministic rules and the policy documents behind them. Read-only by construction.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Recovery history
+// ---------------------------------------------------------------------------
+
+function pageHistory(db, config) {
+  const health = systemHealth(db, config);
+  const list = receiptRows(db);
+  const resolved = list.filter((r) => (r.state ?? '') === 'resolved');
+  const totalPreserved = resolved.reduce((s, r) => s + Number(r.preserved ?? 0), 0);
+  const totalRecomputed = resolved.reduce((s, r) => s + Number(r.recomputed ?? 0), 0);
+  const totalLost = resolved.reduce((s, r) => s + Number(r.lost ?? 0), 0);
+
+  const body = [
+    demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('Resolved', num(resolved.length), num(list.length) + ' incidents total', { tone: 'ok' }),
+    kpi('Values preserved', num(totalPreserved), 'left untouched by repair', { tone: 'ok' }),
+    kpi('Values recomputed', num(totalRecomputed), 'new ledger rows', { tone: 'info' }),
+    kpi('Values lost', num(totalLost), 'should stay zero', { tone: totalLost === 0 ? 'ok' : 'bad' }),
+    '</div>',
+    card(
+      'Recovery history',
+      table(
+        [
+          { label: 'Incident', key: 'id', render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
+          { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
+          { label: 'Preserved', key: 'preserved', align: 'right', render: (r) => esc(r.preserved ?? '—') },
+          { label: 'Recomputed', key: 'recomputed', align: 'right', render: (r) => esc(r.recomputed ?? '—') },
+          { label: 'Lost', key: 'lost', align: 'right', render: (r) => esc(r.lost ?? '—') },
+          { label: 'Closed', key: 'closed_at', render: (r) => esc(r.closed_at ? fmtTime(r.closed_at) : '—') },
+        ],
+        list,
+        { emptyTitle: 'No recovery history', emptyDetail: 'Nothing has been repaired on this instance yet.' }
+      ),
+      { subtitle: 'every repair is additive; the old world stays readable' }
+    ),
+  ].join('');
+
+  return {
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Recovery history',
+      activePage: 'history',
+      title: 'Recovery history',
+      subtitle: 'What was repaired, what was preserved, and what it cost.',
+      body,
+      config,
+      health,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Router
+// ---------------------------------------------------------------------------
+
+/**
+ * Render a console page.
+ *
+ * @param {string} pathname request path, e.g. "/console/incidents/INC-1"
+ * @param {import('better-sqlite3').Database} db
+ * @param {object} config
+ * @param {Record<string, string>} query
+ * @returns {{ status: number, contentType: string, body: string }}
+ */
+export function renderConsole(pathname, db, config, query = {}) {
+  const rest = pathname.replace(/^\/console/, '').replace(/^\/+|\/+$/g, '');
+  const segments = rest ? rest.split('/') : [];
+  const head = segments[0] ?? '';
+
+  if (head === '' || head === 'overview') return pageOverview(db, config);
+  if (head === 'incidents' && segments[1]) return pageIncidentDetail(db, config, decodeURIComponent(segments[1]));
+  if (head === 'incidents') return pageIncidents(db, config, query);
+  if (head === 'repairs') return pageRepairs(db, config);
+  if (head === 'compare') return pageCompare(db, config, query);
+  if (head === 'receipts') return pageReceipts(db, config, query);
+  if (head === 'blast') return pageBlast(db, config, query);
+  if (head === 'activity') return pageActivity(db, config, query);
+  if (head === 'integrations') return pageIntegrations(db, config);
+  if (head === 'policies') return pagePolicies(db, config);
+  if (head === 'history') return pageHistory(db, config);
+
+  const health = systemHealth(db, config);
+  return {
+    status: 404,
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+      page: 'Not found',
+      activePage: '',
+      title: 'Page not found',
+      subtitle: 'No console page matches /console/' + esc(segments.join('/')) + '.',
+      body:
+        '<div class="card"><div class="card-body">' +
+        emptyState('Nothing at this address', 'The console has a fixed set of read-only pages.', '<a class="btn" href="/console">Back to overview</a>') +
+        '</div></div>',
+      config,
+      health,
+    }),
+  };
+}
+
+export default renderConsole;

@@ -43,6 +43,7 @@ import { pathTokenAllowed } from './log.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
+import { renderConsole } from './console.js';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -474,6 +475,28 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     } catch (err) {
       log('error', 'proof.error', { message: err.message });
       sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+    }
+    return;
+  }
+
+  // Operator console (DSH-01..05): read-only, no-build HTML. Exact prefix only,
+  // so it never shadows /mcp. JSON exports are served from the same renderer.
+  if (
+    req.method === 'GET' &&
+    (pathname === '/console' || pathname.startsWith('/console/'))
+  ) {
+    try {
+      const query = Object.fromEntries(url.searchParams);
+      const page = renderConsole(pathname, db, config, query);
+      res.writeHead(page.status, {
+        'content-type': page.contentType,
+        'cache-control': 'no-store',
+        'MCP-Protocol-Version': protocol,
+      });
+      res.end(page.body);
+    } catch (err) {
+      log('error', 'console.error', { message: err.message });
+      sendJson(res, 503, { status: 'error', error: 'console_unavailable' }, protocol);
     }
     return;
   }

@@ -119,6 +119,7 @@ export function renderLanding(db, config) {
     </dl>
   </section>
   <nav>
+    <a href="/console">Console</a>
     <a href="/health?deep=1">Health</a>
     <a href="/proof">Proof</a>
     <a href="/mcp">POST /mcp</a>
