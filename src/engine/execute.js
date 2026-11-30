@@ -98,7 +98,7 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     // EXE-04: recheck versions inside the transaction. A newer legitimate write
     // moves the head past the plan's basis_seq -> stale_plan.
     const head = headSeq(db);
-    if (head > plan.basis_seq) {
+    if (head > plan.plan.basis_seq) {
       transitionIncident(db, plan.incident_id, 'stale', {
         actor: executor,
         at: now,
