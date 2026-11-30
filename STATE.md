@@ -57,7 +57,7 @@ H1 HUMAN-PENDING — rotate the leaked bearer (REWIND-PROJECT-DETAILS.md:317) an
 H2 ASSUMED — D1–D19 below apply. Human may override any decision before Phase 3; record the override in place.
 H3 DONE — SEED Hackathon 2026 Team Pack received (Sub-Theme 03: The Kill Switch). Judges connect their AI assistant to public HTTPS Streamable HTTP `/mcp` endpoint; zero login, zero 401/403, no dual credentials. Demo runs `MCP_AUTH_MODE=open`.
 H4 DONE — flyctl authenticated (nihalpurohit2211@gmail.com); app `rewind-ledger` deployed at https://rewind-ledger.fly.dev with demo secrets (`MCP_AUTH_MODE=open`, `ALLOW_RESET=true`, `LAB_FAULTS=on`, `MCP_PATH_TOKEN=off`, `SEED_PROFILE=demo`, `REWIND_PROFILE=demo`, `RATE_LIMIT_MODE=off`). Zero 401/403 on read tools verified; write tools require P2-03/P4-03 to map unauthenticated calls to built-in `demo-operator`/`demo-approver` principals.
-H5 HUMAN-PENDING — CHECKPOINT_KEY must be stored as a host secret before P5-11.
+H5 DONE — CHECKPOINT_KEY set on Fly.io (deployed af7dafd76f9a9215).
 H6 optional — LLM API key only if P5-05 (`PLANNER=llm`) is executed; default is off.
 H7 ASSUMED — REWIND-PROJECT-DETAILS.md stays untracked and is sanitised in place by P1-02.
 H8 HUMAN-PENDING — Hackathon admin gate: book/attend mandatory mentor call, share GitHub repos (commit history) with tech@seedglobaleducation.com, submit slides + 3-min demo video via Google Form.
@@ -94,7 +94,7 @@ M1 109/109 + 10/10 at init | M2–M10 pending Phase 5
 
 ## Env
 DOCKER=absent — the container seam is CI-only (NFR-02); `npm run test:seam` is the native-process seam.
-FLY=present — app `rewind-ledger`, region `sin`, https://rewind-ledger.fly.dev; flyctl authenticated (nihalpurohit2211@gmail.com); CHECKPOINT_KEY to be confirmed at H5.
+FLY=present — app `rewind-ledger`, region `sin`, https://rewind-ledger.fly.dev; flyctl authenticated (nihalpurohit2211@gmail.com); CHECKPOINT_KEY deployed (af7dafd76f9a9215).
 RENDER=https://rewind-q6zr.onrender.com — ephemeral, sleeps after ~15 min; OPS-05 decides whether to retire it.
 BASELINE=HEAD ec09b21 (v1 demo), Node v24.18.0, 109 in-process tests, 10 seam tests.
 NOTE=run `npm test` with a clean environment; an exported ALLOW_RESET=false makes s11 fail (109/108/1).
