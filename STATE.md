@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 5 | task: P5-07 done (committed b71042d), next: P5-08 | branch: program/v2 | head: b71042d | updated: 2026-11-30
+phase: 5 | task: P5-08 done (committed f7f898b), next: P5-09 | branch: program/v2 | head: f7f898b | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08","P4-09","P4-10","P4-11","P4-12","P4-13","P4-14"]
@@ -77,6 +77,7 @@ P5-04 ade64ac 2026-11-30 — test/s77-benchmark.test.js: compares 6 recovery app
 P5-05 2b5e277 2026-11-30 — src/engine/planner.js: DeterministicPlanner (default), ReplayPlanner, LlmPlanner (PLANNER=llm, off); schema-constrained, evidence ids only; createPlanner factory. test/s78-planner.test.js: 8 tests.
 P5-06 — existing src/console.js: read-only operator console, /api/* JSON with MCP auth parity, twin-run diff, CSP, keyboard access. DSH-01..05 done.
 P5-07 b71042d 2026-11-30 — test/s79-observability.test.js: correlation ids flow through gateway.write; log schema has ts/level/event fields; console has open/incident and escalated/alert statuses. 3 tests.
+P5-08 f7f898b 2026-11-30 — scripts/backup.mjs: backup/restore/verify commands using SQLite file copy + control chain verification. CLI with backup/restore/verify subcommands.
 
 ## Failed-log
 (none)
