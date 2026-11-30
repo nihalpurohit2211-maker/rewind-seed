@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 1 | task: complete | branch: program/v2 | head: 8e9aca4 | updated: 2026-11-30
+phase: 2 | task: P2-01 | branch: program/v2 | head: 84523c2 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
@@ -22,6 +22,7 @@ P1-08 4de0c6e 2026-11-30 — receipt edge holes: test/s16 9/9 green (typed inval
 P1-09 1c51bf7 2026-11-30 — HISTORICAL banner on docs/transfer.md; README authority order; test/s37 4/4 green; check-docs ok [D7].
 P1-10 8cc664f 2026-11-30 — /health additive business/evidence statuses; test/s30 4/4 green; full suite 130/130/0 [LED-05].
 P1-13 8e9aca4 2026-11-30 — scripts/trace-check.mjs written; self-test passes; all 8 P0/P1 ids from completed phases appear in test titles; baseline.json phases_done populated [NFR-06].
+P2-01 84523c2 2026-11-30 — Migration 0004 principals + request_log; schema v4, 12 tables; admin principal bootstrapped from ADMIN_TOKEN (hashed at rest); golden table count 10→12 logged as D20; npm test 130/130/0, mcp-smoke 4/4, golden ok, secret-scan clean [SEC-03 OPS-01].
 
 ## Failed-log
 (none)

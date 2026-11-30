@@ -1,15 +1,15 @@
 # Phase 2 Log — Identity, accountability, ledgered control
 
 ## Status
-- Phase: 2 | Current task: P2-01 | Next available: P2-01
+- Phase: 2 | Current task: P2-02 | Next available: P2-02
 - Branch: `program/v2` | Head: (merge of Phase 1 exit, recorded in STATE.md)
 - Entry gate: Phase 1 exit green — `npm test` ≥109, `npm run test:seam` ≥10, `verify:all` green, secret-scan clean
 
 ## Tasks
 | ID | Size | Status | Gate | Depends |
 |---|---|---|---|---|
-| P2-01 | S | TODO | `npm test` · `npm run mcp-smoke` | Phase 1 exit |
-| P2-02 | M | TODO | `npm test` · `npm run mcp-smoke` | P2-01 |
+| P2-01 | S | DONE | `npm test` · `npm run mcp-smoke` | Phase 1 exit |
+| P2-02 | M | IN_PROGRESS | `npm test` · `npm run mcp-smoke` | P2-01 |
 | P2-03 | M | TODO | matrix test · `seam/04` green · `npm test` · `npm run golden-check` | P2-01 (WP2-A) |
 | P2-04 | M | TODO | two principals act → distinct attribution | P2-03 (WP2-B) |
 | P2-05 | M | TODO | `get_action_log` shows status change; `verify-chain` OK; golden v1 unchanged | P2-04 (WP2-E2 needs WP2-B + WP2-E1) |
@@ -23,3 +23,4 @@
 
 ## Log
 Append one line per completed task: `<id> <sha> <done>`.
+P2-01 84523c2 done
