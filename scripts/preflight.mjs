@@ -270,11 +270,11 @@ async function main() {
     if (!Number.isInteger(testPass) || testPass < 1) {
       fail(1, 'tests', 'node --test printed no "pass N" line');
     }
-    if (testPass !== EXPECTED_TESTS) {
+    if (testPass < EXPECTED_TESTS) {
       fail(
         1,
         'tests',
-        `node --test reported pass ${testPass}, expected pass ${EXPECTED_TESTS}`
+        `node --test reported pass ${testPass}, expected at least ${EXPECTED_TESTS}`
       );
     }
     pass(1, 'tests', `${testPass} pass`);

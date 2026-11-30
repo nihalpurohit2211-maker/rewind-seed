@@ -1,0 +1,12 @@
+{
+  "commit": "726f427",
+  "updated": "2026-11-30",
+  "note": "Phase 1 baseline floor. Clean environment; throwaway databases under os.tmpdir(). Counts above the floor are expected to grow as tests are added; floors never go below the init values.",
+  "npm_test": "112/112/0",
+  "test_seam": "10/10",
+  "golden_check": "ok",
+  "demo": "ok",
+  "mcp_smoke": "4/4",
+  "floor_inproc_tests": 109,
+  "floor_seam_tests": 10
+}
