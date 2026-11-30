@@ -233,8 +233,7 @@ async function pipeResponse(res, response, protocol, extra = {}) {
 // ---------------------------------------------------------------------------
 // Authorization (D5, SEC-04)
 //
-// token -> principal (header Bearer or /mcp/<token> path secret). Every
-// write-tool element is authorised against a tool x role deny-by-default
+// Every write-tool element is authorised against a tool x role deny-by-default
 // matrix; the first failure denies the whole request before it reaches the
 // handler. Reads stay open. Denials are typed (missing_principal,
 // unknown_principal, no_permission) and all answer HTTP 401 / -32001 so the
@@ -692,7 +691,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
 
     await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId });
   } catch (err) {
-    log('error', 'mcp.error', { message: err.message });
+    log('error', 'mcp.error', { message: err.message, stack: err.stack });
+    console.error('MCP ERROR:', err);
     if (!res.headersSent) {
       sendJson(
         res,
