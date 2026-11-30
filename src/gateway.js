@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { log } from './log.js';
 import { hashToken, authorityOf } from './tokens.js';
+import { isBlocked } from './engine/block.js';
 
 // ---------------------------------------------------------------------------
 // Rejections
@@ -14,6 +15,7 @@ export const REJECTION_REASONS = Object.freeze({
   AGENT_QUARANTINED: 'agent_quarantined',
   NO_PERMISSION: 'no_permission',
   BAD_INPUT: 'bad_input',
+  BLOCKED_BY_POLICY: 'blocked_by_policy',
 });
 
 const REJECTION_REASON_VALUES = new Set(Object.values(REJECTION_REASONS));
@@ -326,6 +328,28 @@ export function write(db, input, options = {}) {
 
     if (NUMERIC_COLUMNS.has(field)) {
       assertNumericValue(entity, field, value);
+    }
+
+    // P4-10: block_action_class check — refuse writes matching a blocked class.
+    const actionClass = input.action_class;
+    if (actionClass) {
+      const blocked = isBlocked(db, { action_class: actionClass, entity, field });
+      if (blocked.blocked) {
+        const error = new Error(
+          `gateway: write blocked by action class "${actionClass}" (${blocked.block.mode}: ${blocked.block.reason})`
+        );
+        error.reason = 'blocked_by_policy';
+        error.blockedBy = blocked.block;
+        log('warn', 'write.rejected', {
+          reason: 'blocked_by_policy',
+          agent_id: agent?.id,
+          entity,
+          field,
+          tool,
+          block: blocked.block,
+        });
+        throw error;
+      }
     }
   } catch (error) {
     // Only a rejection we built is logged and annotated. An infrastructure or

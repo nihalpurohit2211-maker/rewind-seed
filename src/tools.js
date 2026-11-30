@@ -38,6 +38,7 @@ import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approva
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
+import { blockActionClass, isBlocked } from './engine/block.js';
 import { simulateWrite } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
@@ -563,6 +564,30 @@ function escalateIncidentTool(db, args = {}) {
   }
 }
 
+function blockActionClassTool(db, args = {}) {
+  if (!args.action_class) return fail('An action_class is required.');
+  if (!args.mode) return fail('A mode is required.');
+  if (!args.reason) return fail('A reason is required.');
+  if (!args.owner) return fail('An owner is required.');
+  try {
+    const result = blockActionClass(db, {
+      action_class: args.action_class,
+      entity: args.entity,
+      field: args.field,
+      mode: args.mode,
+      reason: args.reason,
+      owner: args.owner,
+      expiresAt: args.expires_at,
+    });
+    return ok(
+      `Action class ${result.action_class} blocked (${result.mode})`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
 function simulatePlan(db, args) {
   if (!args.incident_id || !args.action) return fail('incident_id and action required.');
   try {
@@ -946,6 +971,26 @@ export const tools = [
     handler: (db, args) => escalateIncidentTool(db, args),
   },
   {
+    name: 'block_action_class',
+    description: 'Block an action class (stop-new or drain-queued) so matching writes are refused.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action_class: { type: 'string', description: 'Action class to block.' },
+        entity: { type: 'string', description: 'Entity id (optional, class-only block if omitted).' },
+        field: { type: 'string', description: 'Field name (optional).' },
+        mode: { type: 'string', description: 'stop-new or drain-queued.' },
+        reason: { type: 'string', description: 'Reason for the block.' },
+        owner: { type: 'string', description: 'Owner principal.' },
+        expires_at: { type: 'string', description: 'Expiry timestamp (optional).' },
+      },
+      required: ['action_class', 'mode', 'reason', 'owner'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    handler: (db, args) => blockActionClassTool(db, args),
+  },
+  {
     name: 'compare_runs',
     description: 'Compare a clean lab run with a faulted run and report differences.',
     inputSchema: {
@@ -980,6 +1025,7 @@ export const WRITE_TOOLS = new Set([
   'execute_plan',
   'mark_effect_resolved',
   'escalate_incident',
+  'block_action_class',
 ]);
 
 export default tools;

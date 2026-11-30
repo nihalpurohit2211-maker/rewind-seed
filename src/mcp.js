@@ -259,6 +259,7 @@ const TOOL_ROLES = new Map([
   ['execute_plan', new Set(['operator', 'admin'])],
   ['mark_effect_resolved', new Set(['operator', 'admin'])],
   ['escalate_incident', new Set(['operator', 'admin'])],
+  ['block_action_class', new Set(['operator', 'admin'])],
 ]);
 
 // Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).
@@ -287,6 +288,7 @@ const DEMO_OPERATOR_TOOLS = new Set([
   'execute_plan',
   'mark_effect_resolved',
   'escalate_incident',
+  'block_action_class',
   'quarantine_agent',
   'release_agent',
   'rollback_agent',

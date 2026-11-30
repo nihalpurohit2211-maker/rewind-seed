@@ -1,7 +1,7 @@
 REWIND — demo transcript
-world: Lumen Supply Co. · 23 tables · fault seeded at seq 10
+world: Lumen Supply Co. · 24 tables · fault seeded at seq 10
 ------------------------------------------------------------
-world Lumen Supply Co. · 23 tables · seed 9 rows · scenario 19 writes
+world Lumen Supply Co. · 24 tables · seed 9 rows · scenario 19 writes
 1. HEALTH
 INV-QTY-MATCH        FAIL  INV-1042.qty  first bad seq 10
 INV-NET-BASE         FAIL  INV-1042.net  first bad seq 11
