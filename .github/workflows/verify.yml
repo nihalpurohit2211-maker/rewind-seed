@@ -13,6 +13,10 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: node scripts/secret-scan.mjs
+      - run: node scripts/mcp-smoke.js
+      - run: node scripts/verify-control-chain.mjs <db-path>
+      - run: node scripts/trace-check.mjs
+      - run: node scripts/verify-receipt.mjs <receipt-id> <db-path>
       - run: npm run verify:all
       - run: node scripts/check-docs.mjs
       - run: node scripts/preflight.mjs
