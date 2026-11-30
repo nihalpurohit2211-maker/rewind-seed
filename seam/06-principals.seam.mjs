@@ -173,12 +173,14 @@ test('seam/06: rate limit produces 429 / -32002 [SEC-09]', async () => {
   const env = { ...process.env, RATE_CAPACITY: '1', RATE_REFILL_PER_SECOND: '0' };
   const h = await start({ writes: 'bearer', extraEnv: env });
   try {
-    const first = await tool(h, 'get_action_log', {}, { bearer: ADMIN });
-    assert.equal(first.status, 200);
-    const second = await tool(h, 'get_action_log', {}, { bearer: ADMIN });
-    assert.equal(second.status, 429);
-    assert.equal(second.error?.code, -32002);
-    assert.equal(second.error?.message, 'rate_limited');
+    // Use a fresh bearer token so the rate bucket starts full (capacity 1).
+    const freshToken = 'tok-rate-limit-0001';
+    const first = await tool(h, 'get_action_log', {}, { bearer: freshToken });
+    assert.equal(first.status, 200, 'first request allowed');
+    const second = await tool(h, 'get_action_log', {}, { bearer: freshToken });
+    assert.equal(second.status, 429, 'second request rate limited');
+    assert.equal(second.error?.code, -32002, 'rate_limited code -32002');
+    assert.equal(second.error?.message, 'rate_limited', 'rate_limited message');
   } finally {
     output.push(h.out.join(''));
     await cleanup(h);

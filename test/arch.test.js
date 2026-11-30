@@ -10,6 +10,15 @@ const root = join(fileURLToPath(new URL('..', import.meta.url)));
 // src/gateway.js and the migrations, so the hash chain is never bypassed.
 const LEDGER_WRITE = /INSERT\s+INTO\s+ledger|UPDATE\s+ledger|DELETE\s+FROM\s+ledger/i;
 
+// Control-plane writes (INSERT/UPDATE/DELETE on control_events) must live only
+// in src/control.js and the migrations, so the control chain is never bypassed.
+const CONTROL_WRITE = /INSERT\s+INTO\s+control_events|UPDATE\s+control_events|DELETE\s+FROM\s+control_events/i;
+
+// Control-plane tables (control_events, incidents, evidence_items, scan_runs,
+// integration_events) must not be written directly by handlers; every write
+// funnels through the engine modules (control.js, incidents.js, evidence.js).
+const CONTROL_TABLE_WRITE = /INSERT\s+INTO\s+(control_events|incidents|evidence_items|scan_runs|integration_events)|UPDATE\s+(control_events|incidents|evidence_items|scan_runs|integration_events)|DELETE\s+FROM\s+(control_events|incidents|evidence_items|scan_runs|integration_events)/i;
+
 // Handlers must not write world tables directly; every write funnels through
 // gateway.write.
 const WORLD_WRITE = /INSERT\s+INTO|UPDATE\s+\w+|DELETE\s+FROM\s+\w+/i;
@@ -43,6 +52,24 @@ test('arch rule 1: ledger writes only in gateway and migrations [LED-01]', () =>
     }
   }
   assert.deepEqual(violations, [], `ledger writes outside gateway/migrations: ${violations.join(', ')}`);
+});
+
+test('arch rule 2: control_events writes only in control.js and migrations [LED-06]', () => {
+  const allowed = new Set(['src/control.js']);
+  const violations = [];
+  for (const f of [...srcFiles, ...migrationFiles]) {
+    const rel = f.replace(root, '').replace(/\\/g, '/');
+    const text = readFileSync(f, 'utf8');
+    if (CONTROL_WRITE.test(text) && !allowed.has(rel)) {
+      violations.push(rel);
+    }
+  }
+  assert.deepEqual(violations, [], `control_events writes outside control.js/migrations: ${violations.join(', ')}`);
+});
+
+test('arch rule 3: handlers perform no direct control-plane table writes [LED-06]', () => {
+  const toolsText = readFileSync(join(root, 'src/tools.js'), 'utf8');
+  assert.equal(CONTROL_TABLE_WRITE.test(toolsText), false, 'tools handlers must not write control-plane tables directly');
 });
 
 test('arch rule 6: handlers perform no direct SQL writes [LED-01]', () => {
