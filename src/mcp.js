@@ -626,10 +626,6 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       })
     );
 
-    console.error('HANDLER RESPONSE:', response.status, response.ok, response.statusText);
-    const respText = await response.text();
-    console.error('HANDLER BODY:', respText.slice(0, 500));
-    
     log('info', 'mcp.call', {
       method,
       tool: toolName,
@@ -696,7 +692,6 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId });
   } catch (err) {
     log('error', 'mcp.error', { message: err.message, stack: err.stack });
-    console.error('MCP ERROR:', err);
     if (!res.headersSent) {
       sendJson(
         res,
