@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 1 | task: P1-03 | branch: program/v2 | head: cc1dd09 | updated: 2026-11-30
+phase: 1 | task: P1-04 | branch: program/v2 | head: 06e06f3 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
@@ -10,6 +10,7 @@ inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
 P1-11 init 2026-11-30 — D1–D19 written below as ASSUMED from PRD §17 defaults; H2 may override any of them.
 P1-02 cf5913e 2026-11-30 — sanitised REWIND-PROJECT-DETAILS.md via throwaway script; bearer → <REDACTED>, ADMIN_TOKEN → <REDACTED>, HISTORICAL banner prepended; file remains gitignored/untracked; secret-scan clean (bearer=0, admin_token=0).
+P1-03 06e06f3 2026-11-30 — wrote scripts/secret-scan.mjs (bearer/mcp-path-secret/admin-token/bare-hex patterns; tok_* allowlist for src/seed.js+test/**, skip package-lock.json/GOLDEN**/baseline.json hash fields; docs/archive/** historical allowlist; session-*/**+STATE.md bare-hex allowlist); wired into `verify:all` and .github/workflows/verify.yml; planted-fixture test caught all 4 patterns; HEAD clean; npm test 109/109/0.
 P1-09 (partial) 2026-11-30 — v1 docs archived at install; HISTORICAL banners and README authority order still owed.
 baseline 2026-11-30 — clean-env run: `npm test` 109 tests / 109 pass / 0 fail; `npm run test:seam` 10/10.
 security 17309ae 2026-11-30 — `opencode.json` held the same 48-hex Render bearer as REWIND-PROJECT-DETAILS.md:317 (added in 02261ec). Literal removed from HEAD; REWIND-PROJECT-DETAILS.md is now gitignored. The value remains in git history, so H1 rotation is the only fix.

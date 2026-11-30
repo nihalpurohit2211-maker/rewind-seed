@@ -1,8 +1,8 @@
 # Phase 1 Log — Secure, freeze, align
 
 ## Status
-- Phase: 1 | Current task: P1-03 | Next available: P1-03
-- Branch: `program/v2` | Head: `caf8a36`
+- Phase: 1 | Current task: P1-04 | Next available: P1-04
+- Branch: `program/v2` | Head: `06e06f3`
 - Baseline verified: `npm test` 109/109/0, `npm run test:seam` 10/10 (clean env)
 
 ## Tasks
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | P1-01 | BLOCKED / HUMAN-PENDING | Old bearer returns 401 on Render + Fly | Requires host access; skip, continue |
 | P1-02 | DONE | bearer redacted → `<REDACTED>`, HISTORICAL banner prepended, stays untracked; secret-scan clean | Remove bearer literal, add HISTORICAL banner, keep untracked |
-| P1-03 | TODO | Planted fixture caught; HEAD passes | `scripts/secret-scan.mjs` wired into `verify:all` + CI |
+| P1-03 | DONE | secret-scan.mjs written; planted fixture caught all 4 patterns; HEAD passes clean | `scripts/secret-scan.mjs` wired into `verify:all` + CI |
 | P1-04 | TODO | `test/s20`, `s29` + new config test green | `fly.toml:13` `ALLOW_RESET=false`; `/health` warns when reset on |
 | P1-05 | PARTIAL | `baseline-floor.mjs` green | `baseline.json` committed; floor script still owed |
 | P1-06 | TODO | `test/s31-legacy-contract.test.js` green | Name every Legacy Contract assertion |
@@ -25,3 +25,4 @@
 ## Log
 Append one line per completed task: `<id> <sha> <done>`.
 P1-02 cf5913e done
+P1-03 06e06f3 done
