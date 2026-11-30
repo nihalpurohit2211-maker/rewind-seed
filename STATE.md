@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 1 | task: P1-01 | branch: program/v2 | head: 0c18c24 | updated: 2026-11-30
+phase: 1 | task: P1-01 | branch: program/v2 | head: 17309ae | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
@@ -11,6 +11,7 @@ init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENT
 P1-11 init 2026-11-30 — D1–D19 written below as ASSUMED from PRD §17 defaults; H2 may override any of them.
 P1-09 (partial) 2026-11-30 — v1 docs archived at install; HISTORICAL banners and README authority order still owed.
 baseline 2026-11-30 — clean-env run: `npm test` 109 tests / 109 pass / 0 fail; `npm run test:seam` 10/10.
+security 17309ae 2026-11-30 — `opencode.json` held the same 48-hex Render bearer as REWIND-PROJECT-DETAILS.md:317 (added in 02261ec). Literal removed from HEAD; REWIND-PROJECT-DETAILS.md is now gitignored. The value remains in git history, so H1 rotation is the only fix.
 
 ## Failed-log
 (none)
@@ -60,6 +61,8 @@ NOTE=run `npm test` with a clean environment; an exported ALLOW_RESET=false make
 NOTE=`scripts/preflight.mjs` pins EXPECTED_TESTS=109 exactly and runs in CI on main; see Deviations.
 
 ## Deviations
+- The tracked tree contains 74 lines of legitimate 40-hex commit shas (`docs/archive/**`, `session-*/**`, `STATE.md` Done lines). P1-03's planned `bare [0-9a-f]{40,}` pattern would fail on them; allowlist those paths or require non-sha context. Never weaken the pattern to hide a real 40-hex secret.
+- `opencode.json` contained the live Render bearer in git history from 02261ec; only H1 rotation fixes it. P1-03 must keep this file clean; README already uses the `<ADMIN_TOKEN>` placeholder.
 - The repo has no TypeScript and no dev dependencies; PRD D11's `tsc --checkJs` is not a gate. JSDoc on new modules is required; add a type-check tool only if a task's own gate names it, and log the dependency first.
 - `scripts/preflight.mjs` pins 109 tests exactly and runs in CI on main. It will start failing as tests are added; bump the pin at phase exits (or relax it to the floor), never below 109.
 - Unreconciled config: the repo has `REWIND_ENV` + `MCP_WRITES`; the PRD adds `REWIND_PROFILE` + `MCP_READS`. P2-03/P2-10 must record the mapping under Decisions and keep legacy behaviour byte-identical.
