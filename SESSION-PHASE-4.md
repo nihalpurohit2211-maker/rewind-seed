@@ -18,8 +18,8 @@ Phase 4 tasks (do them in order, respecting dependencies):
 - P4-08 — Failure path: test-only forced-failure hook; persist outcome first; re-read; stale marking; loop limits (3 per incident, 2 per action); strategy ladder; recovery_attempts; original history intact.
 - P4-09 — Escalation: package schema, durable escalated with owner and next step, escalate_incident; import rules enforced (no execute/gateway import).
 - P4-10 — Containment: quarantine as a plan strategy through ledgered path; block_action_class switch distinguishing stop-new from drain-queued; blocked write refused.
-- P4-11 — Commerce pack (migration 0009, src/domains/commerce.js, simulated provider with timeout mode): rules for order total vs line snapshots, projection vs movements, refund ≤ refundable, one refund per key; scenarios C-01..C-03.
-- P4-12 — Fault-matrix runner for S-01..S-03, B-01..B-09, C-01..C-03: expected detection, scope, strategy, final state, preserved records, verification, escalation; one test per id.
+- P4-11 — Commerce pack (migration 0009, src/domains/commerce.js, simulated provider with timeout mode): rules for order total vs line snapshots, projection vs movements, refund ≤ refundable, one refund per key; scenarios C-01..C-03. Commerce pack includes c_communications/c_shipments pending-dispatch queue tables; B-05 kill switch is concrete and un-cuttable (pending refund/payout or queued email held in dispatch queue, stoppable before send).
+- P4-12 — Fault-matrix runner for S-01..S-03, B-01..B-09, C-01..C-03: expected detection, scope, strategy, final state, preserved records, verification, escalation; one test per id. B-05 kill switch test proves an irreversible dispatch can be stopped before dispatch.
 - P4-13 — Concurrency and duplicates: two concurrent execute_plan → one effect; repeated approve; execute before approve → illegal_transition; stale plan; version change mid-flight.
 - P4-14 — Safety suite: nine named tests (SAF-06); architecture rules 4 and 5.
 

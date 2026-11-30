@@ -18,8 +18,8 @@
 | P4-08 | M | TODO | forced-failure test: no loop, history intact | P4-07 |
 | P4-09 | M | TODO | escalation package schema test | P4-08 |
 | P4-10 | M | TODO | blocked write attempt refused | P4-09 |
-| P4-11 | L | TODO | C-01..C-03 pass through same engine code | P4-10 |
-| P4-12 | L | TODO | one test per scenario id | P4-11 |
+| P4-11 | L | TODO | C-01..C-03 pass through same engine code; commerce pack includes `c_communications`/`c_shipments` pending-dispatch queue tables; B-05 kill switch is concrete and un-cuttable (pending refund/payout or queued email held in dispatch queue, stoppable before send) | P4-10 |
+| P4-12 | L | TODO | one test per scenario id; B-05 kill switch test proves an irreversible dispatch can be stopped before dispatch | P4-11 |
 | P4-13 | M | TODO | concurrent execute_plan → one effect; stale plan returns stale_plan | P4-12 |
 | P4-14 | S | TODO | nine named safety tests; architecture rules 4 and 5 | P4-13 |
 
