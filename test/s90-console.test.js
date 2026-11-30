@@ -34,7 +34,7 @@ const PAGES = [
   '/console/history',
 ];
 
-async function freshWorld() {
+async function freshWorld(overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'rewind-console-'));
   const config = loadConfig({
     REWIND_ENV: 'test',
@@ -45,6 +45,7 @@ async function freshWorld() {
     TOKEN_SECRET: 'test-token-secret-0123456789abcdefghij',
     ADMIN_TOKEN: 'test-admin-token-0123456789',
     LOG_LEVEL: 'error',
+    ...overrides,
   });
   const db = open(config.dbPath, config);
   await seed(db);
@@ -221,6 +222,61 @@ test('console: clean-vs-faulted renders a real twin-run diff with a revert path 
   // The clean twin stays quiet; the faulted twin must not.
   assert.match(html, /Clean run · 4 writes · 0 alerts/);
   assert.match(html, /Faulted run · 4 writes · 1 alerts/);
+});
+
+test('console: /api/* is read-only JSON with the same auth as MCP [DSH-01]', async (t) => {
+  const world = await freshWorld();
+  t.after(() => world.close());
+
+  const overview = await fetch(world.base + '/api/overview');
+  assert.equal(overview.status, 200);
+  assert.match(overview.headers.get('content-type') ?? '', /application\/json/);
+  const body = await overview.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.data.rules.total, 7);
+  assert.match(body.data.ledger.head_hash, /^[0-9a-f]{64}$/);
+
+  const incident = insertFault(world.db);
+  const list = await (await fetch(world.base + '/api/incidents')).json();
+  assert.equal(list.ok, true);
+  assert.equal(list.data.count, 1);
+
+  const detail = await (await fetch(world.base + '/api/incidents/' + incident.id)).json();
+  assert.equal(detail.ok, true);
+  assert.equal(detail.data.incident.id, incident.id);
+  assert.ok(Array.isArray(detail.data.investigation.timeline));
+
+  assert.equal((await fetch(world.base + '/api/incidents/INC-NOPE')).status, 404);
+  assert.equal((await fetch(world.base + '/api/nope')).status, 404);
+
+  const receipts = await (await fetch(world.base + '/api/receipts')).json();
+  assert.equal(receipts.ok, true);
+  assert.ok(Array.isArray(receipts.data.receipts));
+
+  const policies = await (await fetch(world.base + '/api/policies')).json();
+  assert.equal(policies.ok, true);
+  assert.equal(policies.data.rules.length, 7);
+});
+
+test('console: /api/* requires a bearer token outside the demo profile [DSH-01]', async (t) => {
+  const world = await freshWorld({ MCP_AUTH_MODE: 'bearer' });
+  t.after(() => world.close());
+
+  const anonymous = await fetch(world.base + '/api/overview');
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).error, 'missing_principal');
+
+  const denied = await fetch(world.base + '/api/overview', {
+    headers: { authorization: 'Bearer not-a-real-token' },
+  });
+  assert.equal(denied.status, 401);
+  assert.equal((await denied.json()).error, 'unknown_principal');
+
+  const allowed = await fetch(world.base + '/api/overview', {
+    headers: { authorization: 'Bearer test-admin-token-0123456789' },
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).ok, true);
 });
 
 test('console: empty world states are honest, not fake data [DSH-04]', async (t) => {

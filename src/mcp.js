@@ -43,7 +43,7 @@ import { pathTokenAllowed } from './log.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
-import { renderConsole, CONSOLE_HEADERS } from './console.js';
+import { renderConsole, renderApi, CONSOLE_HEADERS } from './console.js';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -280,6 +280,7 @@ const DEMO_APPROVER_PRINCIPAL = Object.freeze({
 // Tools that map to demo-operator in open mode.
 const DEMO_OPERATOR_TOOLS = new Set([
   'propose_plan',
+  'revise_plan',
   'execute_plan',
   'quarantine_agent',
   'release_agent',
@@ -480,6 +481,20 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       log('error', 'proof.error', { message: err.message });
       sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
     }
+    return;
+  }
+
+  // Read-only JSON API (DSH-01): same read model as the console pages, same
+  // auth as MCP (open in the demo profile, bearer tokens in prod/lab).
+  if (req.method === 'GET' && (pathname === '/api' || pathname.startsWith('/api/'))) {
+    const query = Object.fromEntries(url.searchParams);
+    const page = renderApi(pathname, db, config, query, req.headers.authorization);
+    res.writeHead(page.status, {
+      'content-type': page.contentType,
+      ...CONSOLE_HEADERS,
+      'MCP-Protocol-Version': protocol,
+    });
+    res.end(page.body);
     return;
   }
 

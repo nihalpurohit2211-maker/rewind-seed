@@ -35,6 +35,7 @@ import { verifyControlChain } from './control.js';
 import { attributeV2, buildTimeline, findContradictions, findGaps, stateTrusted } from './engine/investigate.js';
 import { computeScope } from './engine/impact.js';
 import { runScenario, compareRuns } from './lab/runner.js';
+import { authenticatePrincipal } from './principals.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2050,6 +2051,155 @@ function pageHistory(db, config) {
       health,
     }),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Read-only JSON API (DSH-01)
+//
+// The console pages are server-rendered, so they never call this. It exists so
+// the same read model is available as JSON, with the same authentication as
+// the MCP surface: open in the demo profile, bearer tokens in prod/lab.
+// ---------------------------------------------------------------------------
+
+function jsonPage(status, payload) {
+  return {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify(payload, null, 2),
+  };
+}
+
+function apiPrincipal(db, config, authorization) {
+  if (String(config?.writes ?? 'open') !== 'bearer') {
+    return { ok: true, principal: 'anonymous' };
+  }
+  const match = /^Bearer\s+(\S+)$/i.exec(String(authorization ?? '').trim());
+  if (!match) return { ok: false, error: 'missing_principal' };
+  const principal = authenticatePrincipal(db, match[1], config);
+  if (!principal) return { ok: false, error: 'unknown_principal' };
+  return { ok: true, principal: principal.id };
+}
+
+function apiOverview(db, config) {
+  const health = systemHealth(db, config, { deep: true });
+  const byState = rows(
+    db,
+    "SELECT COALESCE(state, 'open') AS state, COUNT(*) AS n FROM incidents GROUP BY 1"
+  );
+  return {
+    status: health.status,
+    business: health.business,
+    evidence: health.evidence,
+    schema_version: health.schema_version,
+    ledger: {
+      rows: health.ledger.rows,
+      head_seq: health.ledger.head_seq,
+      head_hash: health.ledger.head_hash,
+      intact: health.ledger.intact,
+    },
+    alerts: health.alerts,
+    rules: health.rules,
+    incidents: {
+      total: byState.reduce((sum, r) => sum + r.n, 0),
+      by_state: Object.fromEntries(byState.map((r) => [r.state, r.n])),
+    },
+    warnings: health.warnings ?? [],
+  };
+}
+
+function apiIncidents(db, query) {
+  const { clause, params } = incidentFilter(query);
+  const limit = Math.min(Math.max(Number(query.limit ?? 100) || 100, 1), 500);
+  const list = rows(
+    db,
+    'SELECT i.*, a.rule_id, a.entity, a.field, a.first_bad_seq FROM incidents i ' +
+      'LEFT JOIN alerts a ON a.id = i.alert_id ' +
+      clause +
+      ' ORDER BY COALESCE(i.opened_seq, 0) DESC, i.id DESC LIMIT ' +
+      limit,
+    params
+  );
+  return { count: list.length, incidents: list };
+}
+
+function apiIncident(db, incidentId) {
+  const incident = row(db, 'SELECT * FROM incidents WHERE id = ?', [incidentId]);
+  if (!incident) return null;
+  const alert = row(db, 'SELECT * FROM alerts WHERE id = ?', [incident.alert_id]);
+  const entity = alert?.entity ?? null;
+  let investigation = null;
+  let scope = null;
+  try {
+    if (alert) {
+      investigation = {
+        timeline: buildTimeline(db, entity),
+        contradictions: findContradictions(db, entity),
+        gaps: findGaps(db, entity),
+        attribution: attributeV2(db, incident.id),
+        state_trusted: stateTrusted(db, incident.id),
+      };
+    }
+    scope = computeScope(db, { incidentId: incident.id });
+  } catch {
+    // An incident without a resolvable entity still returns its own row.
+  }
+  return { incident, alert, investigation, scope };
+}
+
+/**
+ * Render a read-only JSON endpoint.
+ *
+ * @param {string} pathname
+ * @param {import('better-sqlite3').Database} db
+ * @param {object} config
+ * @param {Record<string, string>} query
+ * @param {string|undefined} authorization raw Authorization header
+ * @returns {{ status: number, contentType: string, body: string }}
+ */
+export function renderApi(pathname, db, config, query = {}, authorization = undefined) {
+  const auth = apiPrincipal(db, config, authorization);
+  if (!auth.ok) return jsonPage(401, { ok: false, error: auth.error });
+
+  const rest = pathname.replace(/^\/api/, '').replace(/^\/+|\/+$/g, '');
+  const segments = rest ? rest.split('/') : [];
+  const head = segments[0] ?? '';
+
+  try {
+    if (head === '' || head === 'overview') {
+      return jsonPage(200, { ok: true, data: apiOverview(db, config) });
+    }
+    if (head === 'incidents' && segments[1]) {
+      const data = apiIncident(db, decodeURIComponent(segments[1]));
+      if (!data) return jsonPage(404, { ok: false, error: 'unknown_incident' });
+      return jsonPage(200, { ok: true, data });
+    }
+    if (head === 'incidents') {
+      return jsonPage(200, { ok: true, data: apiIncidents(db, query) });
+    }
+    if (head === 'receipts') {
+      const health = systemHealth(db, config);
+      const receipts = receiptRows(db)
+        .filter((r) => r.receipt)
+        .map((r) => ({ incident_id: r.id, receipt: r.receipt }));
+      return jsonPage(200, {
+        ok: true,
+        data: { head_seq: health.ledger.head_seq, head_hash: health.ledger.head_hash, receipts },
+      });
+    }
+    if (head === 'policies') {
+      const hasPolicies = tableExists(db, 'policies');
+      return jsonPage(200, {
+        ok: true,
+        data: {
+          rules: rules.map((rule) => ({ id: rule.id, sentence: rule.sentence, fields: rule.fields ?? [] })),
+          stored: hasPolicies ? rows(db, 'SELECT * FROM policies ORDER BY id') : [],
+        },
+      });
+    }
+    return jsonPage(404, { ok: false, error: 'not_found' });
+  } catch (err) {
+    return jsonPage(500, { ok: false, error: 'api_failure', message: err.message });
+  }
 }
 
 // ---------------------------------------------------------------------------
