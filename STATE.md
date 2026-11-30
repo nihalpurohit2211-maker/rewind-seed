@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 5 | task: P5-01 done (committed 3fdc649), next: P5-02 | branch: program/v2 | head: 3fdc649 | updated: 2026-11-30
+phase: 5 | task: P5-02 done (committed eb1d98f), next: P5-03 | branch: program/v2 | head: eb1d98f | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08","P4-09","P4-10","P4-11","P4-12","P4-13","P4-14"]
@@ -71,6 +71,7 @@ P4-12 4632630 2026-11-30 — test/s73-fault-matrix.test.js: one test per fault-m
 P4-13 b119b9b 2026-11-30 — test/s74-concurrency.test.js: concurrent execute_plan → one effect + replays; stale_plan. 2 tests.
 P4-14 3a31d77 2026-11-30 — arch rules 4&5; safety suite tests (s62-safety.test.js covering SAF-01..SAF-06).
 P5-01 3fdc649 2026-11-30 — GOLDEN/tools-list.json: 25 tools with names, descriptions, input schemas and annotations; 9 frozen tools listed separately. H3 done.
+P5-02 eb1d98f 2026-11-30 — test/s75-fuzz.test.js: seeded fuzz robustness (malformed names, fields, entities, oversize, negative/zero values, repeats, unknown incident id); typed errors, no crashes, chain integrity. 9 tests.
 
 ## Failed-log
 (none)
