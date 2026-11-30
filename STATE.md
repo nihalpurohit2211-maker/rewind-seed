@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 2 | task: P2-08 | branch: program/v2 | head: cc9f097 | updated: 2026-11-30
+phase: 2 | task: P2-11 | branch: program/v2 | head: c4a885f | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
@@ -31,6 +31,7 @@ P2-10 a31f976 2026-11-30 — seed profiles demo/none; none profile seeds only bo
 P2-05 b4e63c7 2026-11-30 — AG-REPAIR/AG-CONTROL system actors seeded (AG-CONTROL holds `agents` permission); quarantine/release routed through gateway.write so status changes are ledgered and attributed; test/s37-ledgered-quarantine.test.js [LED-02 SEC-10]; npm test 141/141/0, mcp-smoke 4/4, golden ok, secret-scan clean, verify-chain ok, seam/04 2/2.
 P2-06 a526d34 2026-11-30 — get_action_log cursor pagination (after_seq, limit ≤ 200, next_cursor); legacy call byte-identical; limit capped at 200, invalid values rejected; test/s38-pagination.test.js [LED-08]; npm test 144/144/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 P2-07 cc9f097 2026-11-30 — X-Request-Id (validated [A-Za-z0-9_-]{8,64} or generated) echoed as response header and in _meta.request_id on every tools/call result (additive), logged per call; test/s40-request-id.test.js [OPS-01]; npm test 145/145/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
+P2-08 c4a885f 2026-11-30 — src/log.js redacts bearer values and /mcp/<secret> path secrets in log output (key- and value-based); MCP_PATH_TOKEN flag (off by default, on outside production / opted in via flag); pathTokenAllowed() predicate; mcp.js path-secret auth gated on pathTokenAllowed(); test/s42-redaction.test.js [SEC-07 D14]; npm test 148/148/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 
 ## Failed-log
 (none)
