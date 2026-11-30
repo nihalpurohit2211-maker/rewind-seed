@@ -6,6 +6,10 @@
 
 The write path proves **who** broke **what**, at **which write**, and repairs that one field while preserving the other fifteen writes in the window.
 
+## Authority order
+
+passing code and tests → PRD.md → everything else is historical. `docs/transfer.md`, `REWIND-PROJECT-DETAILS.md`, `docs/archive/*` and `session-*/` describe the finished v1 prototype; they are reference only, never spec.
+
 ## Run
 
 ```bash

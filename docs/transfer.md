@@ -1,3 +1,7 @@
+# HISTORICAL
+
+Superseded by PRD v2 and PLAN v2; kept for reference only. Authority order: passing code and tests → PRD.md → everything else is historical.
+
 # TRANSFER — Rewind, everything
 
 **Purpose of this file.** A complete, unedited dump of everything known about Rewind: the story, the

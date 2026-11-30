@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 1 | task: P1-09 | branch: program/v2 | head: 51f0bc7 | updated: 2026-11-30
+phase: 1 | task: P1-10 | branch: program/v2 | head: 4de0c6e | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
@@ -18,7 +18,8 @@ P1-04 726f427 2026-11-30 — ALLOW_RESET=false at fly.toml:13; render.yaml marke
 P1-05 c46f3d8 2026-11-30 — baseline.json (inproc 112/112/0, seam 10/10, golden ok, demo ok, mcp-smoke 4/4, floors 109/10) + scripts/baseline-floor.mjs; preflight pin relaxed to floor 109; committed c46f3d8 [LED-03 MCP-01].
 P1-06 51f0bc7 2026-11-30 — test/s31-legacy-contract.test.js names every Legacy Contract assertion (seed 1-9, fault 10-28, BillingBot seq 10 conf 1.0, repair 29-32, counterfactual 15/3/1/0, 32-row receipt, PAY-1042 never rewritten, tamper seq 12) reusing f1 fixtures; 8/8 green [LED-03 F7 EVD-01].
 P1-07 confirmed 2026-11-30 — s17-counterfactual.test.js already asserts f3 15/1/1/0 over window 17 and passes 3/3; code agrees with document, no change [IMP-04 D4].
-P1-08 in progress — receipt edge holes: test/s16 9/9 green (typed invalid_range, window_anchored false when predecessor absent, window_rows/rows_examined on failure); f1 receipt hash and 32 rows unchanged (golden-check ok); src/receipt.js fixed; not yet committed.
+P1-08 4de0c6e 2026-11-30 — receipt edge holes: test/s16 9/9 green (typed invalid_range, window_anchored false when predecessor absent, window_rows/rows_examined on failure); f1 receipt hash and 32 rows unchanged (golden-check ok); src/receipt.js fixed [LED-04].
+P1-09 in progress — HISTORICAL banner on docs/transfer.md; README authority order; test/s37 4/4 green; check-docs ok; not yet committed.
 
 ## Failed-log
 (none)
