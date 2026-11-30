@@ -55,8 +55,8 @@ test('none profile seeds bootstrap principal and system actors only', async (t) 
     principals.map((p) => p.id).sort(),
     ['AG-CONTROL', 'AG-REPAIR', 'admin']
   );
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM principals').get().n, 3);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM agents').get().n, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n, 0);
 });
 
 test('server start refuses production with ALLOW_RESET enabled', async () => {

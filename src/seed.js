@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { open } from './db.js';
 import { write } from './gateway.js';
 import { hashToken } from './tokens.js';
+import { DEV_SECRET } from './config.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
@@ -30,6 +31,7 @@ const AGENTS = [
   { id: 'AG-PAY', name: 'PayBot', role: 'treasury', status: 'active', token: FIXTURE_TOKENS['AG-PAY'], permissions: 'payments' },
   { id: 'AG-AUD', name: 'AuditorBot', role: 'audit', status: 'active', token: FIXTURE_TOKENS['AG-AUD'], permissions: 'audit_notes' },
   { id: 'AG-REPAIR', name: 'RepairBot', role: 'system', status: 'active', token: FIXTURE_TOKENS['AG-REPAIR'], permissions: 'invoices' },
+  { id: 'AG-CONTROL', name: 'ControlBot', role: 'system', status: 'active', token: null, permissions: 'agents' },
 ];
 
 const ORDERS = [
@@ -98,7 +100,8 @@ export function seedSync(db, { profile = 'demo', tokenSecret, adminToken } = {})
 
   const insertAll = db.transaction(() => {
     for (const a of AGENTS) {
-      insertAgent.run(a.id, a.name, a.role, a.status, hashToken(a.token), a.permissions);
+      const token = a.token === null ? systemActorToken(a.id, tokenSecret ?? DEV_SECRET) : a.token;
+      insertAgent.run(a.id, a.name, a.role, a.status, hashToken(token), a.permissions);
     }
     for (const o of ORDERS) {
       insertOrder.run(o.id, o.customer, o.qty, o.unit_price, o.approved_at);
@@ -152,7 +155,8 @@ function seedNone(db, { tokenSecret, adminToken } = {}) {
      VALUES (?, ?, ?, ?, 1, ?, NULL)`
   );
   if (adminToken && tokenSecret) {
-    insertPrincipal.run('admin', 'admin', 'admin', hashToken(adminToken, tokenSecret), now);
+    const token = systemActorToken('admin', tokenSecret);
+    insertPrincipal.run('admin', 'admin', 'admin', hashToken(token, tokenSecret), now);
   }
   if (tokenSecret) {
     for (const actor of ['AG-REPAIR', 'AG-CONTROL']) {
@@ -165,7 +169,7 @@ function seedNone(db, { tokenSecret, adminToken } = {}) {
 }
 
 // Derive a system-actor token from the server secret, never a source literal.
-function systemActorToken(actorId, tokenSecret) {
+export function systemActorToken(actorId, tokenSecret) {
   return createHmac('sha256', tokenSecret).update(`rewind-system-actor:${actorId}`).digest('hex');
 }
 

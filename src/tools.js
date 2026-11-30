@@ -23,6 +23,8 @@ import { verifyReceipt } from './receipt.js';
 import { resetWorld } from './reset.js';
 import { loadConfig } from './config.js';
 import { systemHealth } from './health.js';
+import { write } from './gateway.js';
+import { systemActorToken } from './seed.js';
 
 const RESET_DISABLED = 'reset disabled (ALLOW_RESET=false)';
 
@@ -244,7 +246,7 @@ function rollbackAgent(db, args = {}) {
   return ok(text, { ...result, attribution, counterfactual, receipt });
 }
 
-function setAgentStatus(db, args, status, verb) {
+function setAgentStatus(db, args, status, verb, config = loadConfig()) {
   const agentId = args.agent_id;
   if (agentId === undefined || agentId === null || agentId === '') {
     return fail('An agent_id is required.');
@@ -255,7 +257,18 @@ function setAgentStatus(db, args, status, verb) {
     return fail(`No agent "${agentId}" exists.`);
   }
 
-  db.prepare('UPDATE agents SET status = ? WHERE id = ?').run(status, agent.id);
+  // Route the status change through gateway.write so it is ledgered (P2-05).
+  // The system actor AG-CONTROL holds `agents` permission and performs the
+  // write; its token is derived from the server secret, never a literal.
+  const controlToken = systemActorToken('AG-CONTROL', config.tokenSecret);
+  write(db, {
+    token: controlToken,
+    tool: verb === 'quarantined' ? 'quarantine_agent' : 'release_agent',
+    entity: agentId,
+    field: 'status',
+    value: status,
+    source_doc: null,
+  });
 
   return ok(`${agent.id} ${verb}: status=${status}.`, {
     id: agent.id,
@@ -264,12 +277,12 @@ function setAgentStatus(db, args, status, verb) {
   });
 }
 
-function quarantineAgent(db, args = {}) {
-  return setAgentStatus(db, args, 'quarantined', 'quarantined');
+function quarantineAgent(db, args = {}, config = loadConfig()) {
+  return setAgentStatus(db, args, 'quarantined', 'quarantined', config);
 }
 
-function releaseAgent(db, args = {}) {
-  return setAgentStatus(db, args, 'active', 'released');
+function releaseAgent(db, args = {}, config = loadConfig()) {
+  return setAgentStatus(db, args, 'active', 'released', config);
 }
 
 async function resetDemoData(db, config = loadConfig()) {
@@ -372,7 +385,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args) => quarantineAgent(db, args),
+    handler: (db, args, config = loadConfig()) => quarantineAgent(db, args, config),
   },
   {
     name: 'rollback_agent',
@@ -401,7 +414,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args) => releaseAgent(db, args),
+    handler: (db, args, config = loadConfig()) => releaseAgent(db, args, config),
   },
   {
     name: 'reset_demo_data',

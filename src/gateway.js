@@ -77,6 +77,7 @@ const TABLE_COLUMNS = {
   invoices: ['qty', 'unit_price', 'discount', 'net', 'tax', 'payable', 'status'],
   payments: ['invoice_id', 'amount', 'direction', 'paid_at'],
   audit_notes: ['entity', 'note', 'at'],
+  agents: ['status'],
 };
 
 const INTEGER_COLUMNS = new Set([
@@ -98,6 +99,10 @@ const NUMERIC_COLUMNS = new Set([...INTEGER_COLUMNS, 'discount_rate', 'tax_rate'
 function targetTableFor(entity, field) {
   // Spec gap #4: a note always lands in audit_notes, keyed by the ledger entity.
   if (field === 'note') return 'audit_notes';
+
+  // System actors are keyed by agent id (AG-...) and their status is writable
+  // through the gateway so quarantine/release are ledgered (P2-05).
+  if (entity.startsWith('AG-') && field === 'status') return 'agents';
 
   for (const [prefix, table] of PREFIX_TABLES) {
     if (entity.startsWith(prefix)) return table;

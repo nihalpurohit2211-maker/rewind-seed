@@ -150,7 +150,7 @@ test('S4.1: every write tool needs the admin bearer over HTTP', async () => {
 
     const agents = (await tool(h, 'list_agents', {})).result.structuredContent
       .agents;
-    assert.equal(agents.length, 6);
+    assert.equal(agents.length, 7);
     for (const agent of agents) {
       assert.equal(
         Object.hasOwn(agent, 'token'),
@@ -209,7 +209,7 @@ test('S4.2: the gateway refuses unknown, unpermitted and quarantined writers', a
       false,
       quarantine.result?.content?.[0]?.text
     );
-    assert.equal(await head(h), before, 'quarantine moved the ledger head');
+    assert.equal(await head(h), before + 1, 'quarantine ledgered status change');
 
     const quarantined = probe([
       'tok_bill_c4a9',
@@ -222,7 +222,7 @@ test('S4.2: the gateway refuses unknown, unpermitted and quarantined writers', a
     assert.equal(quarantined.json.reason, 'agent_quarantined');
     assert.equal(
       await head(h),
-      before,
+      before + 1,
       'agent_quarantined moved the ledger head'
     );
 
@@ -237,6 +237,7 @@ test('S4.2: the gateway refuses unknown, unpermitted and quarantined writers', a
       false,
       release.result?.content?.[0]?.text
     );
+    assert.equal(await head(h), before + 2, 'release ledgered status change');
 
     const allowed = probe([
       'tok_bill_c4a9',
@@ -246,11 +247,11 @@ test('S4.2: the gateway refuses unknown, unpermitted and quarantined writers', a
       '50',
     ]);
     assert.equal(allowed.json.ok, true, allowed.stdout + allowed.stderr);
-    assert.equal(allowed.json.seq, before + 1);
+    assert.equal(allowed.json.seq, before + 3);
     assert.equal(
       await head(h),
-      before + 1,
-      'the released agent write did not move the head by one'
+      before + 3,
+      'the released agent write moved the head by one'
     );
   } finally {
     output.push(h.out.join(''));

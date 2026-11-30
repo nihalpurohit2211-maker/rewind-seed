@@ -39,7 +39,7 @@ test('after seed every agents.token is a keyed hash and none is plaintext', asyn
   const db = await fresh('seed');
 
   const rows = db.prepare('SELECT id, token FROM agents ORDER BY id').all();
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 7);
   const plaintext = new Set(Object.values(FIXTURE_TOKENS));
   for (const row of rows) {
     assert.match(row.token, /^h1:[0-9a-f]{64}$/, `${row.id} token should be hashed`);
