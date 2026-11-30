@@ -25,6 +25,18 @@ import { loadConfig } from './config.js';
 import { systemHealth } from './health.js';
 import { write } from './gateway.js';
 import { systemActorToken } from './seed.js';
+import { investigateIncident, attributeV2 } from './engine/investigate.js';
+import {
+  buildEdges,
+  traverse,
+  computeScope,
+  tableOutput,
+  graphOutput,
+} from './engine/impact.js';
+import { planIncident } from './engine/plan.js';
+import { simulateWrite } from './engine/simulate.js';
+import { reconcileWorld } from './alerts.js';
+import { compareRuns } from './lab/runner.js';
 
 const RESET_DISABLED = 'reset disabled (ALLOW_RESET=false)';
 
@@ -342,10 +354,138 @@ async function resetDemoData(db, config = loadConfig()) {
 }
 
 // ---------------------------------------------------------------------------
-// Tool definitions — spec §11 order.
-//
-// Reads carry readOnlyHint:true. destructiveHint:true is set ONLY on
-// quarantine_agent, release_agent and reset_demo_data.
+// P3-13: Provisional incident/plan/simulation tools
+// ---------------------------------------------------------------------------
+
+function listIncidents(db) {
+  const rows = db
+    .prepare(
+      'SELECT id, alert_id, state, fault_key, opened_seq, basis_seq, owner, next_step FROM incidents ORDER BY id'
+    )
+    .all();
+  const text =
+    rows.length === 0
+      ? 'No incidents.'
+      : rows
+          .map(
+            (r) =>
+              `${r.id} alert=${r.alert_id} state=${r.state} fault_key=${r.fault_key}`
+          )
+          .join('\n');
+  return ok(text, { incidents: rows });
+}
+
+function getIncident(db, args) {
+  const row = db
+    .prepare('SELECT * FROM incidents WHERE id = ?')
+    .get(args.incident_id);
+  if (!row) return fail(`No incident "${args.incident_id}".`);
+  return ok(`Incident ${row.id}: alert=${row.alert_id} state=${row.state}`, {
+    incident: row,
+  });
+}
+
+function investigateIncidentTool(db, args) {
+  if (!args.incident_id) return fail('An incident_id is required.');
+  try {
+    const report = investigateIncident(db, args.incident_id);
+    return ok(
+      `Investigation of ${args.incident_id}: state_trusted=${report.state_trusted}`,
+      report
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function analyzeImpact(db, args) {
+  if (!args.incident_id) return fail('An incident_id is required.');
+  try {
+    const scope = computeScope(db, {
+      incidentId: args.incident_id,
+      fromSeq: args.after_seq,
+      toSeq: args.before_seq,
+    });
+    const table = tableOutput(scope.edges, scope.scope);
+    const graph = graphOutput(scope.scope, scope.edges);
+    return ok(
+      `Impact scope for ${args.incident_id}: ${scope.scope.length} entities`,
+      { scope: scope.scope, preserve_set: scope.preserve_set, table, graph }
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function proposePlan(db, args, config = loadConfig()) {
+  if (!args.incident_id) return fail('An incident_id is required.');
+  try {
+    const { plan } = planIncident(db, args.incident_id, {
+      policyVersion: config.policyVersion,
+    });
+    return ok(
+      `Proposed plan ${plan.plan_id} for ${args.incident_id}`,
+      plan
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function simulatePlan(db, args) {
+  if (!args.incident_id || !args.action) return fail('incident_id and action required.');
+  try {
+    const result = simulateWrite(db, {
+      token: args.token || '',
+      tool: args.action,
+      entity: args.entity,
+      field: args.field,
+      value: args.value,
+      source_doc: args.source_doc,
+    });
+    return ok(
+      `Simulation of ${args.action} on ${args.entity}: ${result.ok ? 'ok' : 'rejected'}`,
+      { result: result.diff, invariants: result.invariants }
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function reconcileWorldTool(db, args = {}, config = loadConfig()) {
+  try {
+    const result = reconcileWorld(db, { actor: 'system' });
+    return ok(
+      `Reconciliation complete: ${result.rules_evaluated} rules evaluated, ${result.rules_failing} failing`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function compareRunsTool(db, args) {
+  if (!args.clean_run || !args.faulted_run) {
+    return fail('clean_run and faulted_run required.');
+  }
+  try {
+    const diff = compareRuns(args.clean_run, args.faulted_run);
+    return ok('Run comparison complete', diff);
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function getCapabilities(db) {
+  const names = tools.map((t) => t.name);
+  return ok(
+    `Available tools: ${names.join(', ')}`,
+    { tools: names }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tool definitions — spec §11 order. (P3-13 adds provisional incident/plan tools.)
 // ---------------------------------------------------------------------------
 
 const READ_ONLY = Object.freeze({ readOnlyHint: true });
@@ -468,6 +608,119 @@ export const tools = [
     handler: (db, args, config = loadConfig()) =>
       resetDemoData(db, config),
   },
+  {
+    name: 'get_capabilities',
+    description: 'List all available MCP tools and their capabilities.',
+    inputSchema: NO_ARGS,
+    annotations: READ_ONLY,
+    handler: (db) => getCapabilities(db),
+  },
+  {
+    name: 'list_incidents',
+    description: 'List all incidents with their id, alert, state and fault key.',
+    inputSchema: NO_ARGS,
+    annotations: READ_ONLY,
+    handler: (db) => listIncidents(db),
+  },
+  {
+    name: 'get_incident',
+    description: 'Get a single incident by id.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        incident_id: { type: 'string', description: 'Incident id, e.g. INC-A-1.' },
+      },
+      required: ['incident_id'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+    handler: (db, args) => getIncident(db, args),
+  },
+  {
+    name: 'investigate_incident',
+    description: 'Investigate an incident: timeline, contradictions, gaps, attribution.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        incident_id: { type: 'string', description: 'Incident id, e.g. INC-A-1.' },
+      },
+      required: ['incident_id'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+    handler: (db, args) => investigateIncidentTool(db, args),
+  },
+  {
+    name: 'analyze_impact',
+    description: 'Analyze the impact scope of an incident: reachable entities and external effects.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        incident_id: { type: 'string', description: 'Incident id, e.g. INC-A-1.' },
+        after_seq: { type: 'integer', minimum: 0, description: 'Start seq for impact traversal.' },
+        before_seq: { type: 'integer', minimum: 0, description: 'End seq for impact traversal.' },
+      },
+      required: ['incident_id'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+    handler: (db, args) => analyzeImpact(db, args),
+  },
+  {
+    name: 'propose_plan',
+    description: 'Propose a deterministic recovery plan for an incident.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        incident_id: { type: 'string', description: 'Incident id, e.g. INC-A-1.' },
+      },
+      required: ['incident_id'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args, config = loadConfig()) => proposePlan(db, args, config),
+  },
+  {
+    name: 'simulate_plan',
+    description: 'Simulate a plan action inside a rollback transaction; returns diff and invariants.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        incident_id: { type: 'string', description: 'Incident id, e.g. INC-A-1.' },
+        action: { type: 'string', description: 'Action to simulate, e.g. update_invoice.' },
+        entity: { type: 'string', description: 'Entity id, e.g. INV-1042.' },
+        field: { type: 'string', description: 'Field name, e.g. qty.' },
+        value: {},
+        source_doc: { type: 'string', description: 'Source document, e.g. PO-1042.' },
+      },
+      required: ['incident_id', 'action', 'entity', 'field', 'value'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+    handler: (db, args) => simulatePlan(db, args),
+  },
+  {
+    name: 'reconcile_world',
+    description: 'Run full reconciliation: re-evaluate all rules and record a scan_run.',
+    inputSchema: NO_ARGS,
+    annotations: WRITE,
+    handler: (db, args, config = loadConfig()) => reconcileWorldTool(db, args, config),
+  },
+  {
+    name: 'compare_runs',
+    description: 'Compare a clean lab run with a faulted run and report differences.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clean_run: {},
+        faulted_run: {},
+      },
+      required: ['clean_run', 'faulted_run'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+    handler: (db, args) => compareRunsTool(db, args),
+  },
 ];
 
 export const toolNames = tools.map((tool) => tool.name);
@@ -480,6 +733,20 @@ export const WRITE_TOOLS = new Set([
   'release_agent',
   'rollback_agent',
   'reset_demo_data',
+  'propose_plan',
+  'reconcile_world',
 ]);
 
 export default tools;
+
+export {
+  getCapabilities,
+  listIncidents,
+  getIncident,
+  investigateIncidentTool,
+  analyzeImpact,
+  proposePlan,
+  simulatePlan,
+  reconcileWorldTool,
+  compareRunsTool,
+};

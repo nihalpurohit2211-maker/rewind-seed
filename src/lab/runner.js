@@ -66,4 +66,26 @@ export function runScenario({ dbPath, scenario, injectables = {} }) {
   };
 }
 
-export default { runScenario };
+/**
+ * compare_runs: compare two run results and return the differences.
+ *
+ * @param {object} cleanRun - result from a clean run
+ * @param {object} faultedRun - result from a faulted run
+ * @returns {{ alertDiff: any[], writeDiff: object[] }}
+ */
+export function compareRuns(cleanRun, faultedRun) {
+  const cleanAlertIds = cleanRun.alerts.map((a) => a.id || a.error);
+  const faultedAlertIds = faultedRun.alerts.map((a) => a.id || a.error);
+  const alertDiff = faultedAlertIds.filter((id) => !cleanAlertIds.includes(id));
+
+  const cleanWriteKeys = cleanRun.writes.map(
+    (w) => `${w.entity}:${w.field}:${w.new}`
+  );
+  const writeDiff = faultedRun.writes.filter(
+    (w) => !cleanWriteKeys.includes(`${w.entity}:${w.field}:${w.new}`)
+  );
+
+  return { alertDiff, writeDiff };
+}
+
+export default { runScenario, compareRuns };
