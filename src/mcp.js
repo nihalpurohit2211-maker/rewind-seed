@@ -37,6 +37,7 @@ import { ALLOWED_HOSTS, ALLOWED_ORIGINS } from './config.js';
 import { tools, WRITE_TOOLS } from './tools.js';
 import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
+import { authenticatePrincipal } from './principals.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
@@ -206,14 +207,39 @@ async function pipeResponse(res, response, protocol) {
 }
 
 // ---------------------------------------------------------------------------
-// Authorization (D5)
+// Authorization (D5, SEC-04)
+//
+// token -> principal (header Bearer or /mcp/<token> path secret). Every
+// write-tool element is authorised against a tool x role deny-by-default
+// matrix; the first failure denies the whole request before it reaches the
+// handler. Reads stay open. Denials are typed (missing_principal,
+// unknown_principal, no_permission) and all answer HTTP 401 / -32001 so the
+// five legacy write tools keep their existing behaviour.
 // ---------------------------------------------------------------------------
+
+// tool -> set of roles allowed to call it. Empty set = deny all (default).
+const TOOL_ROLES = new Map([
+  ['list_agents', new Set(['observer', 'operator', 'approver', 'admin'])],
+  ['get_system_health', new Set(['observer', 'operator', 'approver', 'admin'])],
+  ['get_alerts', new Set(['observer', 'operator', 'approver', 'admin'])],
+  ['get_action_log', new Set(['observer', 'operator', 'approver', 'admin'])],
+  ['run_scenario', new Set(['admin'])],
+  ['quarantine_agent', new Set(['admin', 'operator'])],
+  ['release_agent', new Set(['admin', 'operator'])],
+  ['rollback_agent', new Set(['operator', 'admin'])],
+  ['reset_demo_data', new Set(['admin'])],
+]);
+
+function allowedRoles(tool) {
+  const roles = TOOL_ROLES.get(tool);
+  return roles ? roles : new Set();
+}
 
 // `messages` is every JSON-RPC element in the request: one object, or every
 // element of a batch array. A batch cannot smuggle a write past the check, so
 // each write-tool element is authorised in turn and the first failure denies
 // the whole request before it reaches the handler.
-function authorize(req, pathSecret, config, messages) {
+function authorize(req, pathSecret, config, db, messages) {
   if (config.writes !== 'bearer') return { ok: true };
 
   const header = req.headers.authorization;
@@ -223,8 +249,10 @@ function authorize(req, pathSecret, config, messages) {
       ? header.slice('Bearer '.length)
       : undefined;
   const hasPath = typeof pathSecret === 'string' && pathSecret.length > 0;
-  const headerOk = bearer !== undefined && eq(bearer, config.adminToken);
-  const pathOk = hasPath && eq(pathSecret, config.adminToken);
+
+  const token = bearer !== undefined ? bearer : hasPath ? pathSecret : undefined;
+  const tokenPresented = token !== undefined;
+  const principal = token ? authenticatePrincipal(db, token, config) : undefined;
 
   for (const message of messages) {
     if (!message || typeof message !== 'object' || Array.isArray(message)) {
@@ -235,11 +263,15 @@ function authorize(req, pathSecret, config, messages) {
     const toolName = message.params?.name;
     if (!WRITE_TOOLS.has(toolName)) continue;
 
-    if (!hasHeader && !hasPath) {
-      return { ok: false, tool: toolName, reason: 'missing_bearer' };
+    if (!tokenPresented) {
+      return { ok: false, tool: toolName, reason: 'missing_principal' };
     }
-    if (headerOk || pathOk) continue;
-    return { ok: false, tool: toolName, reason: 'bad_bearer' };
+    if (!principal) {
+      return { ok: false, tool: toolName, reason: 'unknown_principal' };
+    }
+    if (!allowedRoles(toolName).has(principal.role)) {
+      return { ok: false, tool: toolName, reason: 'no_permission', principal };
+    }
   }
 
   return { ok: true };
@@ -448,7 +480,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
 
   // A batch must authorise every write-tool element, not just a top-level
   // method that an array does not have.
-  const auth = authorize(req, secret, config, batch ? message : [message]);
+  const auth = authorize(req, secret, config, db, batch ? message : [message]);
   if (!auth.ok) {
     log('warn', 'mcp.denied', { tool: auth.tool, reason: auth.reason });
     sendJson(
