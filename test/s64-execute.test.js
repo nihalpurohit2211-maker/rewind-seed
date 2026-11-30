@@ -16,9 +16,12 @@ async function fresh() {
   const db = open(join(dir, 'world.db'));
   await seed(db);
   await runScenario(db, 'f1');
+  // After f1, head=28. Set alert first_bad_seq to 28 so plan.basis_seq=28 and
+  // head > basis_seq is false (plan not stale).
+  db.prepare('UPDATE alerts SET first_bad_seq = 28 WHERE id = ?').run('A-1');
   createIncident(db, {
     alertId: 'A-1',
-    firstBadSeq: 10,
+    firstBadSeq: 28,
     actor: 'AG-CONTROL',
     actorRole: 'system',
     policyVersion: 'v1',
