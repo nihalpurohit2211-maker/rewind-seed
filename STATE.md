@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 4 | task: P4-05 external effects done (committed 4c32640), next: P4-05 provider saga | branch: program/v2 | head: 4c32640 | updated: 2026-11-30
+phase: 4 | task: P4-05 done (committed 85360b8), next: P4-06 | branch: program/v2 | head: 85360b8 | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04"]
+inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -57,7 +57,7 @@ P4-04 385f84d 2026-11-30 — Migration 0009 (idempotency_keys); src/engine/execu
 
 P4-05 (external effects) 4c32640 2026-11-30 — Migration 0010 (external_effects); src/engine/effects.js: recordEffect/markEffectResolved/getEffect with four states; mark_effect_resolved MCP tool and RBAC/demo mapping; runScenario records PAY-1042 as pending_human external effect on f1; payment never rewritten.
 
-P4-05 (provider saga) — in progress: simulated provider saga (intent, call, store, query on ambiguity, retry only if idempotent) [EXE-07].
+P4-05 (provider saga) 85360b8 2026-11-30 — src/engine/saga.js: provider saga engine [EXE-07].
 
 ## Failed-log
 (none)
