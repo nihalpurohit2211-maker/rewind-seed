@@ -18,7 +18,8 @@
     "preflight": "node scripts/preflight.mjs",
     "verify": "npm test && npm run mcp-smoke && npm run golden-check",
     "verify:all": "npm run verify && node scripts/secret-scan.mjs && npm run test:seam",
-    "token:rotate": "node --env-file-if-exists=.env scripts/rotate-token.js"
+    "token:rotate": "node --env-file-if-exists=.env scripts/rotate-token.js",
+    "accept": "node scripts/accept.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
