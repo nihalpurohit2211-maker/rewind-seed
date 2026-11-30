@@ -114,7 +114,7 @@ function getAlerts(db) {
   return ok(text, { alerts });
 }
 
-function getActionLog(db, args = {}) {
+export function getActionLog(db, args = {}) {
   const clauses = [];
   const params = [];
 
@@ -140,35 +140,71 @@ function getActionLog(db, args = {}) {
         WHERE l.seq BETWEEN r.first_seq AND r.last_seq
         ORDER BY r.first_seq DESC LIMIT 1) AS request_id
    FROM ledger l`;
-  if (clauses.length > 0) sql += ` WHERE ${clauses.join(' AND ')}`;
-  sql += ' ORDER BY l.seq';
 
-  if (args.limit !== undefined && args.limit !== null) {
-    const limit = Number(args.limit);
-    if (!Number.isInteger(limit) || limit < 0) {
-      return fail('limit must be a non-negative integer.');
+  // Cursor pagination (P2-06). When neither after_seq nor limit is supplied the
+  // call is legacy and returns every matching row unchanged (byte-identical).
+  const paginated =
+    args.after_seq !== undefined && args.after_seq !== null ||
+    args.limit !== undefined && args.limit !== null;
+  let limit = null;
+  let afterSeq = null;
+  if (paginated) {
+    if (args.after_seq !== undefined && args.after_seq !== null) {
+      afterSeq = Number(args.after_seq);
+      if (!Number.isInteger(afterSeq) || afterSeq < 0) {
+        return fail('after_seq must be a non-negative integer.');
+      }
     }
-    sql += ' LIMIT ?';
-    params.push(limit);
+    if (args.limit !== undefined && args.limit !== null) {
+      limit = Number(args.limit);
+      if (!Number.isInteger(limit) || limit < 1) {
+        return fail('limit must be a positive integer.');
+      }
+      if (limit > 200) limit = 200;
+    } else {
+      limit = 200;
+    }
+    const where = [...clauses];
+    if (afterSeq !== null) {
+      where.push('l.seq > ?');
+      params.push(afterSeq);
+    } else {
+      where.push('l.seq > 0');
+    }
+    if (where.length > 0) sql += ` WHERE ${where.join(' AND ')}`;
+    sql += ' ORDER BY l.seq LIMIT ?';
+    params.push(limit + 1);
+  } else {
+    if (clauses.length > 0) sql += ` WHERE ${clauses.join(' AND ')}`;
+    sql += ' ORDER BY l.seq';
   }
 
-  const entries = db.prepare(sql).all(...params).map((row) => ({
+  const rows = db.prepare(sql).all(...params);
+  let nextCursor = null;
+  let entries = rows;
+  if (paginated) {
+    entries = rows.slice(0, limit);
+    if (rows.length > limit) nextCursor = entries[entries.length - 1].seq;
+  }
+  const mapped = entries.map((row) => ({
     ...row,
     principal_id: row.principal_id ?? null,
     request_id: row.request_id ?? null,
   }));
 
   const text =
-    entries.length === 0
+    mapped.length === 0
       ? 'No ledger entries.'
-      : entries
+      : mapped
           .map((row) => {
             const oldText = row.old === null ? '(first write)' : row.old;
             return `seq ${row.seq} ${row.agent_id} ${row.entity}.${row.field} ${oldText} → ${row.new}`;
           })
           .join('\n');
 
-  return ok(text, { entries });
+  const result = { entries: mapped };
+  if (paginated) result.next_cursor = nextCursor;
+  return ok(text, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +386,8 @@ export const tools = [
         entity: { type: 'string', description: 'Row id to filter on, e.g. INV-1042.' },
         agent_id: { type: 'string', description: 'Agent id to filter on, e.g. AG-BILL.' },
         field: { type: 'string', description: 'Column name to filter on, e.g. qty.' },
-        limit: { type: 'integer', minimum: 0, description: 'Maximum rows to return.' },
+        after_seq: { type: 'integer', minimum: 0, description: 'Return rows after this seq (cursor pagination).' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Maximum rows to return (1-200).' },
       },
       additionalProperties: false,
     },

@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 2 | task: P2-10 | branch: program/v2 | head: a31f976 | updated: 2026-11-30
+phase: 2 | task: P2-05 | branch: program/v2 | head: b4e63c7 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
