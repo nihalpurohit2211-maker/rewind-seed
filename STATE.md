@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 3 | task: P3-01 | branch: program/v2 | head: 9697c3a | updated: 2026-11-30
+phase: 3 | task: P3-01 | branch: program/v2 | head: 6b54dec | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12"]
@@ -92,3 +92,6 @@ NOTE=`scripts/preflight.mjs` pins EXPECTED_TESTS=109 exactly and runs in CI on m
 - `scripts/preflight.mjs` pins 109 tests exactly and runs in CI on main. It will start failing as tests are added; bump the pin at phase exits (or relax it to the floor), never below 109.
 - Unreconciled config: the repo has `REWIND_ENV` + `MCP_WRITES`; the PRD adds `REWIND_PROFILE` + `MCP_READS`. P2-03/P2-10 must record the mapping under Decisions and keep legacy behaviour byte-identical.
 - v1 AGENTS.md banned a REST API and a UI; PRD `DSH-01..05` put a read-only console and `/api/*` in Phase 5 (P0). The PRD wins; NG5 still forbids a storefront.
+
+## Write-path characterisation (A4)
+Alerts are opened inside `gateway.write` (via the `options.evaluate` hook, same transaction as the ledger row); a rolled-back `gateway.write` also rolls back any alert it would have opened. Incidents are written by `repair()` in its own transaction alongside `gateway.write` calls (using the AG-REPAIR token), not via `gateway.write` itself; an incident is not a ledger row. Confirmed by test/s50-writepath-characterisation.test.js (3/3).
