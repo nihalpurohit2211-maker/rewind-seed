@@ -80,3 +80,83 @@ test('deep /health answers 503 when the chain is broken at seq 12', async (t) =>
   assert.equal(shallow.body.ok, true);
   assert.equal(shallow.body.ledger.rows, 28);
 });
+
+test('deep /health intact reports business unknown and evidence verified', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  runScenario(db, 'f1');
+  const app = createApp({ db, config });
+  const port = await listen(app);
+
+  t.after(async () => {
+    await app.close();
+    try {
+      db.close();
+    } catch {
+      // already closed
+    }
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  const intact = await getJson(`${base}/health?deep=1`);
+
+  assert.equal(intact.status, 200);
+  assert.equal(intact.body.business, 'unknown', 'business unknown until a scan runs');
+  assert.equal(intact.body.evidence, 'verified', 'deep intact walk backs evidence');
+});
+
+test('deep /health broken reports evidence broken and never healthy when skipped', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  runScenario(db, 'f1');
+  const app = createApp({ db, config });
+  const port = await listen(app);
+
+  t.after(async () => {
+    await app.close();
+    try {
+      db.close();
+    } catch {
+      // already closed
+    }
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
+  db.prepare("UPDATE ledger SET new = '999999' WHERE seq = 12").run();
+
+  const broken = await getJson(`${base}/health?deep=1`);
+
+  assert.equal(broken.status, 503);
+  assert.equal(broken.body.status, 'degraded');
+  assert.equal(broken.body.business, 'unknown', 'business unknown until a scan runs');
+  assert.equal(broken.body.evidence, 'broken', 'deep walk found the break');
+});
+
+test('shallow /health reports business unknown and evidence unverified', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  const app = createApp({ db, config });
+  const port = await listen(app);
+
+  t.after(async () => {
+    await app.close();
+    try {
+      db.close();
+    } catch {
+      // already closed
+    }
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  const shallow = await getJson(`${base}/health`);
+
+  assert.equal(shallow.status, 200);
+  assert.equal(shallow.body.ok, true);
+  assert.equal(shallow.body.business, 'unknown', 'business unknown until a scan runs');
+  assert.equal(shallow.body.evidence, 'unverified', 'no deep walk means unverified evidence');
+});

@@ -96,10 +96,23 @@ export function systemHealth(db, config, { deep = false } = {}) {
     .prepare("SELECT COUNT(*) AS n FROM alerts WHERE status = 'open'")
     .get().n;
 
+  // Evidence is unverified unless a deep chain walk (or fresh checkpoint)
+  // backs it; a skipped walk never counts as verified. Business status is
+  // unknown until a reconciliation scan has run. `status`/`ok` stay as the
+  // legacy service-level fields (frozen s11/s22).
+  let evidence = 'unverified';
+  if (deep) {
+    if (ledger.intact === true) evidence = 'verified';
+    else if (ledger.intact === false) evidence = 'broken';
+    // intact === null (skipped) stays 'unverified': never healthy when skipped.
+  }
+
   const health = {
     status: ledger.intact === false ? 'degraded' : 'ok',
     // D-029: additive; frozen s11 polls body.ok === true.
     ok: true,
+    business: 'unknown',
+    evidence,
     version: pkg.version,
     env: config.env,
     schema_version: db.pragma('user_version', { simple: true }),
