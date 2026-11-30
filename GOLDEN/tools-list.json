@@ -1,0 +1,361 @@
+{
+  "tools": [
+    {
+      "name": "list_agents",
+      "description": "List every agent with its id, name, role, status and permissions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "get_system_health",
+      "description": "Evaluate the seven invoice invariants and report PASS/FAIL for each.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "get_alerts",
+      "description": "List every alert with its rule, entity, first bad seq and status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "get_action_log",
+      "description": "Read the ledger, optionally filtered by entity, agent_id, field and limit.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entity": { "type": "string", "description": "Row id to filter on, e.g. INV-1042." },
+          "agent_id": { "type": "string", "description": "Agent id to filter on, e.g. AG-BILL." },
+          "field": { "type": "string", "description": "Column name to filter on, e.g. qty." },
+          "after_seq": { "type": "integer", "minimum": 0, "description": "Return rows after this seq (cursor pagination)." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum rows to return (1-200)." }
+        },
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "run_scenario",
+      "description": "Reset the demo world, then run scenario f1, f2 or f3 deterministically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "enum": ["f1", "f2", "f3"], "description": "Scenario id." }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false }
+    },
+    {
+      "name": "quarantine_agent",
+      "description": "Set an agent status to quarantined so its writes are rejected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent_id": { "type": "string", "description": "Agent id, e.g. AG-BILL." }
+        },
+        "required": ["agent_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "rollback_agent",
+      "description": "Repair the field named by an open alert without discarding other writes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "alert_id": { "type": "string", "description": "Alert id, e.g. A-1." }
+        },
+        "required": ["alert_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false }
+    },
+    {
+      "name": "release_agent",
+      "description": "Set an agent status back to active.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent_id": { "type": "string", "description": "Agent id, e.g. AG-BILL." }
+        },
+        "required": ["agent_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "reset_demo_data",
+      "description": "Rebuild and seed the demo world from scratch.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "get_capabilities",
+      "description": "List all available MCP tools and their capabilities.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "list_incidents",
+      "description": "List all incidents with their id, alert, state and fault key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "get_incident",
+      "description": "Get a single incident by id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": { "type": "string", "description": "Incident id, e.g. INC-A-1." }
+        },
+        "required": ["incident_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "investigate_incident",
+      "description": "Investigate an incident: timeline, contradictions, gaps, attribution.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": { "type": "string", "description": "Incident id, e.g. INC-A-1." }
+        },
+        "required": ["incident_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "analyze_impact",
+      "description": "Analyze the impact scope of an incident: reachable entities and external effects.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": { "type": "string", "description": "Incident id, e.g. INC-A-1." },
+          "after_seq": { "type": "integer", "minimum": 0, "description": "Start seq for impact traversal." },
+          "before_seq": { "type": "integer", "minimum": 0, "description": "End seq for impact traversal." }
+        },
+        "required": ["incident_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "propose_plan",
+      "description": "Propose a deterministic recovery plan for an incident.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": { "type": "string", "description": "Incident id, e.g. INC-A-1." }
+        },
+        "required": ["incident_id"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false }
+    },
+    {
+      "name": "simulate_plan",
+      "description": "Simulate a plan action inside a rollback transaction; returns diff and invariants.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": { "type": "string", "description": "Incident id, e.g. INC-A-1." },
+          "action": { "type": "string", "description": "Action to simulate, e.g. update_invoice." },
+          "entity": { "type": "string", "description": "Entity id, e.g. INV-1042." },
+          "field": { "type": "string", "description": "Field name, e.g. qty." },
+          "value": {},
+          "source_doc": { "type": "string", "description": "Source document, e.g. PO-1042." }
+        },
+        "required": ["incident_id", "action", "entity", "field", "value"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "reconcile_world",
+      "description": "Run full reconciliation: re-evaluate all rules and record a scan_run.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false }
+    },
+    {
+      "name": "approve_plan",
+      "description": "Approve a proposed recovery plan. The approver must be distinct from the proposer, the plan hash must match, and the plan must be fresh (within its 24h TTL).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": { "type": "string", "description": "Plan id to approve." },
+          "approver": { "type": "string", "description": "Approver principal id, distinct from the proposer." },
+          "approver_role": { "type": "string", "description": "Approver role." },
+          "plan_hash": { "type": "string", "description": "Expected plan hash to verify against the stored plan." },
+          "at": { "type": "string", "description": "Decision timestamp." }
+        },
+        "required": ["plan_id", "approver"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "reject_plan",
+      "description": "Reject a proposed recovery plan. The approver must be distinct from the proposer.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": { "type": "string", "description": "Plan id to reject." },
+          "approver": { "type": "string", "description": "Approver principal id, distinct from the proposer." },
+          "approver_role": { "type": "string", "description": "Approver role." },
+          "comment": { "type": "string", "description": "Rejection comment." },
+          "at": { "type": "string", "description": "Decision timestamp." }
+        },
+        "required": ["plan_id", "approver"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "revise_plan",
+      "description": "Revise a proposed recovery plan: supersede the existing plan and store a revised plan.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": { "type": "string", "description": "Plan id to revise." },
+          "proposer": { "type": "string", "description": "Proposer principal id." },
+          "revised_plan": { "type": "object", "description": "Revised plan object." },
+          "at": { "type": "string", "description": "Revision timestamp." }
+        },
+        "required": ["plan_id", "proposer", "revised_plan"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "execute_plan",
+      "description": "Execute an approved recovery plan: verifies plan hash, approval, freshness and idempotency, then applies changes through repair().",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": { "type": "string", "description": "Approved plan id to execute." },
+          "executor": { "type": "string", "description": "Allowlisted executor principal id." },
+          "idempotency_key": { "type": "string", "description": "Unique idempotency key for this execute call." },
+          "plan_hash": { "type": "string", "description": "Expected plan hash to verify against the stored plan." },
+          "at": { "type": "string", "description": "Execution timestamp." }
+        },
+        "required": ["plan_id", "executor", "idempotency_key"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "mark_effect_resolved",
+      "description": "Record that a human has resolved an external effect; does not reverse the payment or dispatch.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "effect_id": { "type": "string", "description": "External effect id." },
+          "resolver": { "type": "string", "description": "Resolver principal id." },
+          "state": { "type": "string", "description": "Resolution state (compensated / confirmed_irreversible / unknown)." },
+          "at": { "type": "string", "description": "Resolution timestamp." }
+        },
+        "required": ["effect_id", "resolver"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "escalate_incident",
+      "description": "Durably escalate an incident: record owner, next step and the escalation package; incident moves to escalated and is never auto-resolved by silence.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": { "type": "string", "description": "Incident id to escalate." },
+          "owner": { "type": "string", "description": "Owner principal for the escalated incident." },
+          "next_step": { "type": "string", "description": "Concrete next step for the owner." },
+          "package": { "type": "object", "description": "Escalation package per ESC-01." },
+          "actor": { "type": "string", "description": "Actor principal performing the escalation." },
+          "actor_role": { "type": "string", "description": "Actor role." },
+          "at": { "type": "string", "description": "Escalation timestamp." }
+        },
+        "required": ["incident_id", "owner", "next_step", "package", "actor"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "block_action_class",
+      "description": "Block an action class (stop-new or drain-queued) so matching writes are refused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action_class": { "type": "string", "description": "Action class to block." },
+          "entity": { "type": "string", "description": "Entity id (optional, class-only block if omitted)." },
+          "field": { "type": "string", "description": "Field name (optional)." },
+          "mode": { "type": "string", "description": "stop-new or drain-queued." },
+          "reason": { "type": "string", "description": "Reason for the block." },
+          "owner": { "type": "string", "description": "Owner principal." },
+          "expires_at": { "type": "string", "description": "Expiry timestamp (optional)." }
+        },
+        "required": ["action_class", "mode", "reason", "owner"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true }
+    },
+    {
+      "name": "compare_runs",
+      "description": "Compare a clean lab run with a faulted run and report differences.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clean_run": {},
+          "faulted_run": {}
+        },
+        "required": ["clean_run", "faulted_run"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    }
+  ],
+  "count": 25,
+  "frozen_tools": [
+    "list_agents",
+    "get_system_health",
+    "get_alerts",
+    "get_action_log",
+    "run_scenario",
+    "quarantine_agent",
+    "rollback_agent",
+    "release_agent",
+    "reset_demo_data"
+  ]
+}
