@@ -1045,6 +1045,10 @@ function pageIncidentDetail(db, config, incidentId) {
 
   const planEvents = events.filter((e) => e.event_type === 'propose_plan');
 
+  const externalEffects = tableExists(db, 'external_effects')
+    ? rows(db, 'SELECT * FROM external_effects WHERE incident_id = ? ORDER BY created_at DESC', [incident.id])
+    : [];
+
   const attribution = investigation?.attribution;
   const faultWrite = attribution?.causality?.find((c) => c.is_fault) ?? null;
   const confidence = attribution?.legacy?.confidence;
@@ -1203,6 +1207,27 @@ function pageIncidentDetail(db, config, incidentId) {
         rows(db, 'SELECT * FROM evidence_items ORDER BY received_at DESC LIMIT 50'),
         { emptyTitle: 'No evidence ingested', emptyDetail: 'Evidence arrives through integration_events; the ledger is its own evidence.' }
       )
+    ),
+    card(
+      'External effects',
+      table(
+        [
+          { label: 'Effect', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+          { label: 'Type', key: 'type', render: (r) => esc(r.type) },
+          { label: 'Target', key: 'target_ref', render: (r) => '<span class="mono">' + esc(r.target_ref) + '</span>' },
+          { label: 'Class', key: 'class', render: (r) => pill(r.class, 'muted') },
+          { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
+          { label: 'Owner', key: 'owner', render: (r) => esc(r.owner) },
+          { label: 'Evidence', key: 'evidence_ref', render: (r) => '<span class="mono">' + esc(r.evidence_ref ?? '—') + '</span>' },
+          { label: 'Resolved', key: 'resolved_at', render: (r) => esc(r.resolved_at ? fmtTime(r.resolved_at) : '—') },
+        ],
+        externalEffects,
+        {
+          emptyTitle: 'No external effects',
+          emptyDetail: 'Nothing was issued downstream of this incident. If a payment had been sent, it would appear here as a human task.',
+        }
+      ),
+      { subtitle: 'the payment is never rewritten: it is named, preserved and left for a human' }
     ),
   ].join('');
 
@@ -2445,7 +2470,10 @@ function apiIncident(db, incidentId) {
   } catch {
     // An incident without a resolvable entity still returns its own row.
   }
-  return { incident, alert, investigation, scope };
+  const externalEffects = tableExists(db, 'external_effects')
+    ? rows(db, 'SELECT * FROM external_effects WHERE incident_id = ? ORDER BY created_at DESC', [incident.id])
+    : [];
+  return { incident, alert, investigation, scope, external_effects: externalEffects };
 }
 
 /**
