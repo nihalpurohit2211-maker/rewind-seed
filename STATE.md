@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 1 | task: P1-06 | branch: program/v2 | head: c46f3d8 | updated: 2026-11-30
+phase: 1 | task: P1-08 | branch: program/v2 | head: 51f0bc7 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
@@ -16,6 +16,8 @@ baseline 2026-11-30 — clean-env run: `npm test` 109 tests / 109 pass / 0 fail;
 security 17309ae 2026-11-30 — `opencode.json` held the same 48-hex Render bearer as REWIND-PROJECT-DETAILS.md:317 (added in 02261ec). Literal removed from HEAD; REWIND-PROJECT-DETAILS.md is now gitignored. The value remains in git history, so H1 rotation is the only fix.
 P1-04 726f427 2026-11-30 — ALLOW_RESET=false at fly.toml:13; render.yaml marked ephemeral demo-only; /health adds warnings:["reset_enabled"] when reset on; local reset path documented in DEPLOY.md §9; test/s20, s29 green, new config tests in test/s12 and test/s22; full suite 112/112/0, seam 10/10, golden ok, secret-scan clean; committed 726f427 [SEC-02].
 P1-05 c46f3d8 2026-11-30 — baseline.json (inproc 112/112/0, seam 10/10, golden ok, demo ok, mcp-smoke 4/4, floors 109/10) + scripts/baseline-floor.mjs; preflight pin relaxed to floor 109; committed c46f3d8 [LED-03 MCP-01].
+P1-06 51f0bc7 2026-11-30 — test/s31-legacy-contract.test.js names every Legacy Contract assertion (seed 1-9, fault 10-28, BillingBot seq 10 conf 1.0, repair 29-32, counterfactual 15/3/1/0, 32-row receipt, PAY-1042 never rewritten, tamper seq 12) reusing f1 fixtures; 8/8 green [LED-03 F7 EVD-01].
+P1-07 confirmed 2026-11-30 — s17-counterfactual.test.js already asserts f3 15/1/1/0 over window 17 and passes 3/3; code agrees with document, no change [IMP-04 D4].
 
 ## Failed-log
 (none)
