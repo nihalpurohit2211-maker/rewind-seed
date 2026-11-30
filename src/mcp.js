@@ -60,6 +60,9 @@ const HOP_HEADERS = new Set([
   'proxy-connection',
 ]);
 
+// Validated X-Request-Id shape (P2-07): 8-64 chars of [A-Za-z0-9_-].
+const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
 // Timing-safe equality over fixed-length digests, so differing lengths cannot
 // leak through the comparison time.
 const eq = (a, b) =>
@@ -197,7 +200,7 @@ function lastDataFrame(text) {
   return '';
 }
 
-async function pipeResponse(res, response, protocol) {
+async function pipeResponse(res, response, protocol, extra = {}) {
   const contentType = response.headers.get('content-type') || '';
 
   if (contentType.includes('text/event-stream')) {
@@ -206,6 +209,7 @@ async function pipeResponse(res, response, protocol) {
     res.writeHead(response.status, {
       'content-type': 'application/json',
       'MCP-Protocol-Version': protocol,
+      ...extra,
     });
     res.end(payload);
     return;
@@ -216,6 +220,7 @@ async function pipeResponse(res, response, protocol) {
     if (key.toLowerCase() !== 'mcp-protocol-version') headers[key] = value;
   }
   headers['MCP-Protocol-Version'] = protocol;
+  Object.assign(headers, extra);
   res.writeHead(response.status, headers);
   if (response.body) {
     Readable.fromWeb(response.body).pipe(res);
@@ -496,6 +501,13 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     single && typeof single === 'object' ? single.method : undefined;
   const toolName = method === 'tools/call' ? single?.params?.name : undefined;
 
+  // Request correlation (P2-07): a validated X-Request-Id or a generated one.
+  const xRequestId = req.headers['x-request-id'];
+  const requestId =
+    typeof xRequestId === 'string' && REQUEST_ID_RE.test(xRequestId)
+      ? xRequestId
+      : randomBytes(16).toString('hex');
+
   // Rate limit (SEC-09): per principal (bearer token) with client-IP fallback.
   // Rejected before authorisation so a flooded caller never reaches auth or a
   // handler. `id` is null for a batch request; the error is still well formed.
@@ -535,8 +547,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
 
   const started = Date.now();
   const logPath = secret ? '/mcp/[redacted]' : pathname;
-  const isToolCall = method === 'tools/call' && toolName !== undefined && WRITE_TOOLS.has(toolName);
-  const request_id = isToolCall ? randomBytes(16).toString('hex') : null;
+  const isToolsCall = method === 'tools/call' && toolName !== undefined;
+  const isToolCall = isToolsCall && WRITE_TOOLS.has(toolName);
   const firstSeq = isToolCall ? headSeq(db) : null;
 
   try {
@@ -548,13 +560,22 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       })
     );
 
+    log('info', 'mcp.call', {
+      method,
+      tool: toolName,
+      ms: Date.now() - started,
+      ok: response.ok,
+      path: logPath,
+      request_id: requestId,
+    });
+
     if (isToolCall) {
       const lastSeq = headSeq(db);
       db.prepare(
         `INSERT INTO request_log (request_id, principal_id, tool, first_seq, last_seq, ts)
          VALUES (?, ?, ?, ?, ?, ?)`
       ).run(
-        request_id,
+        requestId,
         principal ? principal.id : null,
         toolName,
         firstSeq,
@@ -562,16 +583,42 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         new Date().toISOString()
       );
     }
+    const contentType = response.headers.get('content-type') || '';
+    const jsonResult = (body) => {
+      try {
+        return JSON.parse(body);
+      } catch {
+        return null;
+      }
+    };
+    const emit = (parsed) => {
+      if (parsed && parsed.result && !parsed.error) {
+        parsed.result._meta = { request_id: requestId };
+      }
+      res.writeHead(response.status, {
+        'content-type': 'application/json',
+        'MCP-Protocol-Version': protocol,
+        'X-Request-Id': requestId,
+      });
+      res.end(JSON.stringify(parsed));
+    };
+    if (isToolsCall && contentType.includes('application/json')) {
+      // Additive _meta.request_id on tools/call results; echo the request id
+      // as a response header for correlation (P2-07).
+      const text = await response.text();
+      emit(jsonResult(text));
+      return;
+    }
+    if (isToolsCall && contentType.includes('event-stream')) {
+      // The SDK legacy leg answers SSE; unwrap the data frame, inject _meta,
+      // and respond as plain JSON.
+      const text = await response.text();
+      const frame = lastDataFrame(text);
+      emit(jsonResult(frame));
+      return;
+    }
 
-    log('info', 'mcp.call', {
-      method,
-      tool: toolName,
-      ms: Date.now() - started,
-      ok: response.ok,
-      path: logPath,
-    });
-
-    await pipeResponse(res, response, protocol);
+    await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId });
   } catch (err) {
     log('error', 'mcp.error', { message: err.message });
     if (!res.headersSent) {
