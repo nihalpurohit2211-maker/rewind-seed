@@ -56,7 +56,7 @@ P3-14 4d83f66 2026-11-30 — test/arch.test.js rules 2 (control_events writes on
 H1 HUMAN-PENDING — rotate the leaked bearer (REWIND-PROJECT-DETAILS.md:317) and the current ADMIN_TOKEN on every live host; confirm the old value returns 401. Blocks P1-01 only; P1-02/P1-03 can proceed.
 H2 ASSUMED — D1–D19 below apply. Human may override any decision before Phase 3; record the override in place.
 H3 DONE — SEED Hackathon 2026 Team Pack received (Sub-Theme 03: The Kill Switch). Judges connect their AI assistant to public HTTPS Streamable HTTP `/mcp` endpoint; zero login, zero 401/403, no dual credentials. Demo runs `MCP_AUTH_MODE=open`.
-H4 DONE — flyctl authenticated (nihalpurohit2211@gmail.com); app rewind-ledger on Fly.io sin.
+H4 DONE — flyctl authenticated (nihalpurohit2211@gmail.com); app `rewind-ledger` deployed at https://rewind-ledger.fly.dev with demo secrets (`MCP_AUTH_MODE=open`, `ALLOW_RESET=true`, `LAB_FAULTS=on`, `MCP_PATH_TOKEN=off`, `SEED_PROFILE=demo`, `REWIND_PROFILE=demo`, `RATE_LIMIT_MODE=off`). Zero 401/403 on read tools verified; write tools require P2-03/P4-03 to map unauthenticated calls to built-in `demo-operator`/`demo-approver` principals.
 H5 HUMAN-PENDING — CHECKPOINT_KEY must be stored as a host secret before P5-11.
 H6 optional — LLM API key only if P5-05 (`PLANNER=llm`) is executed; default is off.
 H7 ASSUMED — REWIND-PROJECT-DETAILS.md stays untracked and is sanitised in place by P1-02.

@@ -626,6 +626,10 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       })
     );
 
+    console.error('HANDLER RESPONSE:', response.status, response.ok, response.statusText);
+    const respText = await response.text();
+    console.error('HANDLER BODY:', respText.slice(0, 500));
+    
     log('info', 'mcp.call', {
       method,
       tool: toolName,
