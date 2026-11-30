@@ -43,12 +43,12 @@ function headHash(db) {
  *
  * @param {import('better-sqlite3').Database} db
  * @param {{ event_type: string, actor: string, actor_role: string, ref_type?: string, ref_id?: string, payload: unknown, at?: string }} event
- * @returns {{ id: string, event_type: string, actor: string, actor_role: string, ref_type: string|null, ref_id: string|null, payload: string, prev_hash: string, hash: string, at: string }}
+ * @returns {{ id: string, event_type: string, actor: string, actor_role: string, ref_type: string|null, ref_id: string|null, payload: unknown, prev_hash: string, hash: string, at: string }}
  */
 export function appendControlEvent(db, event) {
   const id = createHmac('sha256', `${Date.now()}:${Math.random()}`).digest('hex').slice(0, 32);
   const at = event.at || new Date().toISOString();
-  const payload =
+  const payloadStr =
     typeof event.payload === 'string' ? event.payload : canonical(event.payload);
   const prev_hash = headHash(db);
   const body = {
@@ -57,7 +57,7 @@ export function appendControlEvent(db, event) {
     actor_role: event.actor_role,
     ref_type: event.ref_type || null,
     ref_id: event.ref_id || null,
-    payload,
+    payload: payloadStr,
     at,
   };
   const hash = sha256(canonical(body) + prev_hash);
@@ -65,9 +65,20 @@ export function appendControlEvent(db, event) {
   db.prepare(
     `INSERT INTO control_events (id, event_type, actor, actor_role, ref_type, ref_id, payload, prev_hash, hash, at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, event.event_type, event.actor, event.actor_role, event.ref_type || null, event.ref_id || null, payload, prev_hash, hash, at);
+  ).run(id, event.event_type, event.actor, event.actor_role, event.ref_type || null, event.ref_id || null, payloadStr, prev_hash, hash, at);
 
-  return { id, event_type: event.event_type, actor: event.actor, actor_role: event.actor_role, ref_type: event.ref_type || null, ref_id: event.ref_id || null, payload, prev_hash, hash, at };
+  return {
+    id,
+    event_type: event.event_type,
+    actor: event.actor,
+    actor_role: event.actor_role,
+    ref_type: event.ref_type || null,
+    ref_id: event.ref_id || null,
+    payload: event.payload,
+    prev_hash,
+    hash,
+    at,
+  };
 }
 
 /** Verify the control chain; returns { ok, first_bad_seq, first_bad_id } or { ok: true }. */

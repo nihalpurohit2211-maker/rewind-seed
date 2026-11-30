@@ -513,7 +513,7 @@ Defaults apply unless the owner overrides; each is logged `DECIDED` or `ASSUMED`
 | ID | Decision | Default | By |
 |---|---|---|---|
 | D1 | Product identity | Sharper invoice-recovery slice first, orchestrator as architecture | Ph1 |
-| D2 | Approval semantics | Distinct approver principal | Ph1 |
+| D2 | Approval semantics | **Strict distinct-principal enforcement in `prod`/`lab`; auto-mapped built-in `demo-operator` and `demo-approver` in demo open mode (`MCP_AUTH_MODE=open`).** | Ph1 |
 | D3 | Incident identity | One per repair attempt, linked to alert | Ph1 |
 | D4 | f3 counterfactual | `15/1/1/0`, add the missing test | Ph1 |
 | D5 | External effects | Record human task now; reconciliation workflow only if a scenario demands it | Ph1 |
@@ -525,10 +525,10 @@ Defaults apply unless the owner overrides; each is logged `DECIDED` or `ASSUMED`
 | D11 | Language and types | JS ESM, JSON Schema contracts, JSDoc with `tsc --checkJs` on new modules; no TypeScript migration | Ph1 |
 | D12 | Console technology | No-build static console served by the Node process | Ph1 |
 | D13 | LLM planner | Optional, Ph5, default off | Ph5 |
-| D14 | Path-embedded secret | Only on demo instances, redacted in logs, header preferred | Ph2 |
+| D14 | Path-embedded secret | **Off on all profiles (`MCP_PATH_TOKEN=off`). Submitted demo endpoint uses zero auth in headers or path.** | Ph2 |
 | D15 | Demo contract versioning | v1 frozen forever; orchestrated flow gets golden v2 | Ph2 |
 | D16 | Default autonomy | `plan_only` in prod, `controlled_recovery` in Lab | Ph4 |
-| D17 | Judging contract | Human supplies; defaults until then; tool names provisional | Ph5 |
+| D17 | Judging contract | **SEED Hackathon Sub-Theme 03 received; frozen 9 legacy tools + additive orchestrator tools FROZEN (no PROVISIONAL labels); plain-English descriptions enforced for AI assistant judging.** | Ph5 |
 | D18 | Primary buyer | Judge first, operator second; revisit after Ph5 | Ph5 |
 | D19 | Control-plane chain | Adopt (second chain for decisions) | Ph3 |
 
