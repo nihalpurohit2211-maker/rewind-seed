@@ -20,6 +20,29 @@ function ruleById(id) {
   return rules.find((rule) => rule.id === id) ?? null;
 }
 
+// Upstream→downstream field dependencies (P3-07). When a write touches an
+// upstream field, every rule whose field is derived from it must be
+// re-evaluated too: discount→net→tax→payable.
+const DOWNSTREAM = Object.freeze({
+  discount: ['net', 'tax', 'payable'],
+  net: ['tax', 'payable'],
+  tax: ['payable'],
+});
+
+// Rules keyed by the fields they evaluate, so a downstream field maps to its
+// rule(s).
+const rulesByField = new Map();
+for (const rule of rules) {
+  for (const field of rule.fields) {
+    let set = rulesByField.get(field);
+    if (!set) {
+      set = new Set();
+      rulesByField.set(field, set);
+    }
+    set.add(rule);
+  }
+}
+
 // Resolve the invoice a payment write concerns. Prefer the ledger row's
 // source_doc (which the scenario sets to the invoice id); fall back to the
 // payments row's own invoice_id.
@@ -122,6 +145,84 @@ export function evaluateWrite(db, { seq, entity, field, agent_id }) {
   }
 
   return changes;
+}
+
+/**
+ * Reconcile the world: re-evaluate every rule against every invoice and record
+ * a scan_run. Business status is `unknown` until a scan exists (P1-10 block).
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {{ actor?: string, at?: string }} [options]
+ * @returns {{ scan_id: string, status: string, rules_evaluated: number, rules_passing: number, rules_failing: number }}
+ */
+export function reconcileWorld(db, { actor, at } = {}) {
+  const now = at || new Date().toISOString();
+  const invoices = db.prepare('SELECT id FROM invoices').all();
+  const results = [];
+  let passing = 0;
+  let failing = 0;
+
+  for (const { id: entity } of invoices) {
+    for (const rule of rules) {
+      const outcome = rule.check(db, entity);
+      results.push({
+        rule_id: rule.id,
+        entity,
+        pass: outcome.pass,
+        detail: outcome.detail,
+      });
+      if (outcome.pass) passing += 1;
+      else failing += 1;
+
+      // Full re-evaluation: open/close alerts for every rule/entity pair,
+      // mirroring evaluateWrite so upstream-change detection is complete.
+      const existing = findAlert(db, rule.id, entity);
+      if (!outcome.pass) {
+        if (existing) {
+          db.prepare(
+            `UPDATE alerts
+                SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
+              WHERE id = ?`
+          ).run(seqFor(db, entity, rule.field), now, rule.field, existing.id);
+        } else {
+          const id = nextAlertId(db);
+          db.prepare(
+            `INSERT INTO alerts
+               (id, rule_id, entity, field, first_bad_seq, opened_at, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'open')`
+          ).run(id, rule.id, entity, rule.field, seqFor(db, entity, rule.field), now);
+        }
+      } else if (existing && existing.status === 'open') {
+        db.prepare("UPDATE alerts SET status = 'closed' WHERE id = ?").run(
+          existing.id
+        );
+      }
+    }
+  }
+
+  const scan_id = `scan-${Date.now()}`;
+  db.prepare(
+    `INSERT INTO scan_runs (id, started_at, finished_at, status, rules_evaluated, rules_passing, rules_failing)
+     VALUES (?, ?, ?, 'completed', ?, ?, ?)`
+  ).run(scan_id, now, now, results.length, passing, failing);
+
+  return {
+    scan_id,
+    status: 'completed',
+    rules_evaluated: results.length,
+    rules_passing: passing,
+    rules_failing: failing,
+  };
+}
+
+/** Latest ledger seq for an (entity, field) pair; falls back to head seq. */
+function seqFor(db, entity, field) {
+  const row = db
+    .prepare(
+      'SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger WHERE entity = ? AND field = ?'
+    )
+    .get(entity, field);
+  return row.seq;
 }
 
 export default evaluateWrite;

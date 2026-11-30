@@ -101,10 +101,19 @@ export function systemHealth(db, config, { deep = false } = {}) {
   // unknown until a reconciliation scan has run. `status`/`ok` stay as the
   // legacy service-level fields (frozen s11/s22).
   let evidence = 'unverified';
+  let business = 'unknown';
   if (deep) {
     if (ledger.intact === true) evidence = 'verified';
     else if (ledger.intact === false) evidence = 'broken';
     // intact === null (skipped) stays 'unverified': never healthy when skipped.
+  }
+  // Business status is 'unknown' until a reconciliation scan exists.
+  const scanExists = db
+    .prepare('SELECT 1 AS present FROM scan_runs LIMIT 1')
+    .get();
+  if (scanExists) {
+    const ledgerHealth = ledgerHealth(db, { deep: true });
+    business = ledgerHealth.intact === true ? 'healthy' : 'degraded';
   }
 
   const health = {

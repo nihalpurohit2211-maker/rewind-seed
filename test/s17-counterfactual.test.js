@@ -5,6 +5,17 @@ import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { repair } from '../src/repair.js';
 
+const TOK = {
+  BILL: 'tok_bill_c4a9',
+  PAY: 'tok_pay_2e6d',
+  ORD: 'tok_ord_7f31',
+  AUD: 'tok_aud_5d2c',
+};
+
+function bill(entity, field, value, source_doc = 'PO-1042') {
+  return { token: TOK.BILL, tool: 'update_invoice', entity, field, value, source_doc };
+}
+
 // Each scenario gets a fresh, seeded in-memory world; every DB is closed once,
 // in the after hook, so a failure in one test cannot leak a connection.
 const openDbs = [];
@@ -21,11 +32,9 @@ async function freshScenario(id) {
 // the alert's first bad seq, inclusive (PLAN §3 D2).
 function scenarioWindow(db) {
   const { head } = db
-    .prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM ledger')
-    .get();
+    .prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM ledger').get();
   const { firstBadSeq } = db
-    .prepare("SELECT first_bad_seq AS firstBadSeq FROM alerts WHERE id = 'A-1'")
-    .get();
+    .prepare("SELECT first_bad_seq AS firstBadSeq FROM alerts WHERE id = 'A-1'").get();
   return { head, firstBadSeq, window: head - firstBadSeq + 1 };
 }
 
