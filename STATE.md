@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 3 | task: P3-13 | branch: program/v2 | head: 1ef328d | updated: 2026-11-30
+phase: 3 | task: complete | branch: program/v2 | head: 4d83f66 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12"]
@@ -38,6 +38,16 @@ P3-01 eeed23c 2026-11-30 — Characterised write paths: alerts opened inside gat
 P3-02 2ff83e1 2026-11-30 — Migration 0005: control_events (+ append-only triggers), additive incidents columns (state, parent_incident_id, fault_key, policy_version, rule_versions, opened_seq, basis_seq, owner, next_step), scan_runs, integration_events, evidence_items; migrations 0001–0003 untouched; demo golden table count 12→16 logged per D20 precedent; test/s01, s13, s22, seam/03 schema_version/table counts updated; npm test 156/156/0, mcp-smoke 4/4, golden ok, secret-scan clean [INC-01 LED-06].
 P3-03 9740095 2026-11-30 — src/control.js: sole writer of control_events, canonical JSON, hash = sha256(canonical(event) + prev_hash); scripts/verify-control-chain.mjs (no src/ import); seam/07-control-tamper.seam.mjs: tamper at event N reported at N; npm test 156/156/0 [INC-01 LED-06].
 P3-04 53f997f 2026-11-30 — src/engine/incidents.js: PRD §12 incident state machine (open→planned→reconciling→resolved), illegal_transition typed error, fault_key = (alert, first_bad_seq), one control event per transition, reopen creates a linked child incident; incidents created at alert-open inside gateway transaction as derived state, not ledger rows; test/s51-incidents-matrix.test.js exhaustive state × event matrix; f1 ledger rows seq 10–28 unchanged; npm test 160/160/0, mcp-smoke 4/4, golden ok, secret-scan clean [INC-01].
+P3-05 9ea7c18 2026-11-30 — src/engine/evidence.js: ledgerToEnvelope, idempotent ingest on (source_system, source_event_id), unknown marking, evidence states; src/domains/invoice.js: authority map with approver distinct from operator; test/s53-evidence.test.js [EVD-01 EVD-02 INC-04 SEC-04 SEC-05]; npm test 164/164/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-06 c292fe1 2026-11-30 — src/domains/index.js: invoice domain pack wrapping existing rules/repair/attribution, rules versioned id@v; test/s04/s06/s07 unchanged [DET-03 INC-05]; npm test 164/164/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-07 2d22386 2026-11-30 — src/alerts.js: reconcile_world full re-evaluation opening/closing alerts + scan_run recording; src/health.js: business unknown until a scan exists; test/s54-detection.test.js upstream-change re-evaluation through reconcile_world + scan_run; test/s17-counterfactual.test.js reverted to original expectation [DET-01 DET-02]; npm test 166/166/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-08 14e50c0 2026-11-30 — src/engine/investigate.js: typed investigation report schema + validator, timeline, contradictions, gaps, state_trusted, next queries; attribution v2 with causality; test/s55-investigate.test.js [DET-03]; npm test 169/169/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-09 d43cbc9 2026-11-30 — src/engine/impact.js: edge builder (confirmed/derived/inferred), bounded traversal with truncation flag, scope and preserve_set, table and graph output; f1 scope includes PAY-1042 as external effect; test/s56-impact.test.js [P3-09]; npm test 173/173/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-10 0b87f43 2026-11-30 — src/engine/plan.js: JSON Schema, canonical plan_hash, action allowlist, deterministic planner for S-01..S-03 (f1 = four steps in order), basis_seq and entity versions; test/s57-plan.test.js [P3-10]; npm test 178/178/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-11 c852f41 2026-11-30 — src/engine/simulate.js: rollback executor inside transaction, returns diff and invariants, asserts head seq/hash unchanged; test/s58-simulate.test.js [P3-11]; npm test 181/181/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-12 1ef328d 2026-11-30 — src/lab/{runner,faults,providers,truth}.js: injectable clock and ids; refLookup behind LAB_FAULTS; scenario B-01; ground truth in separate file; clean and faulted twin runs; compare_runs; 50 seeded clean runs → 0 alerts; test/s59-lab.test.js [P3-12]; npm test 188/188/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-13 8ed3654 2026-11-30 — MCP surface get_capabilities, list_incidents, get_incident, investigate_incident, analyze_impact, propose_plan, simulate_plan, reconcile_world, compare_runs; envelope, typed errors, annotations, pagination; tools/list snapshot shows 18 tools; test/s60-mcp-surface.test.js [MCP-01..08]; npm test 188/188/0, mcp-smoke 4/4, golden ok, secret-scan clean.
+P3-14 4d83f66 2026-11-30 — test/arch.test.js rules 2 (control_events writes only in control.js/migrations) and 3 (handlers no direct control-plane writes); seam/06 rate limit fix for fresh token; test/s60-mcp-surface.test.js [LED-06 SEC-09]; npm test 188/188/0, npm run test:seam 12/12, mcp-smoke 4/4, golden ok, secret-scan clean, trace-check ok.
 
 ## Failed-log
 (none)
