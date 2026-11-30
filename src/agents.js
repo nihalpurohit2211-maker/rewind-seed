@@ -15,6 +15,7 @@
 import { write } from './gateway.js';
 import { evaluateWrite } from './alerts.js';
 import { FIXTURE_TOKENS } from './seed.js';
+import { recordEffect } from './engine/effects.js';
 
 // The token is the only way in: agent_id and authority are resolved by the
 // gateway from this lookup, never supplied by the caller. The plaintext values
@@ -108,6 +109,20 @@ export function runScenario(db, id) {
   const results = script.map((input, index) =>
     write(db, input, { at: scenarioAt(index), evaluate: evaluateWrite })
   );
+
+  // EXE-06: f1 records PAY-1042 as a pending_human external effect; no path
+  // rewrites the payment. f1's alert A-1 becomes incident INC-A-1.
+  if (id === 'f1') {
+    recordEffect(db, {
+      incidentId: 'INC-A-1',
+      type: 'payment',
+      targetRef: 'PAY-1042',
+      class: 'irreversible',
+      owner: 'AG-PAY',
+      evidenceRef: 'INV-1042',
+      state: 'pending_human',
+    });
+  }
 
   return { id, writes: results.length };
 }

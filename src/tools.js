@@ -36,6 +36,7 @@ import {
 import { planIncident } from './engine/plan.js';
 import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approvals.js';
 import { executePlan } from './engine/execute.js';
+import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { simulateWrite } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
@@ -517,6 +518,25 @@ function executePlanTool(db, args = {}) {
   }
 }
 
+function markEffectResolvedTool(db, args = {}) {
+  if (!args.effect_id) return fail('An effect_id is required.');
+  if (!args.resolver) return fail('A resolver is required.');
+  try {
+    const result = markEffectResolved(db, {
+      effectId: args.effect_id,
+      resolver: args.resolver,
+      state: args.state,
+      at: args.at,
+    });
+    return ok(
+      `External effect ${result.id} marked ${result.state} at ${result.resolvedAt}`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
 function simulatePlan(db, args) {
   if (!args.incident_id || !args.action) return fail('incident_id and action required.');
   try {
@@ -863,6 +883,23 @@ export const tools = [
     handler: (db, args) => executePlanTool(db, args),
   },
   {
+    name: 'mark_effect_resolved',
+    description: 'Record that a human has resolved an external effect; does not reverse the payment or dispatch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        effect_id: { type: 'string', description: 'External effect id.' },
+        resolver: { type: 'string', description: 'Resolver principal id.' },
+        state: { type: 'string', description: 'Resolution state (compensated / confirmed_irreversible / unknown).' },
+        at: { type: 'string', description: 'Resolution timestamp.' },
+      },
+      required: ['effect_id', 'resolver'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    handler: (db, args) => markEffectResolvedTool(db, args),
+  },
+  {
     name: 'compare_runs',
     description: 'Compare a clean lab run with a faulted run and report differences.',
     inputSchema: {
@@ -895,6 +932,7 @@ export const WRITE_TOOLS = new Set([
   'reject_plan',
   'revise_plan',
   'execute_plan',
+  'mark_effect_resolved',
 ]);
 
 export default tools;

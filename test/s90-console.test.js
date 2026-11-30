@@ -24,6 +24,7 @@ const PAGES = [
   '/console',
   '/console/',
   '/console/incidents',
+  '/console/world',
   '/console/repairs',
   '/console/compare',
   '/console/receipts',
@@ -291,6 +292,18 @@ test('console: empty world states are honest, not fake data [DSH-04]', async (t)
 
   const receipts = await (await fetch(world.base + '/console/receipts')).text();
   assert.match(receipts, /No recovery receipts/);
+});
+
+test('console: entities page never renders an agent token [SEC-07]', async (t) => {
+  const world = await freshWorld();
+  t.after(() => world.close());
+
+  const agent = world.db.prepare('SELECT token FROM agents LIMIT 1').get();
+  const html = await (await fetch(world.base + '/console/world')).text();
+  assert.equal(agent ? html.includes(agent.token) : false, false, 'agent token must never be rendered');
+  assert.match(html, /INV-1042/);
+  assert.match(html, /Purchase orders/);
+  assert.match(html, /Payments/);
 });
 
 test('console: policies page lists every deterministic rule [DSH-05]', async (t) => {
