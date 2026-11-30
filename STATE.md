@@ -1,0 +1,66 @@
+# STATE
+
+## Now
+phase: 1 | task: P1-01 | branch: program/v2 | head: 0c18c24 | updated: 2026-11-30
+
+## Baseline floor
+inproc: 109 | seam: 10 | golden_sha256: (P1-05) | phases_done: []
+
+## Done
+init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
+P1-11 init 2026-11-30 — D1–D19 written below as ASSUMED from PRD §17 defaults; H2 may override any of them.
+P1-09 (partial) 2026-11-30 — v1 docs archived at install; HISTORICAL banners and README authority order still owed.
+baseline 2026-11-30 — clean-env run: `npm test` 109 tests / 109 pass / 0 fail; `npm run test:seam` 10/10.
+
+## Failed-log
+(none)
+
+## Human
+H1 HUMAN-PENDING — rotate the leaked bearer (REWIND-PROJECT-DETAILS.md:317) and the current ADMIN_TOKEN on every live host; confirm the old value returns 401. Blocks P1-01 only; P1-02/P1-03 can proceed.
+H2 ASSUMED — D1–D19 below apply. Human may override any decision before Phase 3; record the override in place.
+H3 HUMAN-PENDING — judging contract not supplied. Tool names stay PROVISIONAL; P5-01 stays blocked until a contract arrives.
+H4 HUMAN-PENDING — `flyctl` auth and deploy approval needed at P5-09. flyctl is installed; app `rewind-ledger` already exists.
+H5 HUMAN-PENDING — CHECKPOINT_KEY must be stored as a host secret before P5-11.
+H6 optional — LLM API key only if P5-05 (`PLANNER=llm`) is executed; default is off.
+H7 ASSUMED — REWIND-PROJECT-DETAILS.md stays untracked and is sanitised in place by P1-02.
+
+## Decisions
+D1 ASSUMED Sharper invoice-recovery slice first; orchestrator as architecture.
+D2 ASSUMED Approval requires an approver principal distinct from the proposer, enforced in engine and transport.
+D3 ASSUMED One incident per repair attempt, linked to its alert; fault identity = (alert, first_bad_seq).
+D4 ASSUMED f3 counterfactual is 15/1/1/0 over window 17; add the missing test.
+D5 ASSUMED External effects are recorded as human tasks now; reconciliation workflow only if a scenario demands it.
+D6 ASSUMED Lock prod; resets only locally or on a throwaway demo instance.
+D7 ASSUMED Code and passing tests are the spec; old docs are historical.
+D8 ASSUMED "Agent" means token holder; revisit after Phase 5.
+D9 ASSUMED Invoice domain first; headless commerce pack second; storefront UI deferred.
+D10 ASSUMED SQLite now; Postgres post-program behind a repository seam.
+D11 ASSUMED JS ESM, JSON Schema contracts, JSDoc on new modules; no TypeScript migration (see Deviations for the type-check caveat).
+D12 ASSUMED No-build static console served by the Node process.
+D13 ASSUMED LLM planner optional, Phase 5, default off.
+D14 ASSUMED Path-embedded secret only on demo instances, redacted in logs, header preferred.
+D15 ASSUMED Golden v1 frozen forever; the orchestrated flow gets golden v2.
+D16 ASSUMED Default autonomy: plan_only in prod, controlled_recovery in the Lab.
+D17 ASSUMED Judging contract comes from the human; defaults and provisional tool names until then.
+D18 ASSUMED Primary buyer: judge first, operator second.
+D19 ASSUMED Adopt the control-plane chain (second chain for decisions).
+
+## Deferred
+(none — P2 cut-line items are logged here as tasks are reached)
+
+## Metrics
+M1 109/109 + 10/10 at init | M2–M10 pending Phase 5
+
+## Env
+DOCKER=absent — the container seam is CI-only (NFR-02); `npm run test:seam` is the native-process seam.
+FLY=present — app `rewind-ledger`, region `sin`, https://rewind-ledger.fly.dev; flyctl installed, auth to be confirmed at H4.
+RENDER=https://rewind-q6zr.onrender.com — ephemeral, sleeps after ~15 min; OPS-05 decides whether to retire it.
+BASELINE=HEAD ec09b21 (v1 demo), Node v24.18.0, 109 in-process tests, 10 seam tests.
+NOTE=run `npm test` with a clean environment; an exported ALLOW_RESET=false makes s11 fail (109/108/1).
+NOTE=`scripts/preflight.mjs` pins EXPECTED_TESTS=109 exactly and runs in CI on main; see Deviations.
+
+## Deviations
+- The repo has no TypeScript and no dev dependencies; PRD D11's `tsc --checkJs` is not a gate. JSDoc on new modules is required; add a type-check tool only if a task's own gate names it, and log the dependency first.
+- `scripts/preflight.mjs` pins 109 tests exactly and runs in CI on main. It will start failing as tests are added; bump the pin at phase exits (or relax it to the floor), never below 109.
+- Unreconciled config: the repo has `REWIND_ENV` + `MCP_WRITES`; the PRD adds `REWIND_PROFILE` + `MCP_READS`. P2-03/P2-10 must record the mapping under Decisions and keep legacy behaviour byte-identical.
+- v1 AGENTS.md banned a REST API and a UI; PRD `DSH-01..05` put a read-only console and `/api/*` in Phase 5 (P0). The PRD wins; NG5 still forbids a storefront.
