@@ -38,6 +38,7 @@ import { tools, WRITE_TOOLS } from './tools.js';
 import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
 import { authenticatePrincipal } from './principals.js';
+import { tokenBucket, rateLimitConfig } from './rate-limit.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
@@ -69,6 +70,19 @@ const eq = (a, b) =>
 
 function headSeq(db) {
   return db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger').get().seq;
+}
+
+// One token bucket per caller key (bearer token identifies the principal;
+// client IP is the fallback). Process-wide since this is a single-process server.
+const rateBuckets = new Map();
+
+function rateBucketFor(key, config) {
+  let bucket = rateBuckets.get(key);
+  if (!bucket) {
+    bucket = tokenBucket(rateLimitConfig(config));
+    rateBuckets.set(key, bucket);
+  }
+  return bucket;
 }
 
 // ---------------------------------------------------------------------------
@@ -481,6 +495,27 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   const method =
     single && typeof single === 'object' ? single.method : undefined;
   const toolName = method === 'tools/call' ? single?.params?.name : undefined;
+
+  // Rate limit (SEC-09): per principal (bearer token) with client-IP fallback.
+  // Rejected before authorisation so a flooded caller never reaches auth or a
+  // handler. `id` is null for a batch request; the error is still well formed.
+  const ip = (req.socket && req.socket.remoteAddress) || 'unknown';
+  const header = req.headers.authorization;
+  const bearer =
+    typeof header === 'string' && header.startsWith('Bearer ')
+      ? header.slice('Bearer '.length)
+      : undefined;
+  const rateKey = bearer ? `t:${bearer}` : `ip:${ip}`;
+  if (!rateBucketFor(rateKey, config).consume()) {
+    log('warn', 'mcp.rate_limited', { key: rateKey });
+    sendJson(
+      res,
+      429,
+      { jsonrpc: '2.0', id, error: { code: -32002, message: 'rate_limited' } },
+      protocol
+    );
+    return;
+  }
 
   // A batch must authorise every write-tool element, not just a top-level
   // method that an array does not have.
