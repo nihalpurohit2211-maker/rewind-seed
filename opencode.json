@@ -6,7 +6,7 @@
         "url": "https://rewind-q6zr.onrender.com/mcp",
         "oauth": false,
         "headers": {
-          "Authorization": "Bearer f6e1558612453b6de841b624408733e7bae514ad5d625ed4"
+          "Authorization": "Bearer <ADMIN_TOKEN>"
         }
       }
     }

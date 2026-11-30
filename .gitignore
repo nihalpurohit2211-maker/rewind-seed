@@ -9,3 +9,5 @@ data/
 .opencode/
 # CLI session transcript exports
 session-ses_*.md
+# Untracked by design (H7): historical doc that held a live bearer
+REWIND-PROJECT-DETAILS.md
