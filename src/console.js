@@ -1381,15 +1381,86 @@ function pageRepairs(db, config) {
 
   const pending = planRows.filter((p) => p.status === 'proposed' || p.status === 'approved');
 
+  // Phase 4 persists plans in repair_plans and decisions in approvals. Prefer
+  // the stored rows when the tables exist; fall back to the control chain.
+  const hasPlans = tableExists(db, 'repair_plans');
+  const hasApprovals = tableExists(db, 'approvals');
+  const storedPlans = hasPlans
+    ? rows(
+        db,
+        hasApprovals
+          ? 'SELECT p.*, ' +
+              '(SELECT approver FROM approvals a WHERE a.plan_id = p.plan_id ORDER BY a.at DESC LIMIT 1) AS approver, ' +
+              '(SELECT decision FROM approvals a WHERE a.plan_id = p.plan_id ORDER BY a.at DESC LIMIT 1) AS decision ' +
+              'FROM repair_plans p ORDER BY p.created_at DESC LIMIT 200'
+          : 'SELECT * FROM repair_plans ORDER BY created_at DESC LIMIT 200'
+      )
+    : [];
+  const nowIso = new Date().toISOString();
+  const storedRows = storedPlans.map((stored) => {
+    const plan = parsePlan(stored);
+    const expired = stored.status === 'proposed' && stored.expires_at && stored.expires_at < nowIso;
+    return {
+      plan_id: stored.plan_id,
+      incident: stored.incident_id,
+      steps: Array.isArray(plan?.actions) ? plan.actions.length : null,
+      status: expired ? 'expired' : stored.status,
+      hash: stored.plan_hash,
+      proposer: stored.proposer,
+      created: stored.created_at,
+      expires: stored.expires_at,
+      approver: stored.approver ?? null,
+    };
+  });
+  const planCount = hasPlans ? storedRows.length : planRows.length;
+  const awaiting = hasPlans
+    ? storedRows.filter((p) => p.status === 'proposed').length
+    : planRows.filter((p) => p.status === 'proposed').length;
+  const expiredCount = storedRows.filter((p) => p.status === 'expired').length;
+
+  const storedCard = hasPlans
+    ? card(
+        'Stored plans',
+        table(
+          [
+            { label: 'Plan', key: 'plan_id', render: (r) => '<span class="mono">' + esc(r.plan_id) + '</span>' },
+            {
+              label: 'Incident',
+              key: 'incident',
+              render: (r) =>
+                r.incident
+                  ? '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.incident) + '">' + esc(r.incident) + '</a>'
+                  : '—',
+            },
+            { label: 'Steps', key: 'steps', align: 'right', render: (r) => esc(r.steps ?? '—') },
+            { label: 'Status', key: 'status', render: (r) => statusPill(r.status) },
+            { label: 'Approver', key: 'approver', render: (r) => esc(r.approver ?? '—') },
+            { label: 'Proposer', key: 'proposer', render: (r) => esc(r.proposer ?? '—') },
+            { label: 'Hash', key: 'hash', render: (r) => '<span class="mono">' + esc(shortHash(r.hash)) + '</span>' },
+            { label: 'Created', key: 'created', render: (r) => esc(fmtTime(r.created)) },
+            { label: 'Expires', key: 'expires', render: (r) => esc(fmtTime(r.expires)) },
+          ],
+          storedRows,
+          {
+            emptyTitle: 'No stored plans',
+            emptyDetail: 'Call propose_plan over MCP for an open incident; the plan is stored with a hash and a 24h TTL.',
+          }
+        ),
+        { subtitle: 'bound to a plan_hash; approval must come from a distinct principal' }
+      )
+    : '';
+
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">',
-    kpi('Plans recorded', num(planRows.length), 'from the control chain', { tone: 'info' }),
-    kpi('Awaiting approval', num(planRows.filter((p) => p.status === 'proposed').length), 'approve or reject over MCP', {
-      tone: planRows.some((p) => p.status === 'proposed') ? 'warn' : 'ok',
+    kpi('Plans recorded', num(planCount), hasPlans ? 'stored in repair_plans' : 'from the control chain', { tone: 'info' }),
+    kpi('Awaiting approval', num(awaiting), 'approve or reject over MCP', {
+      tone: awaiting > 0 ? 'warn' : 'ok',
     }),
+    kpi('Expired', num(expiredCount), 'past their 24h TTL', { tone: expiredCount > 0 ? 'warn' : 'ok' }),
     kpi('Executed', num(planRows.filter((p) => p.status === 'executed').length), 'ledgered as new rows', { tone: 'ok' }),
     '</div>',
+    storedCard,
     card(
       'Pending approvals',
       table(

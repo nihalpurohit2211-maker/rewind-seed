@@ -8,6 +8,8 @@ import { loadConfig } from '../src/config.js';
 import { seed } from '../src/seed.js';
 import { createApp } from '../src/mcp.js';
 import { createIncident } from '../src/engine/incidents.js';
+import { storePlan } from '../src/engine/approvals.js';
+import { write } from '../src/gateway.js';
 
 // ---------------------------------------------------------------------------
 // DSH-01..05: the read-only operator console.
@@ -304,6 +306,57 @@ test('console: entities page never renders an agent token [SEC-07]', async (t) =
   assert.match(html, /INV-1042/);
   assert.match(html, /Purchase orders/);
   assert.match(html, /Payments/);
+});
+
+test('console: repair preview shows actions, staleness and the failure path [DSH-03]', async (t) => {
+  const world = await freshWorld();
+  t.after(() => world.close());
+
+  const incident = insertFault(world.db);
+  const plan = {
+    plan_id: 'plan-' + incident.id,
+    incident_id: incident.id,
+    strategy: 'recompute',
+    diagnosis: 'INV-QTY-MATCH broke INV-1042.qty at seq 6',
+    target: 'INV-1042',
+    preconditions: ['entity INV-1042 exists', 'alert A-1042-QTY is open'],
+    actions: [{ step: 1, action: 'restore', entity: 'INV-1042', field: 'qty', value: 40, basis_seq: 6 }],
+    risk: 'low',
+    approval_requirement: false,
+    postconditions: ['INV-1042.qty equals authoritative value'],
+    verification: 're-run all rules after plan execution',
+    on_failure: 'escalate to operator',
+    external_effects: [],
+    action_class: 'recovery',
+    basis_seq: 6,
+    policy_version: 'v1',
+  };
+  const stored = storePlan(world.db, { plan, proposer: 'AG-BILL', at: new Date().toISOString() });
+
+  const detail = await (await fetch(world.base + '/console/incidents/' + incident.id)).text();
+  assert.match(detail, /Repair preview/);
+  assert.match(detail, /restore/);
+  assert.match(detail, /Preconditions/);
+  assert.match(detail, /What will not be fixed/);
+  assert.match(detail, /If it fails/);
+  assert.match(detail, /This preview is current/);
+
+  const repairs = await (await fetch(world.base + '/console/repairs')).text();
+  assert.match(repairs, new RegExp(stored.planId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(repairs, /Stored plans/);
+
+  // A later write to the plan's target must invalidate the preview.
+  write(world.db, {
+    token: 'tok_bill_c4a9',
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field: 'qty',
+    value: 41,
+    source_doc: 'PO-1042',
+  });
+  const stale = await (await fetch(world.base + '/console/incidents/' + incident.id)).text();
+  assert.match(stale, /This preview is stale/);
+  assert.match(stale, /Propose the plan again/);
 });
 
 test('console: policies page lists every deterministic rule [DSH-05]', async (t) => {
