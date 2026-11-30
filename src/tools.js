@@ -37,6 +37,7 @@ import { planIncident } from './engine/plan.js';
 import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approvals.js';
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
+import { escalateIncident, validatePackage } from './engine/escalate.js';
 import { simulateWrite } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
@@ -537,6 +538,31 @@ function markEffectResolvedTool(db, args = {}) {
   }
 }
 
+function escalateIncidentTool(db, args = {}) {
+  if (!args.incident_id) return fail('An incident_id is required.');
+  if (!args.owner) return fail('An owner is required.');
+  if (!args.next_step) return fail('A next_step is required.');
+  if (!args.package) return fail('An escalation package is required.');
+  if (!args.actor) return fail('An actor is required.');
+  try {
+    const result = escalateIncident(db, {
+      incidentId: args.incident_id,
+      owner: args.owner,
+      nextStep: args.next_step,
+      package: args.package,
+      actor: args.actor,
+      actorRole: args.actor_role || 'operator',
+      at: args.at,
+    });
+    return ok(
+      `Incident ${result.incident_id} escalated to ${result.owner}`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
 function simulatePlan(db, args) {
   if (!args.incident_id || !args.action) return fail('incident_id and action required.');
   try {
@@ -900,6 +926,26 @@ export const tools = [
     handler: (db, args) => markEffectResolvedTool(db, args),
   },
   {
+    name: 'escalate_incident',
+    description: 'Durably escalate an incident: record owner, next step and the escalation package; incident moves to escalated and is never auto-resolved by silence.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        incident_id: { type: 'string', description: 'Incident id to escalate.' },
+        owner: { type: 'string', description: 'Owner principal for the escalated incident.' },
+        next_step: { type: 'string', description: 'Concrete next step for the owner.' },
+        package: { type: 'object', description: 'Escalation package per ESC-01.' },
+        actor: { type: 'string', description: 'Actor principal performing the escalation.' },
+        actor_role: { type: 'string', description: 'Actor role.' },
+        at: { type: 'string', description: 'Escalation timestamp.' },
+      },
+      required: ['incident_id', 'owner', 'next_step', 'package', 'actor'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    handler: (db, args) => escalateIncidentTool(db, args),
+  },
+  {
     name: 'compare_runs',
     description: 'Compare a clean lab run with a faulted run and report differences.',
     inputSchema: {
@@ -933,6 +979,7 @@ export const WRITE_TOOLS = new Set([
   'revise_plan',
   'execute_plan',
   'mark_effect_resolved',
+  'escalate_incident',
 ]);
 
 export default tools;

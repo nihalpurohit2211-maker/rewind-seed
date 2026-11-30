@@ -52,22 +52,27 @@ const TRANSITIONS = {
     approve: 'approved',
     reject: 'planned',
     revise: 'planned',
+    escalate: 'escalated',
   },
   approved: {
     execute: 'executing',
     stale: 'planned',
+    escalate: 'escalated',
   },
   executing: {
     action_receipt: 'verifying',
     failure: 'reconciling',
+    escalate: 'escalated',
   },
   verifying: {
     verified: 'resolved',
     failed: 'reconciling',
+    escalate: 'escalated',
   },
   reconciling: {
     re_plan: 'planned',
     no_strategy: 'escalated',
+    escalate: 'escalated',
   },
   escalated: {
     new_evidence: 'investigating',
