@@ -219,7 +219,12 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
     return fail('id must be one of f1, f2, or f3.');
   }
 
-  resetWorld(db, { archiveDir: config.archiveDir, allow: config.allowReset });
+  resetWorld(db, {
+    archiveDir: config.archiveDir,
+    allow: config.allowReset,
+    tokenSecret: config.tokenSecret,
+    adminToken: config.adminToken,
+  });
   const summary = runScenario(db, id);
 
   return ok(`Scenario ${summary.id} ran: ${summary.writes} writes.`, summary);
@@ -327,6 +332,8 @@ async function resetDemoData(db, config = loadConfig()) {
   const result = resetWorld(db, {
     archiveDir: config.archiveDir,
     allow: config.allowReset,
+    tokenSecret: config.tokenSecret,
+    adminToken: config.adminToken,
   });
   return ok(`Demo data reset: ${result.rows} seed rows.`, {
     seeded: result.seeded,

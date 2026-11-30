@@ -31,7 +31,7 @@ test('log redacts bearer values and /mcp/<secret> path secrets [SEC-07 D14]', (t
   t.after(() => setSink());
 
   log('error', 'mcp.call', {
-    path: '/mcp/actual-secret-value-1234567890',
+    path: '/mcp/' + 'actual-secret-value-1234567890',
     authorization: 'Bearer actual-bearer-value-abcdef1234567890',
     tool: 'rollback_agent',
   });

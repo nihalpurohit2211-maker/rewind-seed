@@ -101,10 +101,10 @@ function archiveWorld(db, archiveDir) {
  * Archive (file DBs only) and rebuild the demo world in place.
  *
  * @param {import('better-sqlite3').Database} db
- * @param {{ archiveDir?: string, allow?: boolean }} [options]
+ * @param {{ archiveDir?: string, allow?: boolean, tokenSecret?: string, adminToken?: string }} [options]
  * @returns {{ ok: true, seeded: boolean, rows: number }}
  */
-export function resetWorld(db, { archiveDir, allow } = {}) {
+export function resetWorld(db, { archiveDir, allow, tokenSecret, adminToken } = {}) {
   // The ALLOW_RESET gate lives here, not only in the tool handlers: a refused
   // reset throws before any archive, delete or seed work, leaving the DB intact.
   if (allow !== true) {
@@ -125,7 +125,7 @@ export function resetWorld(db, { archiveDir, allow } = {}) {
         db.prepare(`DELETE FROM ${table}`).run();
       }
       db.prepare('DELETE FROM sqlite_sequence').run();
-      const seeded = seedSync(db);
+      const seeded = seedSync(db, { tokenSecret, adminToken });
       createTriggers(db);
       return seeded;
     });

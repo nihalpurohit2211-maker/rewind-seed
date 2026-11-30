@@ -520,7 +520,9 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       : undefined;
   const rateKey = bearer ? `t:${bearer}` : `ip:${ip}`;
   if (!rateBucketFor(rateKey, config).consume()) {
-    log('warn', 'mcp.rate_limited', { key: rateKey });
+    log('warn', 'mcp.rate_limited', {
+      key: bearer ? 't:[redacted]' : rateKey,
+    });
     sendJson(
       res,
       429,

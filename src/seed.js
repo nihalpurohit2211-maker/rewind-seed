@@ -103,6 +103,7 @@ export function seedSync(db, { profile = 'demo', tokenSecret, adminToken } = {})
       const token = a.token === null ? systemActorToken(a.id, tokenSecret ?? DEV_SECRET) : a.token;
       insertAgent.run(a.id, a.name, a.role, a.status, hashToken(token), a.permissions);
     }
+    bootstrapAdminPrincipal(db, adminToken, tokenSecret);
     for (const o of ORDERS) {
       insertOrder.run(o.id, o.customer, o.qty, o.unit_price, o.approved_at);
     }
@@ -142,6 +143,18 @@ export function seedSync(db, { profile = 'demo', tokenSecret, adminToken } = {})
 
   const rows = db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n;
   return { seeded: true, rows };
+}
+
+// Bootstrap the admin principal from ADMIN_TOKEN, hashed at rest. Idempotent
+// via INSERT OR IGNORE, so it is safe to re-run after a reset wipes the
+// principals table (P2-12 keeps seam/05's admin bearer working across resets).
+export function bootstrapAdminPrincipal(db, adminToken, tokenSecret) {
+  if (!adminToken || !tokenSecret) return;
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT OR IGNORE INTO principals (id, name, role, token_hash, active, created_at, last_used_at)
+     VALUES (?, 'admin', 'admin', ?, 1, ?, NULL)`
+  ).run('admin', hashToken(adminToken, tokenSecret), now);
 }
 
 // The 'none' profile seeds only the bootstrap principal and system actors,

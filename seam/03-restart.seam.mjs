@@ -65,7 +65,7 @@ test('S3.1: graceful restart preserves the whole world', async () => {
     );
 
     const agentsBefore = (await call(h, 'list_agents')).agents;
-    assert.equal(agentsBefore.length, 6);
+    assert.equal(agentsBefore.length, 7);
     for (const agent of agentsBefore) {
       assert.equal(
         Object.hasOwn(agent, 'token'),
