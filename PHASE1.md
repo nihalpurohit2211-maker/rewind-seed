@@ -1,7 +1,7 @@
 # Phase 1 Log — Secure, freeze, align
 
 ## Status
-- Phase: 1 | Current task: P1-01 | Next available: P1-02
+- Phase: 1 | Current task: P1-03 | Next available: P1-03
 - Branch: `program/v2` | Head: `caf8a36`
 - Baseline verified: `npm test` 109/109/0, `npm run test:seam` 10/10 (clean env)
 
@@ -9,7 +9,7 @@
 | ID | Status | Gate | Notes |
 |---|---|---|---|
 | P1-01 | BLOCKED / HUMAN-PENDING | Old bearer returns 401 on Render + Fly | Requires host access; skip, continue |
-| P1-02 | TODO | `REWIND-PROJECT-DETAILS.md` sanitised; secret-scan clean | Remove bearer literal, add HISTORICAL banner, keep untracked |
+| P1-02 | DONE | bearer redacted → `<REDACTED>`, HISTORICAL banner prepended, stays untracked; secret-scan clean | Remove bearer literal, add HISTORICAL banner, keep untracked |
 | P1-03 | TODO | Planted fixture caught; HEAD passes | `scripts/secret-scan.mjs` wired into `verify:all` + CI |
 | P1-04 | TODO | `test/s20`, `s29` + new config test green | `fly.toml:13` `ALLOW_RESET=false`; `/health` warns when reset on |
 | P1-05 | PARTIAL | `baseline-floor.mjs` green | `baseline.json` committed; floor script still owed |
