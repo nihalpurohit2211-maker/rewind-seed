@@ -43,11 +43,12 @@
 |---|---|---|
 | H1 | Rotate the leaked bearer and the current `ADMIN_TOKEN` on every host; confirm the old one is rejected | P1-01 |
 | H2 | Confirm or override decisions D1–D19 (defaults apply if silent) | Start of Phase 3 |
-| H3 | Supply the judging contract; confirm judges get two credentials (operator and approver) | P1-12, P5-01 |
+| H3 | **DONE** — SEED Hackathon 2026 Team Pack received (Sub-Theme 03: The Kill Switch). Judges use zero-auth open MCP mode; no dual credentials needed. | P1-12, P5-01 |
 | H4 | `flyctl auth` and deploy approval | P5-09 |
 | H5 | Store `CHECKPOINT_KEY` as a host secret | P5-11 |
 | H6 | (Optional) LLM API key for `PLANNER=llm` | P5-05 |
 | H7 | Decide whether `REWIND-PROJECT-DETAILS.md` is ever committed (default: stays untracked, sanitised) | P1-02 |
+| H8 | **Hackathon admin gate (mandatory to avoid disqualification):** Book and attend the mandatory mentor call, share all GitHub repos (with commit history, not .zip) with tech@seedglobaleducation.com, and submit slides + 3-minute demo video via the Google Form. | Before submission deadline |
 
 ---
 
@@ -92,7 +93,7 @@
 - [ ] **P1-09 (S)** Docs truth: HISTORICAL banner on `docs/transfer.md` (atomicity now holds) and `REWIND-PROJECT-DETAILS.md` (`unit_price` is writable; net is `approved_total − discount`); README states the authority order; archive old PRD/PLAN under `docs/archive/`; install this PRD and PLAN. `D7`. *Gate:* docs check green.
 - [ ] **P1-10 (S)** Truthful health: inspect shallow versus deep `get_system_health` and `GET /health`; add an additive `status` block `{service, business, evidence}`; `evidence` is `unverified` unless a deep walk ran (include `checked_through_seq`); `business` is `unknown` until a scan exists. Legacy fields untouched. `LED-05`. *Gate:* `test/s22` green; new tests prove a skipped walk is never `healthy`.
 - [ ] **P1-11 (S)** Write D1–D19 into `STATE.md` as `DECIDED` or `ASSUMED`. *Gate:* every id has a line.
-- [ ] **P1-12 [HUMAN H3] (S)** Judging contract intake (JC-1): fill `PRD.md` Appendix B in place; record any conflict with the PRD as a decision. If not supplied, log `ASSUMED`, keep tool names provisional; Phase 5 freeze stays blocked. `D17`, `MCP-07`.
+- [ ] **P1-12 (S)** JC-1 ready: populate `PRD.md` Appendix B with SEED Sub-Theme 03 (The Kill Switch) judging rows (8 rows) + original 10 proof items; record MCP_AUTH_MODE=open conflict resolution in `STATE.md`. Freeze all tool names (no PROVISIONAL labels); enforce plain-English descriptions for AI-assistant discoverability (MCP-02). `D17`, `MCP-07`.
 - [ ] **P1-13 (S)** `scripts/trace-check.mjs`: every P0/P1 id in completed phases appears as `[ID]` in a test title; driven by `baseline.json.phases_done`. `NFR-06`. *Gate:* self-test passes.
 
 **Verification checks**
@@ -103,6 +104,7 @@
 - [ ] V1.5 `fly.toml` has `ALLOW_RESET=false`; health warns when reset is on.
 - [ ] V1.6 Hash test vector and migrations 0001–0003 checksums unchanged.
 - [ ] V1.7 Both historical docs carry the banner; README shows the authority order.
+- [ ] V1.8 Demo open mode (`MCP_AUTH_MODE=open`) smoke test: zero 401/403 on all tools; built-in `demo-operator`/`demo-approver` principals recorded in control_events with `warnings: ["open_hackathon_mode"]`.
 
 **Exit gate (all true)**
 - [ ] `npm test` ≥109 pass, 0 fail · `npm run test:seam` ≥10 pass · `npm run golden-check` · `npm run mcp-smoke` · `npm run verify:all`
@@ -126,7 +128,7 @@
 **Tasks**
 - [ ] **P2-01 (S)** Migration 0004: `principals` (id, name, role, token_hash, active, created_at, last_used_at), `request_log` (request_id, principal_id, tool, first_seq, last_seq, ts). `SEC-03`, `OPS-01`.
 - [ ] **P2-02 (M)** `src/principals.js` and `scripts/principals.mjs` (create, list, rotate, deactivate); hash with `tokens.js`; bootstrap admin principal from `ADMIN_TOKEN`; role validation. `SEC-03`.
-- [ ] **P2-03 (M)** Refactor `authorize` in `src/mcp.js`: token → principal (header or path), tool × role matrix, `MCP_READS`, typed denials, element-wise batch check preserved; the five legacy write tools keep their 401 / `-32001` behaviour. `SEC-04`, `SEC-06`, `SEC-08`. *Gate:* matrix test, `seam/04` green.
+- [ ] **P2-03 (M)** Refactor `authorize` in `src/mcp.js`: token → principal (header or path), tool × role matrix, **`MCP_AUTH_MODE`** (`open` for demo: zero auth on all tools, maps unauthenticated calls to built-in `demo-operator`/`demo-approver` principals; `bearer` for prod/lab: full RBAC with 401/403), typed denials, element-wise batch check preserved; the five legacy write tools keep their 401 / `-32001` behaviour in prod/lab. `SEC-04`, `SEC-06`, `SEC-08`. *Gate:* matrix test (prod/lab), zero 401/403 smoke test (demo open mode), `seam/04` green.
 - [ ] **P2-04 (M)** Populate `request_log`: capture ledger head before and after each `tools/call` (the handler is synchronous, so the range is exact); add `principal_id` and `request_id` to `get_action_log` rows (additive). `OPS-01`, `LED-08`. *Gate:* two principals act → distinct attribution.
 - [ ] **P2-05 (M)** System actors and ledgered quarantine. First run `npm run demo` and `golden-check` and inspect the demo script for quarantine before repair (A5). Derive system-actor tokens (`AG-REPAIR`, new `AG-CONTROL`) from a server secret at boot; add `agents.status` to `TABLE_COLUMNS`; route `quarantine_agent` and `release_agent` through `gateway.write`. If seqs in a golden flow would shift, stop, apply D15 (golden v2 for that flow, v1 retained), log. `LED-02`, `SEC-10`. *Gate:* `get_action_log` shows the status change; `verify-chain` OK; golden v1 unchanged; `test/s28` updated deliberately.
 - [ ] **P2-06 (S)** `get_action_log` cursor pagination (`after_seq`, `limit` ≤ 200, `next_cursor`). `LED-08`. *Gate:* a legacy call is byte-identical.
@@ -252,7 +254,7 @@
 - [ ] Phase 4 exit gate green. JC-1 received, or an `ASSUMED` line exists and the freeze task is explicitly marked blocked.
 
 **Tasks**
-- [ ] **P5-01 [needs H3] (M)** Freeze the MCP contract against the judging spec: fill Appendix B, rename or alias tools (keep provisional names as aliases for one release), record conflicts, regenerate the `tools/list` snapshot. `MCP-07`, `MCP-02`.
+- [ ] **P5-01 (M)** JC-1 done: audit every tool's plain-English name, description, and schema for AI-assistant discoverability (MCP-02); run end-to-end live test using a real AI assistant (Claude/ChatGPT) and MCP Inspector against the open `/mcp` endpoint. Tool names already frozen (no PROVISIONAL labels). `MCP-07`, `MCP-02`.
 - [ ] **P5-02 (M)** Judge-robustness suite: seeded fuzz over every tool (order, repeats, malformed input, unknown ids, concurrency, oversize payloads); assert no crash, chains verify, only typed errors, idempotent replays. `MCP-04`.
 - [ ] **P5-03 (L)** Adversarial validation: hidden variants from `HIDDEN_SEED`; scoring harness computes M2–M8 using ground truth the engine cannot see; thresholds enforced. `LAB-07`.
 - [ ] **P5-04 (M)** Baseline benchmark over the matrix: no recovery, blind snapshot restore, naive inverse, rule-only repair, unguarded proposal (replayed fixture). Generate `reports/benchmark.md` (an output artifact, not state).
@@ -260,8 +262,8 @@
 - [ ] **P5-06 (L)** Console and `/api/*`: static, no build step; pages per `DSH-02`; preview invalidates on state change; honest empty/loading/error states; table alternative for the graph; keyboard operability; CSP with no external requests; approve via console equals approve via MCP. `DSH-01..05`.
 - [ ] **P5-07 (S)** Finish observability: correlation ids across tool, engine, control events and receipt; log schema test; three statuses shown in the console. `OPS-01`.
 - [ ] **P5-08 (M)** `scripts/backup.mjs` (backup, restore) with chain verification after restore; Fly volume snapshot procedure. `OPS-04`.
-- [ ] **P5-09 [H4] (M)** Profiles, CI, deploy: extend `verify.yml` (all suites, secret-scan, floor, trace-check, container seam on Linux); `fly deploy --remote-only` for `prod` (`ALLOW_RESET=false`, `SEED_PROFILE=none`, `MCP_READS=bearer`); separate throwaway demo app for resets; post-deploy verifier script checks `/health?deep=1` shows the three statuses, `tools/list` matches the snapshot, a read-only `get_capabilities` answers, and the old token is rejected. `OPS-02`, `OPS-03`, `SEC-02`.
-- [ ] **P5-10 (M)** Proof pack: extend read-only `/proof` with receipts and checkpoints; update `DEMO.md` with the ten-item judge walkthrough (exact calls, two credentials, clean versus faulted, limitations). `MCP-07`, M9.
+- [ ] **P5-09 [H4] (M)** Profiles, CI, deploy: extend `verify.yml` (all suites, secret-scan, floor, trace-check, container seam on Linux); `fly deploy --remote-only` for `prod` (`ALLOW_RESET=false`, `SEED_PROFILE=none`, `MCP_AUTH_MODE=bearer`); **separate throwaway demo app for resets with `MCP_AUTH_MODE=open`, `ALLOW_RESET=true`, `LAB_FAULTS=on`, public HTTPS `/mcp` (Streamable HTTP)**; post-deploy verifier checks `/health?deep=1` shows three statuses, `tools/list` matches snapshot, `get_capabilities` answers, **zero 401/403 on demo endpoint when called with no Authorization header**. `OPS-02`, `OPS-03`, `SEC-02`.
+- [ ] **P5-10 (M)** Proof pack: extend read-only `/proof` with receipts and checkpoints; update `DEMO.md` with ten-item judge walkthrough highlighting **clean-vs-faulted `compare_runs` diff (B-01/C-01)** and **pre-dispatch Kill Switch (B-05)** using zero-auth MCP calls — demo does not revolve only around f1 (PAY-1042 already paid). `MCP-07`, M9.
 - [ ] **P5-11 [H5] (M)** Integrity checkpoints: HMAC-signed ledger and control heads at each receipt and on a schedule; `/proof/checkpoints`; offline verifier with `CHECKPOINT_KEY`. `LED-07`.
 - [ ] **P5-12 (S)** Finalise docs: README, PRD Appendix B and trace, known limitations, decision register closed in `STATE.md`.
 - [ ] **P5-13 (S)** `npm run accept` runs every gate and prints the §8 checklist; tag `v2.0.0-slice`.

@@ -286,7 +286,7 @@ Windows host, Node 24, SQLite (WAL), single process, no local Docker (the contai
 | ID | Pri | Ph | Requirement | Acceptance |
 |---|---|---|---|---|
 | DSH-01 | P0 | 5 | No-build static console under `/console`, backed by `/api/*` JSON that calls the same engine functions and auth as MCP (D12). No write path bypasses the engine. | API contract tests; approve via console equals approve via MCP. |
-| DSH-02 | P0 | 5 | Pages: Overview (three statuses, open, awaiting approval, escalated, trend, coverage warnings), Incidents (filters), Incident detail (timeline, facts vs hypotheses, confidence and why, gaps, next step), Repair preview and Approvals, Receipts (export), Blast radius. | Page smoke and schema tests. |
+| DSH-02 | P0 | 5 | Pages: Overview (three statuses, open, awaiting approval, escalated, trend, coverage warnings), Incidents (filters), Incident detail (timeline, facts vs hypotheses, confidence and why, gaps, next step), **Clean-vs-Faulted Comparison (side-by-side diff rendered from `compare_runs` MCP JSON)**, Repair preview and Approvals, Receipts (export), Blast radius. | Page smoke and schema tests; visual diff renders `compare_runs` output for clean run vs. faulted run + revert. |
 | DSH-03 | P0 | 5 | Repair preview shows exact ordered actions, before/after diff, preconditions and versions, evidence, assumptions, risk, simulation, what will not be fixed, reversibility, approval need, failure path; it invalidates itself when state changes. | Stale-state invalidation test. |
 | DSH-04 | P0 | 5 | Honest states: demo data labelled, real empty/loading/error states, no fake telemetry, graph never implies certainty (confirmed, derived, inferred styled apart), table alternative for every graph. | Manual checklist and HTML tests. |
 | DSH-05 | P1 | 5 | Activity/evidence search, Integrations (capabilities, coverage gaps), Policies (read-only), Recovery history. | Page smoke tests. |
@@ -535,9 +535,9 @@ Defaults apply unless the owner overrides; each is logged `DECIDED` or `ASSUMED`
 ## 18. Assumptions, trade-offs, side effects
 
 **Assumptions**
-- A1. The judging contract has not been supplied; §10 and Appendix B are defaults.
+- A1. **The SEED Hackathon 2026 judging contract (Sub-Theme 03: The Kill Switch) has been received; §10 and Appendix B are populated.**
 - A2. Single-process SQLite is sufficient for judge load.
-- A3. Some MCP clients cannot set headers, so a path secret survives on demo instances only.
+- A3. **Demo open mode uses zero auth (`MCP_AUTH_MODE=open`, `MCP_PATH_TOKEN=off`); no path secret needed on submitted endpoint.**
 - A4. `incidents` can be extended additively (verified in P3-01).
 - A5. `npm run demo` does not quarantine before repair (verified in P2-05); otherwise D15 applies.
 - A6. No real money or personal data; every provider is simulated.
@@ -554,14 +554,14 @@ Defaults apply unless the owner overrides; each is logged `DECIDED` or `ASSUMED`
 - T5. Static console over React/Next: no build chain; fewer UI conveniences.
 - T6. Deterministic planner first: auditable, less flexible than a model.
 - T7. Headless Lab: faster, less visually persuasive than a storefront.
-- T8. Distinct-principal approval: real accountability, extra judge onboarding.
+- T8. **Distinct-principal approval: strict in `prod`/`lab`; auto-mapped in demo open mode (no extra judge onboarding needed).**
 
 **Side effects**
 - S1. Receipts, health and checkpoints carry two chain heads; two offline verifiers.
 - S2. Ledgered quarantine adds rows that could shift seqs in flows that quarantine (guarded by A5, R4).
-- S3. Rate limits could throttle judge fuzzing; demo limits are high.
+- S3. Rate limits could throttle judge fuzzing; demo open mode has rate limits off/very high.
 - S4. Locking `prod` removes live resets; a separate demo instance is required.
-- S5. Reads-bearer mode in `prod` blocks unauthenticated read-only judges; hence the `demo` profile.
+- S5. **Demo open mode (`MCP_AUTH_MODE=open`) allows zero-auth access; `prod` remains `bearer` with full RBAC.**
 - S6. No new runtime dependencies are planned; any addition needs a logged justification.
 - S7. Control and evidence tables grow; retention applies to non-ledger evidence only.
 
@@ -606,9 +606,23 @@ Defaults apply unless the owner overrides; each is logged `DECIDED` or `ASSUMED`
 
 Defaults mapping the ten judge-visible proof items (blueprint §23.4). Add one row per judging-spec requirement; record any conflict with this PRD as a decision.
 
+**SEED Hackathon 2026 — Sub-Theme 03: The Kill Switch (JC-1 received)**
+
+| Judging-spec requirement | Tool(s) | Engine capability | Evidence artifact | Test |
+|---|---|---|---|---|
+| Watch agent network & list agents | `list_agents`, `get_system_health`, `get_capabilities` | Registry, 3-part health | Agent status, health snapshot | `[MCP-01]`, `[LED-05]` |
+| See every action and which agent took it | `get_action_log`, `get_timeline` | Ledger, attribution | Ledger rows, request_log | `[LED-08]`, `[OPS-01]` |
+| Get alerts & inspect incidents | `get_alerts`, `list_incidents`, `get_incident` | Detection, incident lifecycle | Alerts, incident state machine | `[DET-01]`, `[INC-01]` |
+| Stop (quarantine) one agent while others keep working | `quarantine_agent`, `escalate_incident` | Ledgered containment, block_action_class | Ledger status row, containment event | `[LED-02]`, `[ESC-04]` |
+| Undo only that agent's changes (preserving later valid work) | `rollback_agent`, `propose_plan`, `simulate_plan`, `approve_plan`, `execute_plan`, `verify_incident` | Selective repair, safety gate, verification | Plan, diff, ledger seqs, receipt v2 | `[EXE-02]`, `[EXE-05]`, `[VER-01]` |
+| Let the agent back in | `release_agent` | Ledgered release | Ledger status row | `[LED-02]` |
+| Start fresh between tests | `reset_demo_data` | Resettable Lab | Clean seed state | `[LAB-01]`, `[MCP-01]` |
+| No login / no 401 or 403 on hackathon endpoint | All tools under demo profile (`MCP_AUTH_MODE=open`) | Open hackathon transport mode | Zero 401/403 smoke report | `[SEC-04]`, `[OPS-03]` |
+
+**Original 10 proof items (blueprint §23.4):**
+
 | Judging-spec requirement | Default tool | Engine capability | Evidence artifact | Test |
 |---|---|---|---|---|
-| (fill at JC-1) | — | — | — | — |
 | Input and source evidence seen by the agent | `get_incident`, `compare_runs` | evidence, lab | envelope rows | `[LAB-03]` |
 | Attempted action, exact before/after | `get_action_log` | ledger | ledger rows | `[LED-08]` |
 | Invariant or policy that flagged it | `get_incident`, `investigate_incident` | detection | rule@version | `[DET-03]` |

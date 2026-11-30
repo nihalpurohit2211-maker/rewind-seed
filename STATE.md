@@ -45,15 +45,16 @@ P3-04 53f997f 2026-11-30 — src/engine/incidents.js: PRD §12 incident state ma
 ## Human
 H1 HUMAN-PENDING — rotate the leaked bearer (REWIND-PROJECT-DETAILS.md:317) and the current ADMIN_TOKEN on every live host; confirm the old value returns 401. Blocks P1-01 only; P1-02/P1-03 can proceed.
 H2 ASSUMED — D1–D19 below apply. Human may override any decision before Phase 3; record the override in place.
-H3 HUMAN-PENDING — judging contract not supplied. Tool names stay PROVISIONAL; P5-01 stays blocked until a contract arrives.
+H3 DONE — SEED Hackathon 2026 Team Pack received (Sub-Theme 03: The Kill Switch). Judges connect their AI assistant to public HTTPS Streamable HTTP `/mcp` endpoint; zero login, zero 401/403, no dual credentials. Demo runs `MCP_AUTH_MODE=open`.
 H4 HUMAN-PENDING — `flyctl` auth and deploy approval needed at P5-09. flyctl is installed; app `rewind-ledger` already exists.
 H5 HUMAN-PENDING — CHECKPOINT_KEY must be stored as a host secret before P5-11.
 H6 optional — LLM API key only if P5-05 (`PLANNER=llm`) is executed; default is off.
 H7 ASSUMED — REWIND-PROJECT-DETAILS.md stays untracked and is sanitised in place by P1-02.
+H8 HUMAN-PENDING — Hackathon admin gate: book/attend mandatory mentor call, share GitHub repos (commit history) with tech@seedglobaleducation.com, submit slides + 3-min demo video via Google Form.
 
 ## Decisions
 D1 ASSUMED Sharper invoice-recovery slice first; orchestrator as architecture.
-D2 ASSUMED Approval requires an approver principal distinct from the proposer, enforced in engine and transport.
+D2 DECIDED Strict distinct-principal enforcement in `prod`/`lab`; auto-mapped built-in `demo-operator` and `demo-approver` in demo open mode (`MCP_AUTH_MODE=open`).
 D3 ASSUMED One incident per repair attempt, linked to its alert; fault identity = (alert, first_bad_seq).
 D4 ASSUMED f3 counterfactual is 15/1/1/0 over window 17; add the missing test.
 D5 ASSUMED External effects are recorded as human tasks now; reconciliation workflow only if a scenario demands it.
@@ -65,14 +66,15 @@ D10 ASSUMED SQLite now; Postgres post-program behind a repository seam.
 D11 ASSUMED JS ESM, JSON Schema contracts, JSDoc on new modules; no TypeScript migration (see Deviations for the type-check caveat).
 D12 ASSUMED No-build static console served by the Node process.
 D13 ASSUMED LLM planner optional, Phase 5, default off.
-D14 ASSUMED Path-embedded secret only on demo instances, redacted in logs, header preferred.
+D14 DECIDED `MCP_PATH_TOKEN=off` on all profiles. Submitted demo endpoint uses zero auth in headers or path.
 D15 ASSUMED Golden v1 frozen forever; the orchestrated flow gets golden v2.
 D16 ASSUMED Default autonomy: plan_only in prod, controlled_recovery in the Lab.
-D17 ASSUMED Judging contract comes from the human; defaults and provisional tool names until then.
+D17 DECIDED SEED Hackathon Sub-Theme 03 received; frozen 9 legacy tools + additive orchestrator tools FROZEN (no PROVISIONAL labels); plain-English descriptions enforced for AI assistant judging.
 D18 ASSUMED Primary buyer: judge first, operator second.
 D19 ASSUMED Adopt the control-plane chain (second chain for decisions).
 D20 LOGGED Migration 0004 adds `principals` and `request_log` tables, so the demo transcript table count moves 10 → 12 (GOLDEN/demo.txt and test/s13 updated). Ledger seqs and the hash chain are unchanged; golden v1 retained for the orchestrated flow per D15.
-D21 LOGGED MCP_READS (PRD SEC-08) is not yet enforced: reads stay open in bearer mode to keep legacy behaviour byte-identical. The REWIND_PROFILE + MCP_READS mapping is recorded here and will be wired at P2-10 (seed profiles) / P5.
+D21 LOGGED MCP_READS (PRD SEC-08) is deprecated in favour of `MCP_AUTH_MODE`. `MCP_AUTH_MODE=open` (demo: zero auth on all tools) vs `bearer` (prod/lab: full RBAC with 401/403). Legacy behaviour byte-identical in prod/lab.
+D22 LOGGED `MCP_AUTH_MODE=open` demo profile: unauthenticated `propose_plan`/`execute_plan` → built-in `demo-operator`; unauthenticated `approve_plan`/`reject_plan` → built-in `demo-approver`. Both recorded in `control_events` and receipts with `warnings: ["open_hackathon_mode"]`. Reset & faults enabled (`ALLOW_RESET=true`, `LAB_FAULTS=on`). Rate limits off/very high.
 
 ## Deferred
 (none — P2 cut-line items are logged here as tasks are reached)
@@ -87,14 +89,16 @@ RENDER=https://rewind-q6zr.onrender.com — ephemeral, sleeps after ~15 min; OPS
 BASELINE=HEAD ec09b21 (v1 demo), Node v24.18.0, 109 in-process tests, 10 seam tests.
 NOTE=run `npm test` with a clean environment; an exported ALLOW_RESET=false makes s11 fail (109/108/1).
 NOTE=`scripts/preflight.mjs` pins EXPECTED_TESTS=109 exactly and runs in CI on main; see Deviations.
+DEMO=open — judge-facing Fly.io instance runs `MCP_AUTH_MODE=open`, `ALLOW_RESET=true`, `LAB_FAULTS=on`, public HTTPS `/mcp` (Streamable HTTP), zero 401/403, no bearer tokens or path secrets. Built-in `demo-operator`/`demo-approver` principals auto-mapped.
 
 ## Deviations
 - The tracked tree contains 74 lines of legitimate 40-hex commit shas (`docs/archive/**`, `session-*/**`, `STATE.md` Done lines). P1-03's planned `bare [0-9a-f]{40,}` pattern would fail on them; allowlist those paths or require non-sha context. Never weaken the pattern to hide a real 40-hex secret.
 - `opencode.json` contained the live Render bearer in git history from 02261ec; only H1 rotation fixes it. P1-03 must keep this file clean; README already uses the `<ADMIN_TOKEN>` placeholder.
 - The repo has no TypeScript and no dev dependencies; PRD D11's `tsc --checkJs` is not a gate. JSDoc on new modules is required; add a type-check tool only if a task's own gate names it, and log the dependency first.
 - `scripts/preflight.mjs` pins 109 tests exactly and runs in CI on main. It will start failing as tests are added; bump the pin at phase exits (or relax it to the floor), never below 109.
-- Unreconciled config: the repo has `REWIND_ENV` + `MCP_WRITES`; the PRD adds `REWIND_PROFILE` + `MCP_READS`. P2-03/P2-10 must record the mapping under Decisions and keep legacy behaviour byte-identical.
+- Unreconciled config: the repo has `REWIND_ENV` + `MCP_WRITES`; the PRD adds `REWIND_PROFILE` + `MCP_AUTH_MODE`. P2-03/P2-10 must record the mapping under Decisions and keep legacy behaviour byte-identical. `MCP_READS` deprecated.
 - v1 AGENTS.md banned a REST API and a UI; PRD `DSH-01..05` put a read-only console and `/api/*` in Phase 5 (P0). The PRD wins; NG5 still forbids a storefront.
+- SEED Hackathon Rules 1-6 override PRD SEC-04/SEC-05/SEC-07/SEC-08 for the demo profile only: `MCP_AUTH_MODE=open` on demo (zero auth, zero 401/403, no dual credentials). Prod/lab keep full RBAC with 401/403.
 
 ## Write-path characterisation (A4)
 Alerts are opened inside `gateway.write` (via the `options.evaluate` hook, same transaction as the ledger row); a rolled-back `gateway.write` also rolls back any alert it would have opened. Incidents are written by `repair()` in its own transaction alongside `gateway.write` calls (using the AG-REPAIR token), not via `gateway.write` itself; an incident is not a ledger row. Confirmed by test/s50-writepath-characterisation.test.js (3/3).
