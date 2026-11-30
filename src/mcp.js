@@ -44,6 +44,7 @@ import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
 import { renderConsole, renderApi, CONSOLE_HEADERS } from './console.js';
+import { generateCheckpoints } from './scripts/integrity-checkpoints.mjs';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -487,6 +488,30 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     } catch (err) {
       log('error', 'proof.error', { message: err.message });
       sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+    }
+    return;
+  }
+
+  // P5-11: Integrity checkpoints (HMAC-signed ledger/control heads).
+  if (req.method === 'GET' && pathname === '/proof/checkpoints') {
+    try {
+      const { generateCheckpoints } = await import('./scripts/integrity-checkpoints.mjs');
+      const key = process.env.CHECKPOINT_KEY;
+      if (!key) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'error', error: 'CHECKPOINT_KEY not set' }));
+        return;
+      }
+      const result = await generateCheckpoints(dbPath, key);
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'MCP-Protocol-Version': protocol,
+      });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      log('error', 'proof.checkpoints.error', { message: err.message });
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'error', error: err.message }));
     }
     return;
   }
