@@ -256,6 +256,7 @@ const TOOL_ROLES = new Map([
   ['revise_plan', new Set(['operator', 'admin', 'approver'])],
   ['approve_plan', new Set(['approver', 'admin'])],
   ['reject_plan', new Set(['approver', 'admin'])],
+  ['execute_plan', new Set(['operator', 'admin'])],
 ]);
 
 // Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).

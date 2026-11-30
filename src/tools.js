@@ -35,6 +35,7 @@ import {
 } from './engine/impact.js';
 import { planIncident } from './engine/plan.js';
 import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approvals.js';
+import { executePlan } from './engine/execute.js';
 import { simulateWrite } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
@@ -495,6 +496,27 @@ function revisePlanTool(db, args = {}) {
   }
 }
 
+function executePlanTool(db, args = {}) {
+  if (!args.plan_id) return fail('A plan_id is required.');
+  if (!args.executor) return fail('An executor is required.');
+  if (!args.idempotency_key) return fail('An idempotency_key is required.');
+  try {
+    const result = executePlan(db, {
+      planId: args.plan_id,
+      executor: args.executor,
+      idempotencyKey: args.idempotency_key,
+      planHash: args.plan_hash,
+      at: args.at,
+    });
+    return ok(
+      `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor}`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
 function simulatePlan(db, args) {
   if (!args.incident_id || !args.action) return fail('incident_id and action required.');
   try {
@@ -823,6 +845,24 @@ export const tools = [
     handler: (db, args) => revisePlanTool(db, args),
   },
   {
+    name: 'execute_plan',
+    description: 'Execute an approved recovery plan: verifies plan hash, approval, freshness and idempotency, then applies changes through repair().',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: { type: 'string', description: 'Approved plan id to execute.' },
+        executor: { type: 'string', description: 'Allowlisted executor principal id.' },
+        idempotency_key: { type: 'string', description: 'Unique idempotency key for this execute call.' },
+        plan_hash: { type: 'string', description: 'Expected plan hash to verify against the stored plan.' },
+        at: { type: 'string', description: 'Execution timestamp.' },
+      },
+      required: ['plan_id', 'executor', 'idempotency_key'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    handler: (db, args) => executePlanTool(db, args),
+  },
+  {
     name: 'compare_runs',
     description: 'Compare a clean lab run with a faulted run and report differences.',
     inputSchema: {
@@ -854,6 +894,7 @@ export const WRITE_TOOLS = new Set([
   'approve_plan',
   'reject_plan',
   'revise_plan',
+  'execute_plan',
 ]);
 
 export default tools;
