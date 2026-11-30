@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 2 | task: P2-02 | branch: program/v2 | head: 5e9347d | updated: 2026-11-30
+phase: 2 | task: P2-03 | branch: program/v2 | head: 59c0226 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
@@ -24,6 +24,7 @@ P1-10 8cc664f 2026-11-30 — /health additive business/evidence statuses; test/s
 P1-13 8e9aca4 2026-11-30 — scripts/trace-check.mjs written; self-test passes; all 8 P0/P1 ids from completed phases appear in test titles; baseline.json phases_done populated [NFR-06].
 P2-01 84523c2 2026-11-30 — Migration 0004 principals + request_log; schema v4, 12 tables; admin principal bootstrapped from ADMIN_TOKEN (hashed at rest); golden table count 10→12 logged as D20; npm test 130/130/0, mcp-smoke 4/4, golden ok, secret-scan clean [SEC-03 OPS-01].
 P2-02 5e9347d 2026-11-30 — src/principals.js (create/list/rotate/deactivate/authenticate, role validated against observer|operator|approver|admin, tokens hashed via tokens.js) + scripts/principals.mjs CLI; npm test 130/130/0, mcp-smoke 4/4 [SEC-03].
+P2-03 59c0226 2026-11-30 — authorize in src/mcp.js: token -> principal (header Bearer or /mcp/<token>), tool x role deny-by-default matrix (observer/operator/approver/admin), typed denials (missing_principal/unknown_principal/no_permission) all 401/-32001, element-wise batch check preserved, five legacy write tools keep 401/-32001; new test/s32-authorize-matrix.test.js [SEC-04]; npm test 131/131/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 
 ## Failed-log
 (none)
@@ -58,6 +59,7 @@ D17 ASSUMED Judging contract comes from the human; defaults and provisional tool
 D18 ASSUMED Primary buyer: judge first, operator second.
 D19 ASSUMED Adopt the control-plane chain (second chain for decisions).
 D20 LOGGED Migration 0004 adds `principals` and `request_log` tables, so the demo transcript table count moves 10 → 12 (GOLDEN/demo.txt and test/s13 updated). Ledger seqs and the hash chain are unchanged; golden v1 retained for the orchestrated flow per D15.
+D21 LOGGED MCP_READS (PRD SEC-08) is not yet enforced: reads stay open in bearer mode to keep legacy behaviour byte-identical. The REWIND_PROFILE + MCP_READS mapping is recorded here and will be wired at P2-10 (seed profiles) / P5.
 
 ## Deferred
 (none — P2 cut-line items are logged here as tasks are reached)

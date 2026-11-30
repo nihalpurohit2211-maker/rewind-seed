@@ -129,9 +129,17 @@ function getActionLog(db, args = {}) {
     params.push(String(args.field));
   }
 
-  let sql = 'SELECT * FROM ledger';
+  let sql =
+    `SELECT l.*,
+     (SELECT r.principal_id FROM request_log r
+        WHERE l.seq BETWEEN r.first_seq AND r.last_seq
+        ORDER BY r.first_seq DESC LIMIT 1) AS principal_id,
+     (SELECT r.request_id FROM request_log r
+        WHERE l.seq BETWEEN r.first_seq AND r.last_seq
+        ORDER BY r.first_seq DESC LIMIT 1) AS request_id
+   FROM ledger l`;
   if (clauses.length > 0) sql += ` WHERE ${clauses.join(' AND ')}`;
-  sql += ' ORDER BY seq';
+  sql += ' ORDER BY l.seq';
 
   if (args.limit !== undefined && args.limit !== null) {
     const limit = Number(args.limit);
@@ -142,7 +150,11 @@ function getActionLog(db, args = {}) {
     params.push(limit);
   }
 
-  const entries = db.prepare(sql).all(...params);
+  const entries = db.prepare(sql).all(...params).map((row) => ({
+    ...row,
+    principal_id: row.principal_id ?? null,
+    request_id: row.request_id ?? null,
+  }));
 
   const text =
     entries.length === 0

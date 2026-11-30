@@ -24,7 +24,7 @@
 
 import http from 'node:http';
 import { Readable } from 'node:stream';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import {
   createMcpHandler,
@@ -66,6 +66,10 @@ const eq = (a, b) =>
     createHash('sha256').update(String(a)).digest(),
     createHash('sha256').update(String(b)).digest()
   );
+
+function headSeq(db) {
+  return db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger').get().seq;
+}
 
 // ---------------------------------------------------------------------------
 // Server + handler
@@ -274,7 +278,7 @@ function authorize(req, pathSecret, config, db, messages) {
     }
   }
 
-  return { ok: true };
+  return { ok: true, principal };
 }
 
 // ---------------------------------------------------------------------------
@@ -492,9 +496,13 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     );
     return;
   }
+  const principal = auth.principal;
 
   const started = Date.now();
   const logPath = secret ? '/mcp/[redacted]' : pathname;
+  const isToolCall = method === 'tools/call' && toolName !== undefined && WRITE_TOOLS.has(toolName);
+  const request_id = isToolCall ? randomBytes(16).toString('hex') : null;
+  const firstSeq = isToolCall ? headSeq(db) : null;
 
   try {
     const response = await handler.fetch(
@@ -504,6 +512,21 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         body: raw,
       })
     );
+
+    if (isToolCall) {
+      const lastSeq = headSeq(db);
+      db.prepare(
+        `INSERT INTO request_log (request_id, principal_id, tool, first_seq, last_seq, ts)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(
+        request_id,
+        principal ? principal.id : null,
+        toolName,
+        firstSeq,
+        lastSeq,
+        new Date().toISOString()
+      );
+    }
 
     log('info', 'mcp.call', {
       method,

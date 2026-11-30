@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS principals (
 
 CREATE TABLE IF NOT EXISTS request_log (
   request_id TEXT PRIMARY KEY,
-  principal_id TEXT NOT NULL,
+  principal_id TEXT,
   tool TEXT NOT NULL,
   first_seq INTEGER NOT NULL,
   last_seq INTEGER NOT NULL,
