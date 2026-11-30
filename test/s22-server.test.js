@@ -58,7 +58,7 @@ function freePort() {
   });
 }
 
-function testConfig(dir, name, env = 'test') {
+function testConfig(dir, name, env = 'test', overrides = {}) {
   return loadConfig({
     REWIND_ENV: env,
     DB_PATH: join(dir, name),
@@ -67,6 +67,7 @@ function testConfig(dir, name, env = 'test') {
     // the config must use the same one for fixture_agents to match.
     TOKEN_SECRET: process.env.TOKEN_SECRET || DEV_SECRET,
     LOG_LEVEL: 'error',
+    ...overrides,
   });
 }
 
@@ -138,6 +139,34 @@ test('shallow /health has every pinned key with intact null', async (t) => {
     'writes_ok',
     'writes_rejected',
   ]);
+  // Test env leaves resets on by default, so the health surface warns.
+  assert.deepEqual(body.warnings, ['reset_enabled']);
+});
+
+test('shallow /health omits warnings when ALLOW_RESET is off', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rewind-s22-no-warn-'));
+  const config = testConfig(dir, 'world.db', 'test', { ALLOW_RESET: 'false' });
+  const db = open(config.dbPath, config);
+  await seed(db);
+  const app = createApp({ db, config });
+  const port = await listen(app);
+
+  t.after(async () => {
+    await app.close();
+    try {
+      db.close();
+    } catch {
+      // already closed
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  const { status, body } = await getJson(`http://127.0.0.1:${port}/health`);
+
+  assert.equal(status, 200);
+  assert.equal(body.status, 'ok');
+  assert.equal(body.ok, true);
+  assert.ok(!('warnings' in body), 'health must not warn when resets are off');
 });
 
 test('deep /health verifies the f1+repair chain intact', async (t) => {

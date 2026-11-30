@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { loadConfig, DEV_SECRET } from '../src/config.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(here, '..');
+
+test('fly.toml locks ALLOW_RESET off on prod', () => {
+  const flyToml = readFileSync(join(repoRoot, 'fly.toml'), 'utf8');
+  assert.match(flyToml, /^\s*ALLOW_RESET\s*=\s*"false"\s*$/m);
+});
+
+test('ALLOW_RESET can be opted into in production', () => {
+  assert.equal(
+    loadConfig({
+      REWIND_ENV: 'production',
+      TOKEN_SECRET: 'a'.repeat(32),
+      ADMIN_TOKEN: 'b'.repeat(16),
+      ALLOW_RESET: 'true',
+    }).allowReset,
+    true
+  );
+});
 
 test('development defaults are valid', () => {
   const config = loadConfig({});

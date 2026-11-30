@@ -10,7 +10,7 @@ kill_timeout = 15
   DB_PATH = "/data/world.db"
   LOG_LEVEL = "info"
   MCP_WRITES = "bearer"
-  ALLOW_RESET = "true"
+  ALLOW_RESET = "false"
 
 [[mounts]]
   source = "rewind_data"

@@ -193,11 +193,62 @@ Rotating `TOKEN_SECRET` invalidates **every** stored token hash, so rotate each
 agent afterwards (`node scripts/rotate-token.js <AGENT_ID>`) and re-issue the
 admin token if the caller keeps it in `.secrets/admin_token`.
 
+## 9. Local reset (throwaway DB)
+
+Resets are disabled on prod (`ALLOW_RESET=false` in `fly.toml`) and enabled
+only on ephemeral demo or local instances. Never reset `data/world.db` or a
+live instance; rebuild a throwaway copy under the OS temp directory instead:
+
+```bash
+# bash / zsh — run from the repo root; never against data/world.db or a live instance
+node --input-type=module -e '
+import { open } from "./src/db.js";
+import { seed } from "./src/seed.js";
+import { resetWorld } from "./src/reset.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const db = open(join(tmpdir(), "rewind-local-reset.db"));
+await seed(db);
+const result = resetWorld(db, {
+  archiveDir: join(tmpdir(), "rewind-local-reset-archive"),
+  allow: true,
+});
+console.log("local reset:", result);
+db.close();
+'
+```
+
+```powershell
+# PowerShell — run from the repo root; never against data/world.db or a live instance
+node --input-type=module -e @'
+import { open } from "./src/db.js";
+import { seed } from "./src/seed.js";
+import { resetWorld } from "./src/reset.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const db = open(join(tmpdir(), "rewind-local-reset.db"));
+await seed(db);
+const result = resetWorld(db, {
+  archiveDir: join(tmpdir(), "rewind-local-reset-archive"),
+  allow: true,
+});
+console.log("local reset:", result);
+db.close();
+'@
+```
+
+While resets are enabled, `GET /health` reports `warnings: ["reset_enabled"]`;
+the warning disappears once `ALLOW_RESET=false`.
+
 ## Notes
 
 - One machine, one writer, one SQLite file on `/data`. No high availability and
   no horizontal scale; backups are provider volume snapshots plus `VACUUM INTO`.
-- `ALLOW_RESET=true` is set in `fly.toml` because the post-deploy proof runs
-  `run_scenario f1`; reset archives the old world rather than deleting it.
+- `ALLOW_RESET=false` is set in `fly.toml`; resets are disabled on prod and
+  enabled only on ephemeral demo or local instances. `GET /health` reports
+  `warnings: ["reset_enabled"]` while resets are enabled. Reset archives the
+  old world rather than deleting it.
 - `kill_timeout = 15` gives the server time to drain and close the database on
   `SIGTERM`.

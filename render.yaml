@@ -1,4 +1,6 @@
-# Render blueprint for the Rewind MCP server.
+# Render blueprint for the Rewind MCP server — ephemeral demo-only instance,
+# not production. Resets are allowed here because the disk is wiped on every
+# restart; prod (fly.toml) keeps ALLOW_RESET=false and never resets live data.
 #
 # Deploy: push this repo to GitHub, then in Render choose
 #   New -> Blueprint -> pick this repo.
@@ -31,6 +33,8 @@ services:
       - key: MCP_WRITES
         value: bearer
       - key: ALLOW_RESET
+        # demo-only: this ephemeral instance may reset itself; prod (fly.toml)
+        # keeps ALLOW_RESET=false and never resets the live world.
         value: "true"
       # TOKEN_SECRET only needs 32+ characters; Render generates it.
       - key: TOKEN_SECRET

@@ -118,6 +118,10 @@ export function systemHealth(db, config, { deep = false } = {}) {
     counters: snapshot(),
   };
 
+  // A prod world must never accept resets; if it does, say so on the health
+  // surface instead of silently accepting it.
+  if (config.allowReset === true) health.warnings = ['reset_enabled'];
+
   // The MCP tool needs the detailed report; non-enumerable fields keep the
   // HTTP JSON exactly the shape the plan pins.
   Object.defineProperties(health, {
