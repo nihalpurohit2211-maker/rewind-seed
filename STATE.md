@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 4 | task: P4-02 done (committed 9da60cb), next: P4-03 | branch: program/v2 | head: 9da60cb | updated: 2026-11-30
+phase: 4 | task: P4-03 done (committed e947f1c), next: P4-04 | branch: program/v2 | head: e947f1c | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02"]
+inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -50,6 +50,8 @@ P3-13 8ed3654 2026-11-30 — MCP surface get_capabilities, list_incidents, get_i
 P3-14 4d83f66 2026-11-30 — test/arch.test.js rules 2 (control_events writes only in control.js/migrations) and 3 (handlers no direct control-plane writes); seam/06 rate limit fix for fresh token; test/s60-mcp-surface.test.js [LED-06 SEC-09]; npm test 188/188/0, npm run test:seam 12/12, mcp-smoke 4/4, golden ok, secret-scan clean, trace-check ok.
 P4-01 b142beb 2026-11-30 — Migration 0007 policies table (versioned by content hash); src/engine/policy.js default policy, risk rubric (PRD S11), modes, ensureDefaultPolicy/getPolicy/setPolicy audited via control events; incidents pin policy version; seed the default policy; test/s61-policy.test.js (6 tests); table count 16->17 (tests + GOLDEN/demo.txt, logged decision D23). Adds 0 new failures and 6 passing tests vs baseline.
 P4-02 9da60cb 2026-11-30 — src/engine/safety.js: pure deterministic evaluate(plan, context) returning outcome/checks/failed/policy_version/reasons; fourteen named checks (SAF-02) table-driven with one pass and one fail test each (test/s62-safety.test.js, 47 tests); mode x risk x evidence outcome matrix (SAF-03) using the deterministic risk rubric (SAF-01).
+
+P4-03 e947f1c 2026-11-30 — Migration 0006 (repair_plans) and 0008 (approvals); src/engine/approvals.js with storePlan/getPlan/approvePlan/rejectPlan/revisePlan: distinct approver, plan-hash match, 24h freshness TTL, approval recorded as a control event bound to plan_hash; extend incidents.js state machine; wire approve_plan/reject_plan/revise_plan MCP tools and RBAC/demo mappings; propose_plan now stores the plan.
 
 ## Failed-log
 (none)
