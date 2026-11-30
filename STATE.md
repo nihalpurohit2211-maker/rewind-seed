@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 4 | task: P4-12 done (committed 4632630), next: P4-13 | branch: program/v2 | head: 4632630 | updated: 2026-11-30
+phase: 4 | task: P4-13 done (committed b119b9b), next: P4-14 | branch: program/v2 | head: b119b9b | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08","P4-09","P4-10","P4-11","P4-12"]
+inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08","P4-09","P4-10","P4-11","P4-12","P4-13"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -68,6 +68,7 @@ P4-09 1dd4a7b 2026-11-30 — src/engine/escalate.js: escalateIncident durably es
 P4-10 47abd28 2026-11-30 — Migration 0012 (block_action_classes); src/engine/block.js: blockActionClass/isBlocked with stop-new/drain-queued; wire block check into gateway.write (blocked_by_policy refusal); block_action_class MCP tool and RBAC/demo mapping.
 P4-11 3cb74ad 2026-11-30 — Migration 0013 (c_communications/c_shipments pending-dispatch queues with kill_switch); B-05 kill switch stops irreversible dispatch before send.
 P4-12 4632630 2026-11-30 — test/s73-fault-matrix.test.js: one test per fault-matrix id (15 tests).
+P4-13 b119b9b 2026-11-30 — test/s74-concurrency.test.js: concurrent execute_plan → one effect + replays; stale_plan. 2 tests.
 
 ## Failed-log
 (none)
