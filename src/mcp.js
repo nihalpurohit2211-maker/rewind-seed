@@ -254,9 +254,51 @@ const TOOL_ROLES = new Map([
   ['reset_demo_data', new Set(['admin'])],
 ]);
 
+// Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).
+// Unauthenticated write calls map to these distinct principals.
+const DEMO_OPERATOR_PRINCIPAL = Object.freeze({
+  id: 'demo-operator',
+  name: 'Demo Operator',
+  role: 'operator',
+  active: true,
+  created_at: '2026-11-28T00:00:00.000Z',
+  last_used_at: null,
+});
+const DEMO_APPROVER_PRINCIPAL = Object.freeze({
+  id: 'demo-approver',
+  name: 'Demo Approver',
+  role: 'approver',
+  active: true,
+  created_at: '2026-11-28T00:00:00.000Z',
+  last_used_at: null,
+});
+
+// Tools that map to demo-operator in open mode.
+const DEMO_OPERATOR_TOOLS = new Set([
+  'propose_plan',
+  'execute_plan',
+  'quarantine_agent',
+  'release_agent',
+  'rollback_agent',
+  'run_scenario',
+  'reset_demo_data',
+]);
+
+// Tools that map to demo-approver in open mode.
+const DEMO_APPROVER_TOOLS = new Set([
+  'approve_plan',
+  'reject_plan',
+]);
+
 function allowedRoles(tool) {
   const roles = TOOL_ROLES.get(tool);
   return roles ? roles : new Set();
+}
+
+function demoPrincipalForTool(toolName) {
+  if (DEMO_OPERATOR_TOOLS.has(toolName)) return DEMO_OPERATOR_PRINCIPAL;
+  if (DEMO_APPROVER_TOOLS.has(toolName)) return DEMO_APPROVER_PRINCIPAL;
+  return undefined;
 }
 
 // `messages` is every JSON-RPC element in the request: one object, or every
@@ -264,6 +306,28 @@ function allowedRoles(tool) {
 // each write-tool element is authorised in turn and the first failure denies
 // the whole request before it reaches the handler.
 function authorize(req, pathSecret, config, db, messages) {
+  // MCP_AUTH_MODE=open: zero auth on ALL tools (demo). Map unauthenticated
+  // write calls to built-in demo-operator / demo-approver principals.
+  if (config.authMode === 'open') {
+    for (const message of messages) {
+      if (!message || typeof message !== 'object' || Array.isArray(message)) {
+        continue;
+      }
+      if (message.method !== 'tools/call') continue;
+
+      const toolName = message.params?.name;
+      if (!WRITE_TOOLS.has(toolName)) continue;
+
+      const principal = demoPrincipalForTool(toolName);
+      if (principal) {
+        // Attach open_hackathon_mode warning for downstream recording.
+        return { ok: true, principal, openHackathonMode: true };
+      }
+    }
+    return { ok: true };
+  }
+
+  // bearer mode (prod/lab): full RBAC with 401/403.
   if (config.writes !== 'bearer') return { ok: true };
 
   const header = req.headers.authorization;
@@ -597,6 +661,11 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     const emit = (parsed) => {
       if (parsed && parsed.result && !parsed.error) {
         parsed.result._meta = { request_id: requestId };
+        // Open hackathon mode warning (SEED Rules 1-6): record that this
+        // response was generated without caller authentication.
+        if (auth.openHackathonMode) {
+          parsed.result.warnings = ['open_hackathon_mode'];
+        }
       }
       res.writeHead(response.status, {
         'content-type': 'application/json',
