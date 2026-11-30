@@ -100,6 +100,12 @@ const num = (value) => {
   return new Intl.NumberFormat('en-IN').format(n);
 };
 
+// "1 write" / "3 writes" — a dashboard should not say "1 alerts".
+const plural = (count, singular, pluralWord = singular + 's') => {
+  const n = Number(count) || 0;
+  return num(n) + ' ' + (n === 1 ? singular : pluralWord);
+};
+
 function shortHash(hash) {
   const text = String(hash ?? '');
   if (!text) return '—';
