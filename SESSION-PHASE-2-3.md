@@ -4,8 +4,10 @@ Setup is committed: PRD v2, PLAN v2 (5 phases), AGENTS.md, STATE.md, PHASE1.md, 
 
 Start:
 1. `git status --short && git log --oneline -3 && cat STATE.md`
-2. Read `PHASE2.md` and `PHASE3.md` for the phase task tables and logs.
+2. Read `PHASE2.md` and `PHASE3.md` for task tables and logs.
 3. Continue from `STATE.md ## Now`.
+
+Run Phase 2 first, then Phase 3 one after another. Phase 3 cannot start until Phase 2's exit gate passes.
 
 ---
 
@@ -13,16 +15,16 @@ Start:
 
 **Entry gate:** Phase 1 exit green — `npm test` ≥109, `npm run test:seam` ≥10, `verify:all` green, secret-scan clean, `phases_done:[1]`.
 
-**Lanes (run in order within each lane; lanes A→C→D):**
-- Lane A: P2-01 → P2-02 → P2-03 → P2-04 (sequential)
+**Lanes (sequential within lane; lanes A → C → D):**
+- Lane A: P2-01 → P2-02 → P2-03 → P2-04
 - Lane B: P2-06, P2-07, P2-08 (after P2-03)
 - Lane C: P2-05 (after P2-04 and P2-10)
 - Lane D: P2-09, P2-10, P2-11 (after P2-03)
-- P2-12 runs after all others in its phase
+- P2-12 runs last
 
 **Tasks:**
 - **P2-01** (S) — Migration 0004: `principals` (id, name, role, token_hash, active, created_at, last_used_at), `request_log` (request_id, principal_id, tool, first_seq, last_seq, ts). Bootstrap admin principal from `ADMIN_TOKEN`. Gate: `npm test` · `npm run mcp-smoke`.
-- **P2-02** (M) — `src/principals.js` (create, list, rotate, deactivate, authenticate) + `scripts/principals.mjs` CLI. Hash tokens with existing `tokens.js`. Role validated against four roles. Gate: `npm test` · `npm run mcp-smoke`.
+- **P2-02** (M) — `src/principals.js` (create, list, rotate, deactivate, authenticate) + `scripts/principals.mjs` CLI. Hash tokens with `tokens.js`. Role validated against four roles. Gate: `npm test` · `npm run mcp-smoke`.
 - **P2-03** (M) — Refactor `authorize` in `src/mcp.js`: token → principal (header or path), tool × role deny-by-default matrix, typed denials, element-wise batch check preserved, five legacy write tools keep 401 / `-32001`. Gate: matrix test · `seam/04` green · `npm test` · `npm run golden-check`.
 - **P2-04** (M) — Populate `request_log`: capture ledger head before/after each `tools/call`; add `principal_id` and `request_id` to `get_action_log` rows (additive only when optional inputs supplied, per D20). Gate: two principals act → distinct attribution.
 - **P2-05** (M) — System actors `AG-REPAIR`/`AG-CONTROL` derived from server secret at boot; add `agents.status` to writable allowlist; route `quarantine_agent`/`release_agent` through `gateway.write`. Gate: `get_action_log` shows status change; `verify-chain` OK; golden v1 unchanged.
@@ -53,7 +55,7 @@ Start:
 **Tasks:**
 - **P3-01** (S) — Characterise write paths: are incidents and alerts written inside `gateway.write`? Record finding in `STATE.md` (A4). Characterisation tests first.
 - **P3-02** (M) — Migration 0005: `control_events` (+ append-only triggers), additive `incidents` columns, `scan_runs`, `integration_events`, `evidence_items`. Migrations 0001–0003 untouched. Gate: `npm test`.
-- **P3-03** (M) — `src/control.js`: sole writer of `control_events`; canonical JSON; `hash = sha256(canonical(event) + prev_hash)`; `scripts/verify-control-chain.mjs` (no `src/` import); `seam/07-control-tamper.seam.mjs` mirroring seam S2. Gate: tamper at event N reported at N.
+- **P3-03** (M) — `src/control.js`: sole writer of `control_events`; canonical JSON; `hash = sha256(canonical(event) + prev_hash)`; `scripts/verify-control-chain.mjs` (no `src/` import); `seam/07-control-tamper.seam.mjs`. Gate: tamper at event N reported at N.
 - **P3-04** (M) — `src/engine/incidents.js`: PRD §12 state machine, guards, `illegal_transition`; create incident at alert-open inside gateway transaction as derived state; `fault_key` = (alert, `first_bad_seq`); one control event per transition. Gate: exhaustive state × event matrix; f1 ledger rows unchanged (seq 10–28).
 - **P3-05** (M) — `src/engine/evidence.js`: `ledgerToEnvelope`, idempotent ingest on (source_system, source_event_id), stale/duplicate rejection, `unknown` marking, evidence states; authority map in `src/domains/invoice.js`. Gate: `npm test`.
 - **P3-06** (M) — `src/domains/index.js`: interface and invoice pack wrapping existing rules, repair and attribution with no behaviour change; rules versioned `id@v`. Gate: `test/s04`, `s06`, `s07` unchanged.
@@ -81,6 +83,6 @@ Start:
 - Two failed approaches on one task → mark `BLOCKED`, skip dependants, continue. A BLOCKED P0 task → stop and report `STATE.md`.
 - Ask no questions; defaults are in PRD §17 and `STATE.md ## Human`.
 
-**Human gate H2** (start of Phase 3): confirm or override D1–D19 defaults. Log `ASSUMED` if silent; skip for now, continue with P3 tasks.
+**Human gate H2** (start of Phase 3): confirm or override D1–D19 defaults. Log `ASSUMED` if silent; skip for now, continue.
 
 Print only: task id, gate result with counts, commit sha, next task.

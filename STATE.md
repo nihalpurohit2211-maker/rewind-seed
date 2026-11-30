@@ -55,6 +55,7 @@ D16 ASSUMED Default autonomy: plan_only in prod, controlled_recovery in the Lab.
 D17 ASSUMED Judging contract comes from the human; defaults and provisional tool names until then.
 D18 ASSUMED Primary buyer: judge first, operator second.
 D19 ASSUMED Adopt the control-plane chain (second chain for decisions).
+D20 LOGGED Migration 0004 adds `principals` and `request_log` tables, so the demo transcript table count moves 10 → 12 (GOLDEN/demo.txt and test/s13 updated). Ledger seqs and the hash chain are unchanged; golden v1 retained for the orchestrated flow per D15.
 
 ## Deferred
 (none — P2 cut-line items are logged here as tasks are reached)

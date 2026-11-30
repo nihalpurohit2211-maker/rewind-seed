@@ -50,7 +50,7 @@ test('S3.1: graceful restart preserves the whole world', async () => {
     assert.equal(healthBefore.ledger.head_hash.length, 64);
     assert.equal(healthBefore.ledger.intact, true);
     assert.equal(healthBefore.db.journal_mode, 'wal');
-    assert.equal(healthBefore.schema_version, 3);
+    assert.equal(healthBefore.schema_version, 4);
 
     const logBefore = (await call(h, 'get_action_log')).entries;
     assert.equal(logBefore.length, 32);
