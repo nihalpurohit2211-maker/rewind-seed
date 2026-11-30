@@ -72,6 +72,29 @@ test('arch rule 3: handlers perform no direct control-plane table writes [LED-06
   assert.equal(CONTROL_TABLE_WRITE.test(toolsText), false, 'tools handlers must not write control-plane tables directly');
 });
 
+// Planner and escalation modules must not import execute or gateway, so the
+// control plane (decisions) is strictly separated from the write path.
+const NO_EXECUTE_GATEWAY = /from ['"]\.\.\/engine\/execute['"]|from ['"]\.\.\/gateway['"]/;
+
+test('arch rule 4: planner and escalation modules do not import execute or gateway', () => {
+  const allowed = new Set(['src/engine/plan.js', 'src/engine/escalate.js']);
+  const violations = [];
+  for (const f of srcFiles) {
+    const rel = f.replace(root, '').replace(/\\/g, '/');
+    if (!allowed.has(rel)) continue;
+    const text = readFileSync(f, 'utf8');
+    if (NO_EXECUTE_GATEWAY.test(text)) {
+      violations.push(rel);
+    }
+  }
+  assert.deepEqual(violations, [], `planner/escalate imports execute or gateway: ${violations.join(', ')}`);
+});
+
+test('arch rule 5: safety module does not import execute or gateway', () => {
+  const safetyText = readFileSync(join(root, 'src/engine/safety.js'), 'utf8');
+  assert.equal(NO_EXECUTE_GATEWAY.test(safetyText), false, 'safety module must not import execute or gateway');
+});
+
 test('arch rule 6: handlers perform no direct SQL writes [LED-01]', () => {
   const toolsText = readFileSync(join(root, 'src/tools.js'), 'utf8');
   assert.equal(WORLD_WRITE.test(toolsText), false, 'tools handlers must not write SQL directly');
