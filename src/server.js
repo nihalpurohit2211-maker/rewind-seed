@@ -40,12 +40,25 @@ export async function start(env = process.env, options = {}) {
 
   const config = loadConfig(merged);
 
+  // Production refuses to start with reset or fault injection enabled, so a
+  // production operator can never accidentally run a resettable or faultable
+  // instance (SEC-02, P2-10).
+  if (config.env === 'production' && (config.allowReset || config.allowFaults)) {
+    throw new Error(
+      'server: production refuses to start with ALLOW_RESET or ALLOW_FAULTS enabled'
+    );
+  }
+
   if (config.dbPath !== ':memory:') {
     mkdirSync(dirname(config.dbPath), { recursive: true });
   }
 
   const db = open(config.dbPath, config);
-  await seed(db);
+  await seed(db, {
+    profile: config.profile,
+    tokenSecret: config.tokenSecret,
+    adminToken: config.adminToken,
+  });
 
   const app = createApp({ db, config, onShutdown: options.onShutdown });
 

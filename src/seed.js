@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -68,12 +69,15 @@ const SEED_EVENTS = [
 // The seed body is fully synchronous. `seedSync` exists so resetWorld can run
 // it inside its own transaction: a throw must roll the reset back, and an async
 // function would turn a throw into a rejected promise the transaction never sees.
-export function seedSync(db) {
+export function seedSync(db, { profile = 'demo', tokenSecret, adminToken } = {}) {
   // Spec §3 note: idempotency is decided by the ledger. If any event has been
   // recorded, the world is already seeded; change nothing.
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM ledger').get();
   if (n > 0) {
     return { seeded: false, rows: 0 };
+  }
+  if (profile === 'none') {
+    return seedNone(db, { tokenSecret, adminToken });
   }
 
   const insertAgent = db.prepare(
@@ -137,8 +141,36 @@ export function seedSync(db) {
   return { seeded: true, rows };
 }
 
-export async function seed(db) {
-  return seedSync(db);
+// The 'none' profile seeds only the bootstrap principal and system actors,
+// with tokens derived from the server secret (no fixture literals, no world
+// data, no ledger events). Migration 0004 already bootstraps the admin
+// principal from ADMIN_TOKEN; this is idempotent.
+function seedNone(db, { tokenSecret, adminToken } = {}) {
+  const now = new Date().toISOString();
+  const insertPrincipal = db.prepare(
+    `INSERT OR IGNORE INTO principals (id, name, role, token_hash, active, created_at, last_used_at)
+     VALUES (?, ?, ?, ?, 1, ?, NULL)`
+  );
+  if (adminToken && tokenSecret) {
+    insertPrincipal.run('admin', 'admin', 'admin', hashToken(adminToken, tokenSecret), now);
+  }
+  if (tokenSecret) {
+    for (const actor of ['AG-REPAIR', 'AG-CONTROL']) {
+      const token = systemActorToken(actor, tokenSecret);
+      insertPrincipal.run(actor, actor, 'system', hashToken(token, tokenSecret), now);
+    }
+  }
+  const rows = db.prepare('SELECT COUNT(*) AS n FROM principals').get().n;
+  return { seeded: true, rows };
+}
+
+// Derive a system-actor token from the server secret, never a source literal.
+function systemActorToken(actorId, tokenSecret) {
+  return createHmac('sha256', tokenSecret).update(`rewind-system-actor:${actorId}`).digest('hex');
+}
+
+export async function seed(db, options = {}) {
+  return seedSync(db, options);
 }
 
 const isMain =

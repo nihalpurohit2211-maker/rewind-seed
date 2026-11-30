@@ -47,7 +47,6 @@ function isAllowed(path) {
   // Historical v1 docs: not live secrets; AGENTS.md forbids editing them.
   if (matchGlob(p, 'docs/archive/**')) return true;
   // Skipped entirely.
-  if (p === 'package-lock.json') return true;
   if (matchGlob(p, 'GOLDEN/**')) return true;
   if (p === 'baseline.json') return true; // hash fields only
   return false;

@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 2 | task: P2-09 | branch: program/v2 | head: 2af1442 | updated: 2026-11-30
+phase: 2 | task: P2-10 | branch: program/v2 | head: bf595ad | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
@@ -26,6 +26,7 @@ P2-01 84523c2 2026-11-30 — Migration 0004 principals + request_log; schema v4,
 P2-02 5e9347d 2026-11-30 — src/principals.js (create/list/rotate/deactivate/authenticate, role validated against observer|operator|approver|admin, tokens hashed via tokens.js) + scripts/principals.mjs CLI; npm test 130/130/0, mcp-smoke 4/4 [SEC-03].
 P2-03 59c0226 2026-11-30 — authorize in src/mcp.js: token -> principal (header Bearer or /mcp/<token>), tool x role deny-by-default matrix (observer/operator/approver/admin), typed denials (missing_principal/unknown_principal/no_permission) all 401/-32001, element-wise batch check preserved, five legacy write tools keep 401/-32001; new test/s32-authorize-matrix.test.js [SEC-04]; npm test 131/131/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 P2-04 2af1442 2026-11-30 — request_log populated on each write tools/call (ledger head before/after, principal_id, request_id); get_action_log rows carry additive principal_id/request_id via request_log span join; request_log limited to write tools, principal_id nullable; test/s34-request-log.test.js proves two principals act → distinct attribution [SEC-03 OPS-01]; npm test 133/133/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
+P2-09 bf595ad 2026-11-30 — src/rate-limit.js token bucket with injectable clock, per principal (bearer token) with client-IP fallback, per-profile limits (demo generous, production stricter), typed rate_limited (HTTP 429 / JSON-RPC -32002) enforced in mcp.js before authorisation; test/s35-rate-limit.test.js [SEC-09]; npm test 136/136/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 
 ## Failed-log
 (none)

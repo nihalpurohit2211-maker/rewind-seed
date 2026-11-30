@@ -16,8 +16,8 @@
 | P2-06 | S | TODO | legacy call byte-identical | P2-03 |
 | P2-07 | S | TODO | `npm test` · `npm run golden-check` · `npm run mcp-smoke` | P2-03 |
 | P2-08 | S | TODO | `npm test` | P2-03 |
-| P2-09 | M | IN_PROGRESS | `npm test` | P2-10 |
-| P2-10 | S | TODO | `npm test` · `npm run golden-check` | P2-01 (parallel with P2-03) |
+| P2-09 | M | DONE | `npm test` | P2-10 |
+| P2-10 | S | IN_PROGRESS | `npm test` · `npm run golden-check` | P2-01 (parallel with P2-03) |
 | P2-11 | S | TODO | `npm test` | (standalone) |
 | P2-12 | M | TODO | `npm run test:seam` · `npm test` · trace report | P2-01…P2-11 |
 
@@ -26,3 +26,5 @@ Append one line per completed task: `<id> <sha> <done>`.
 P2-01 84523c2 done
 P2-02 5e9347d done
 P2-03 59c0226 done
+P2-04 2af1442 done
+P2-09 bf595ad done

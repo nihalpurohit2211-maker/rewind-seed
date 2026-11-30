@@ -43,10 +43,14 @@ export function loadConfig(env = process.env) {
   if (writes === 'bearer' && !/^[A-Za-z0-9_-]{16,}$/.test(adminToken)) errors.push('ADMIN_TOKEN must be 16+ chars of [A-Za-z0-9_-] when MCP_WRITES=bearer');
   const logLevel = env.LOG_LEVEL || 'info';
   if (!['debug', 'info', 'warn', 'error'].includes(logLevel)) errors.push('LOG_LEVEL must be debug|info|warn|error');
+  const profile = env.REWIND_PROFILE || 'demo';
+  if (!['demo', 'none'].includes(profile)) errors.push('REWIND_PROFILE must be demo|none');
+  const allowReset = bool(env.ALLOW_RESET, !prod);
+  const allowFaults = bool(env.ALLOW_FAULTS, !prod);
   if (errors.length) throw new Error('config: ' + errors.join('; '));
   const dbPath = env.DB_PATH || './data/world.db';
   return Object.freeze({ env: rewindEnv, host: env.HOST || '127.0.0.1', port, dbPath,
     archiveDir: env.ARCHIVE_DIR || join(dirname(dbPath), 'archive'), logLevel, tokenSecret, adminToken, writes,
-    allowReset: bool(env.ALLOW_RESET, !prod), busyTimeoutMs: Number(env.BUSY_TIMEOUT_MS || 5000),
+    profile, allowReset, allowFaults, busyTimeoutMs: Number(env.BUSY_TIMEOUT_MS || 5000),
     shutdownGraceMs: Number(env.SHUTDOWN_GRACE_MS || 10000) });
 }
