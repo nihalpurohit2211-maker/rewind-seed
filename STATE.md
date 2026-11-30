@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 5 | task: P5-04 done (committed ade64ac), next: P5-05 | branch: program/v2 | head: ade64ac | updated: 2026-11-30
+phase: 5 | task: P5-05 done (committed 2b5e277), next: P5-06 | branch: program/v2 | head: 2b5e277 | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08","P4-09","P4-10","P4-11","P4-12","P4-13","P4-14"]
@@ -74,6 +74,7 @@ P5-01 3fdc649 2026-11-30 — GOLDEN/tools-list.json: 25 tools with names, descri
 P5-02 eb1d98f 2026-11-30 — test/s75-fuzz.test.js: seeded fuzz robustness (malformed names, fields, entities, oversize, negative/zero values, repeats, unknown incident id); typed errors, no crashes, chain integrity. 9 tests.
 P5-03 58eb5e4 2026-11-30 — test/s76-adversarial.test.js: hidden variants from HIDDEN_SEED; M2-M8 scoring and thresholds enforced. 7 tests.
 P5-04 ade64ac 2026-11-30 — test/s77-benchmark.test.js: compares 6 recovery approaches; generates reports/benchmark.md; shows Rewind preserves all writes, corrects fault, preserves payment, maintains chain integrity. 1 test.
+P5-05 2b5e277 2026-11-30 — src/engine/planner.js: DeterministicPlanner (default), ReplayPlanner, LlmPlanner (PLANNER=llm, off); schema-constrained, evidence ids only; createPlanner factory. test/s78-planner.test.js: 8 tests.
 
 ## Failed-log
 (none)
