@@ -1,0 +1,25 @@
+# Phase 2 Log — Identity, accountability, ledgered control
+
+## Status
+- Phase: 2 | Current task: P2-01 | Next available: P2-01
+- Branch: `program/v2` | Head: (merge of Phase 1 exit, recorded in STATE.md)
+- Entry gate: Phase 1 exit green — `npm test` ≥109, `npm run test:seam` ≥10, `verify:all` green, secret-scan clean
+
+## Tasks
+| ID | Size | Status | Gate | Depends |
+|---|---|---|---|---|
+| P2-01 | S | TODO | `npm test` · `npm run mcp-smoke` | Phase 1 exit |
+| P2-02 | M | TODO | `npm test` · `npm run mcp-smoke` | P2-01 |
+| P2-03 | M | TODO | matrix test · `seam/04` green · `npm test` · `npm run golden-check` | P2-01 (WP2-A) |
+| P2-04 | M | TODO | two principals act → distinct attribution | P2-03 (WP2-B) |
+| P2-05 | M | TODO | `get_action_log` shows status change; `verify-chain` OK; golden v1 unchanged | P2-04 (WP2-E2 needs WP2-B + WP2-E1) |
+| P2-06 | S | TODO | legacy call byte-identical | P2-03 |
+| P2-07 | S | TODO | `npm test` · `npm run golden-check` · `npm run mcp-smoke` | P2-03 |
+| P2-08 | S | TODO | `npm test` | P2-03 |
+| P2-09 | M | TODO | `npm test` | P2-10 |
+| P2-10 | S | TODO | `npm test` · `npm run golden-check` | P2-01 (parallel with P2-03) |
+| P2-11 | S | TODO | `npm test` | (standalone) |
+| P2-12 | M | TODO | `npm run test:seam` · `npm test` · trace report | P2-01…P2-11 |
+
+## Log
+Append one line per completed task: `<id> <sha> <done>`.

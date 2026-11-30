@@ -12,6 +12,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
+      - run: node scripts/secret-scan.mjs
       - run: npm run verify:all
       - run: node scripts/check-docs.mjs
       - run: node scripts/preflight.mjs
