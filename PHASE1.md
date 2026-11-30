@@ -1,9 +1,9 @@
 # Phase 1 Log — Secure, freeze, align
 
 ## Status
-- Phase: 1 | Current task: P1-08 | Next available: P1-08
+- Phase: 1 | Current task: P1-09 | Next available: P1-09
 - Branch: `program/v2` | Head: `51f0bc7`
-- Baseline verified: `npm test` 112/112/0, `npm run test:seam` 10/10 (clean env)
+- Baseline verified: `npm test` 123/123/0, `npm run test:seam` 10/10 (clean env)
 
 ## Tasks
 | ID | Status | Gate | Notes |
@@ -15,7 +15,7 @@
 | P1-05 | DONE | baseline.json committed; baseline-floor.mjs green; preflight floor 109 | baseline floor recorded, floor script green |
 | P1-06 | DONE | test/s31 green 8/8 | Name every Legacy Contract assertion |
 | P1-07 | DONE | s17 f3 15/1/1/0 over window 17 passes 3/3 | Assert `15/1/1/0` over window 17 |
-| P1-08 | TODO | f1 receipt hash unchanged; `test/s16` green | Receipt edge holes fixed |
+| P1-08 | DONE | test/s16 9/9 green; f1 receipt hash + 32 rows unchanged | Receipt edge holes fixed: typed invalid_range, window_anchored, window_rows/rows_examined |
 | P1-09 | PARTIAL | Docs check green | v1 archived; HISTORICAL banner + README authority order owed |
 | P1-10 | TODO | `test/s22` green; new tests | Health status block `{service, business, evidence}` |
 | P1-11 | DONE | Every D1–D19 has a line | Written as `ASSUMED` in `STATE.md` |
@@ -30,3 +30,4 @@ P1-04 726f427 done
 P1-05 c46f3d8 done
 P1-06 51f0bc7 done
 P1-07 confirmed done
+P1-08 in progress (not yet committed)

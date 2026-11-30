@@ -103,3 +103,64 @@ test('mint and verify agree on a valid full window', async (t) => {
   assert.equal(result.rows, 32);
   assert.equal(result.window, 32);
 });
+
+test('from > to throws typed invalid_range', async (t) => {
+  const db = await freshRepaired();
+  t.after(() => db.close());
+
+  let err;
+  try {
+    mintReceipt(db, { from_seq: 20, to_seq: 5 });
+    err = null;
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, 'mintReceipt must throw for inverted window');
+  assert.equal(err.code, 'invalid_range');
+  assert.match(err.message, /20\.\.5/);
+
+  try {
+    verifyReceipt(db, 20, 5);
+    err = null;
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, 'verifyReceipt must throw for inverted window');
+  assert.equal(err.code, 'invalid_range');
+  assert.match(err.message, /20\.\.5/);
+});
+
+test('window_anchored false when predecessor absent', async (t) => {
+  const db = await freshScenario();
+  t.after(() => db.close());
+
+  // Remove the predecessor of seq 11 so the window 11..20 is unanchored.
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_delete');
+  db.prepare('DELETE FROM ledger WHERE seq = 10').run();
+
+  const result = verifyReceipt(db, 11, 20);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.window_anchored, false);
+});
+
+test('failure output includes window_rows and rows_examined', async (t) => {
+  const db = await freshRepaired();
+  t.after(() => db.close());
+
+  db.exec('DROP TRIGGER IF EXISTS ledger_no_update');
+  db.prepare("UPDATE ledger SET new = '999999' WHERE seq = 12").run();
+
+  const result = verifyReceipt(db, 1, 32);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.first_bad_seq, 12);
+  assert.equal(result.window_rows, 32);
+  assert.equal(result.rows_examined, 12);
+
+  const okResult = verifyReceipt(db, 1, 11);
+  assert.equal(okResult.ok, true);
+  assert.equal(okResult.window_rows, 11);
+  assert.equal(okResult.rows_examined, 11);
+});

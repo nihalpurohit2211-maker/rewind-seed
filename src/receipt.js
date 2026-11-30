@@ -32,7 +32,9 @@ function assertWindow(db, from, to) {
     to <= head;
 
   if (!valid) {
-    throw new Error(`receipt: invalid window ${from}..${to}`);
+    const err = new Error(`receipt: invalid window ${from}..${to}`);
+    err.code = 'invalid_range';
+    throw err;
   }
 }
 
@@ -54,11 +56,13 @@ function walkChain(db, fromSeq, toSeq) {
   // predecessor is absent the chain is already broken at the window's first
   // row (the null baseline can never match a stored prev_hash).
   let baseline = null;
+  let anchored = true;
   if (fromSeq > 1) {
     const prev = db
       .prepare('SELECT hash FROM ledger WHERE seq = ?')
       .get(fromSeq - 1);
-    baseline = prev ? prev.hash : null;
+    if (prev) baseline = prev.hash;
+    else anchored = false;
   }
 
   let checked = 0;
@@ -67,14 +71,14 @@ function walkChain(db, fromSeq, toSeq) {
 
     // A gap in the window is a break: the chain is no longer contiguous.
     if (!row) {
-      return { ok: false, verified, checked, first_bad_seq: seq };
+      return { ok: false, verified, checked, anchored, first_bad_seq: seq };
     }
 
     checked += 1;
 
     // 1. The stored hash must equal a fresh recomputation from the columns.
     if (computeRowHash(row) !== row.hash) {
-      return { ok: false, verified, checked, first_bad_seq: seq };
+      return { ok: false, verified, checked, anchored, first_bad_seq: seq };
     }
 
     // 2. The prev_hash link must point at the previous row's hash.
@@ -86,12 +90,12 @@ function walkChain(db, fromSeq, toSeq) {
         : verified[verified.length - 1].hash;
 
     if (row.prev_hash !== expectedPrev) {
-      return { ok: false, verified, checked, first_bad_seq: seq };
+      return { ok: false, verified, checked, anchored, first_bad_seq: seq };
     }
     verified.push(row);
   }
 
-  return { ok: true, verified, checked };
+  return { ok: true, verified, checked, anchored };
 }
 
 /**
@@ -134,22 +138,21 @@ export function verifyReceipt(db, from, to) {
   const walk = walkChain(db, from, to);
   const window = to - from + 1;
 
-  const result = walk.ok
+  const base = walk.ok
     ? { ok: true, rows: walk.verified.length }
-    : {
-        ok: false,
-        rows: walk.checked,
-        first_bad_seq: walk.first_bad_seq,
-      };
+    : { ok: false, rows: walk.checked, first_bad_seq: walk.first_bad_seq };
 
-  // `window` stays non-enumerable so the existing deep-equal contract in
-  // test/s08 ({ ok, rows }) is preserved while callers can still read it.
-  Object.defineProperty(result, 'window', {
-    value: window,
-    enumerable: false,
+  // `window`, `window_anchored`, `window_rows` and `rows_examined` stay
+  // non-enumerable so the existing deep-equal contract ({ ok, rows }) is
+  // preserved while callers can still read them.
+  Object.defineProperties(base, {
+    window: { value: window, enumerable: false },
+    window_anchored: { value: walk.anchored, enumerable: false },
+    window_rows: { value: window, enumerable: false },
+    rows_examined: { value: walk.checked, enumerable: false },
   });
 
-  return result;
+  return base;
 }
 
 // A ledger this large is not walked on demand; the health check reports that
