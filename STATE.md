@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 2 | task: P2-12 | branch: program/v2 | head: e00d75e | updated: 2026-11-30
+phase: 3 | task: P3-01 | branch: program/v2 | head: 9697c3a | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11"]
+inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -33,6 +33,8 @@ P2-06 a526d34 2026-11-30 — get_action_log cursor pagination (after_seq, limit 
 P2-07 cc9f097 2026-11-30 — X-Request-Id (validated [A-Za-z0-9_-]{8,64} or generated) echoed as response header and in _meta.request_id on every tools/call result (additive), logged per call; test/s40-request-id.test.js [OPS-01]; npm test 145/145/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 P2-08 c4a885f 2026-11-30 — src/log.js redacts bearer values and /mcp/<secret> path secrets in log output (key- and value-based); MCP_PATH_TOKEN flag (off by default, on outside production / opted in via flag); pathTokenAllowed() predicate; mcp.js path-secret auth gated on pathTokenAllowed(); test/s42-redaction.test.js [SEC-07 D14]; npm test 148/148/0, mcp-smoke 4/4, golden ok, secret-scan clean, seam/04 2/2.
 P2-11 e00d75e 2026-11-30 — test/arch.test.js v1: rule 1 (ledger writes only in gateway + migrations), rule 6 (handlers no direct SQL writes), rule 7 stub [LED-01]; npm test 151/151/0.
+P2-12 9697c3a 2026-11-30 — seam/06-principals.seam.mjs (principal CRUD/rotation, RBAC matrix, batch smuggling, inactive principal, distinct attribution, pagination, rate limit), test/s43-principal-crud.test.js, reset re-bootstraps the admin principal after a reset so seam/05's admin bearer keeps working; npm test 153/153/0, npm run test:seam 12/12, mcp-smoke 4/4, golden ok, secret-scan clean, trace-check ok.
+Phase 2 exit gate GREEN: baseline floor, golden-check v1, mcp-smoke, seam/04 + seam/06, trace-check, verify:all, secret-scan — all pass. phases_done now covers P1 and P2.
 
 ## Failed-log
 (none)
