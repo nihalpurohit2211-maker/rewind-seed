@@ -1,8 +1,8 @@
 # Phase 1 Log — Secure, freeze, align
 
 ## Status
-- Phase: 1 | Current task: P1-13 | Next available: P1-13
-- Branch: `program/v2` | Head: `8cc664f`
+- Phase: 1 | Current task: complete | Next available: none
+- Branch: `program/v2` | Head: `8e9aca4`
 - Baseline verified: `npm test` 130/130/0, `npm run test:seam` 10/10 (clean env)
 
 ## Tasks
@@ -33,4 +33,4 @@ P1-07 confirmed done
 P1-08 4de0c6e done
 P1-09 1c51bf7 done
 P1-10 8cc664f done
-P1-13 in progress (not yet committed)
+P1-13 8e9aca4 done
