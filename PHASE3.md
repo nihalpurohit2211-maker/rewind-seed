@@ -1,15 +1,15 @@
 # Phase 3 Log — Incident spine (no business writes)
 
 ## Status
-- Phase: 3 | Current task: P3-01 | Next available: P3-01
+- Phase: 3 | Current task: P3-02 | Next available: P3-02
 - Branch: `program/v2` | Head: (merge of Phase 2 exit, recorded in STATE.md)
 - Entry gate: Phase 2 exit green — `npm test` ≥109, `npm run test:seam` ≥10, golden-check v1, `verify:all`, secret-scan, `phases_done:[1,2]`
 
 ## Tasks
 | ID | Size | Status | Gate | Depends |
 |---|---|---|---|---|
-| P3-01 | S | TODO | Characterisation finding recorded in STATE.md | Phase 2 exit |
-| P3-02 | M | TODO | `npm test` · migrations 0001–0003 checksums unchanged | P3-01 |
+| P3-01 | S | DONE | Characterisation finding recorded in STATE.md | Phase 2 exit |
+| P3-02 | M | IN_PROGRESS | `npm test` · migrations 0001–0003 checksums unchanged | P3-01 |
 | P3-03 | M | TODO | `scripts/verify-control-chain.mjs`; tamper at event N reported at N; seam 07 | P3-02 |
 | P3-04 | M | TODO | exhaustive state × event matrix; f1 ledger rows unchanged (seq 10–28) | P3-03 |
 | P3-05 | M | TODO | ledgerToEnvelope round-trip; idempotent ingest on (source_system, source_event_id) | P3-02 |
