@@ -24,11 +24,11 @@ function userTables(db) {
     .map((r) => r.name);
 }
 
-test('fresh file database migrates to the last migration and has 21 tables', () => {
+test('fresh file database migrates to the last migration and has 22 tables', () => {
   const db = open(join(dir, 'fresh.db'));
   try {
     assert.equal(db.pragma('user_version', { simple: true }), LATEST);
-    assert.equal(userTables(db).length, 21);
+    assert.equal(userTables(db).length, 22);
   } finally {
     db.close();
   }

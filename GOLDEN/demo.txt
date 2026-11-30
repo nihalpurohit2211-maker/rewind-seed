@@ -1,5 +1,5 @@
 REWIND — demo transcript
-world: Lumen Supply Co. · 21 tables · fault seeded at seq 10
+world: Lumen Supply Co. · 22 tables · fault seeded at seq 10
 ------------------------------------------------------------
 world Lumen Supply Co. · 20 tables · seed 9 rows · scenario 19 writes
 1. HEALTH
