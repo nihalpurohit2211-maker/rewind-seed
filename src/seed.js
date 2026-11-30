@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { open } from './db.js';
 import { write } from './gateway.js';
 import { hashToken } from './tokens.js';
+import { ensureDefaultPolicy } from './engine/policy.js';
 import { DEV_SECRET } from './config.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -140,6 +141,9 @@ export function seedSync(db, { profile = 'demo', tokenSecret, adminToken } = {})
       { at: FIXED_AT }
     );
   }
+
+  // Seed the default recovery policy (content-hash versioned, audited).
+  ensureDefaultPolicy(db);
 
   const rows = db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n;
   return { seeded: true, rows };

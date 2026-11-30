@@ -83,6 +83,7 @@ function insertIncident(db, {
   actorRole,
   parentIncidentId,
   at,
+  policyVersion,
 }) {
   db.prepare(
     `INSERT INTO incidents
@@ -102,7 +103,7 @@ function insertIncident(db, {
     state,
     parentIncidentId || null,
     faultKeyValue,
-    null,
+    policyVersion || null,
     null,
     openedSeq,
     null,
@@ -127,6 +128,7 @@ export function createIncident(db, {
   at,
   parentIncidentId,
   id,
+  policyVersion,
 } = {}) {
   const incidentId = id || `INC-${alertId}`;
   const state = 'open';
@@ -144,6 +146,7 @@ export function createIncident(db, {
     actorRole,
     parentIncidentId,
     at: now,
+    policyVersion,
   });
 
   const controlEvent = appendControlEvent(db, {
