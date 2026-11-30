@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 4 | task: P4-08 done (committed 85858a7), next: P4-09 | branch: program/v2 | head: 85858a7 | updated: 2026-11-30
+phase: 4 | task: P4-09 done (committed 1dd4a7b), next: P4-10 | branch: program/v2 | head: 1dd4a7b | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08"]
+inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06","P4-07","P4-08","P4-09"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -64,6 +64,7 @@ P5-06 (console) 08be6cf 2026-11-30 — src/console.js: no-build read-only operat
 P4-06 37737c2 2026-11-30 — src/engine/verify.js: independent re-read verify_incident [VER-01 VER-02]; does not import execute (arch rule 5). Checks chain integrity, rule invariants, no duplicates, later writes preserved, postconditions. Outcomes: verified, partially_verified, failed, unknown.
 P4-07 6151552 2026-11-30 — recovery_receipts on migration 0008; src/engine/receipt2.js receipt v2 mint/get with ledger+control range hashes, plan hash, approver, policy/rule versions, evidence refs, actions/results, verification result, preserved ops, external-effect classes, remaining risks, compensation wording guard; scripts/verify-receipt.mjs offline verifier (no src/ import); v1 receipt unchanged at 32 rows.
 P4-08 85858a7 2026-11-30 — Migration 0011 (recovery_attempts); src/engine/failure.js forced-failure hook, checkLoopLimits (3/incident, 2/action), recordAttempt persisted first, executeWithFailurePath transitions executing→reconciling→planned on failure.
+P4-09 1dd4a7b 2026-11-30 — src/engine/escalate.js: escalateIncident durably escalates incident with owner + next step; ESC-01 package schema; never auto-resolved by silence; cannot execute or grant permission; does not import execute or gateway. Wire escalate_incident MCP tool and RBAC/demo mapping.
 
 ## Failed-log
 (none)
