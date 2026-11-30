@@ -39,6 +39,7 @@ import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
 import { authenticatePrincipal } from './principals.js';
 import { tokenBucket, rateLimitConfig } from './rate-limit.js';
+import { pathTokenAllowed } from './log.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
@@ -271,7 +272,7 @@ function authorize(req, pathSecret, config, db, messages) {
     hasHeader && header.startsWith('Bearer ')
       ? header.slice('Bearer '.length)
       : undefined;
-  const hasPath = typeof pathSecret === 'string' && pathSecret.length > 0;
+  const hasPath = typeof pathSecret === 'string' && pathSecret.length > 0 && pathTokenAllowed();
 
   const token = bearer !== undefined ? bearer : hasPath ? pathSecret : undefined;
   const tokenPresented = token !== undefined;
