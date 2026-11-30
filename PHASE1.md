@@ -24,3 +24,4 @@
 
 ## Log
 Append one line per completed task: `<id> <sha> <done>`.
+P1-02 cf5913e done
