@@ -1,7 +1,7 @@
 # STATE
 
 ## Now
-phase: 3 | task: P3-04 | branch: program/v2 | head: 9740095 | updated: 2026-11-30
+phase: 3 | task: P3-05 | branch: program/v2 | head: 53f997f | updated: 2026-11-30
 
 ## Baseline floor
 inproc: 130 | seam: 10 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12"]
@@ -37,6 +37,7 @@ P2-12 9697c3a 2026-11-30 — seam/06-principals.seam.mjs (principal CRUD/rotatio
 P3-01 eeed23c 2026-11-30 — Characterised write paths: alerts opened inside gateway.write (evaluate hook, same transaction); incidents written by repair() in its own transaction (not via gateway.write), not ledger rows; test/s50-writepath-characterisation.test.js (3/3); STATE.md A4 recorded [INC-01]; npm test 156/156/0.
 P3-02 2ff83e1 2026-11-30 — Migration 0005: control_events (+ append-only triggers), additive incidents columns (state, parent_incident_id, fault_key, policy_version, rule_versions, opened_seq, basis_seq, owner, next_step), scan_runs, integration_events, evidence_items; migrations 0001–0003 untouched; demo golden table count 12→16 logged per D20 precedent; test/s01, s13, s22, seam/03 schema_version/table counts updated; npm test 156/156/0, mcp-smoke 4/4, golden ok, secret-scan clean [INC-01 LED-06].
 P3-03 9740095 2026-11-30 — src/control.js: sole writer of control_events, canonical JSON, hash = sha256(canonical(event) + prev_hash); scripts/verify-control-chain.mjs (no src/ import); seam/07-control-tamper.seam.mjs: tamper at event N reported at N; npm test 156/156/0 [INC-01 LED-06].
+P3-04 53f997f 2026-11-30 — src/engine/incidents.js: PRD §12 incident state machine (open→planned→reconciling→resolved), illegal_transition typed error, fault_key = (alert, first_bad_seq), one control event per transition, reopen creates a linked child incident; incidents created at alert-open inside gateway transaction as derived state, not ledger rows; test/s51-incidents-matrix.test.js exhaustive state × event matrix; f1 ledger rows seq 10–28 unchanged; npm test 160/160/0, mcp-smoke 4/4, golden ok, secret-scan clean [INC-01].
 
 ## Failed-log
 (none)
