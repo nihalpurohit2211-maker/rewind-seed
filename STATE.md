@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 4 | task: P4-05 done (committed 85360b8), next: P4-06 | branch: program/v2 | head: 85360b8 | updated: 2026-11-30
+phase: 4 | task: P4-06 done (committed 37737c2), next: P4-07 | branch: program/v2 | head: 37737c2 | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05"]
+inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02","P4-03","P4-04","P4-05","P4-06"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -58,6 +58,10 @@ P4-04 385f84d 2026-11-30 — Migration 0009 (idempotency_keys); src/engine/execu
 P4-05 (external effects) 4c32640 2026-11-30 — Migration 0010 (external_effects); src/engine/effects.js: recordEffect/markEffectResolved/getEffect with four states; mark_effect_resolved MCP tool and RBAC/demo mapping; runScenario records PAY-1042 as pending_human external effect on f1; payment never rewritten.
 
 P4-05 (provider saga) 85360b8 2026-11-30 — src/engine/saga.js: provider saga engine [EXE-07].
+
+P5-06 (console) 08be6cf 2026-11-30 — src/console.js: no-build read-only operator console at /console (11 pages: overview, incidents, incident detail, entities, repairs & approvals, clean-vs-faulted, receipts, blast radius, activity, integrations, policies, recovery history) plus read-only /api/overview, /api/incidents, /api/incidents/:id, /api/receipts, /api/policies with MCP auth parity; strict CSP, skip link, aria-current, table alternative for every graph, certainty-styled impact edges; clean-vs-faulted runs the B-01 scenario twice in throwaway DBs and renders the real diff; repair preview reads repair_plans and invalidates itself when the target is written after the plan; external effects shown as preserved human tasks. test/s90-console.test.js 15/15; committed 683c5ba, 0d4382d, 889d693, a1e8584, 08be6cf. This is P5-06 executed early; P5-07 (approve from console) and P5-09 (deploy) still owed.
+
+P4-06 37737c2 2026-11-30 — src/engine/verify.js: independent re-read verify_incident [VER-01 VER-02]; does not import execute (arch rule 5). Checks chain integrity, rule invariants, no duplicates, later writes preserved, postconditions. Outcomes: verified, partially_verified, failed, unknown.
 
 ## Failed-log
 (none)
