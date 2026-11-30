@@ -4,18 +4,35 @@ import { appendControlEvent } from '../control.js';
 // Incident state machine (PRD §12).
 //
 // States:
-//   open        - created at alert-open; the incident exists from alert-open.
-//   planned     - a plan has been proposed for the incident.
-//   reconciling - reconciliation/repair is in progress.
-//   resolved    - the incident is resolved.
-//
+//   open             - created at alert-open; the incident exists from alert-open.
+//   investigating    - investigation under way.
+//   planned          - a plan has been proposed for the incident.
+//   awaiting_approval- a plan requires approval; waiting for an approver.
+//   approved         - plan approved; ready to execute.
+//   executing        - execution in progress.
+//   verifying        - execution committed; verification under way.
+//   reconciling      - reconciliation/repair after failure or re-plan.
+//   resolved         - the incident is resolved.
+//   escalated        - no permitted strategy; handed to a human owner.
+// Orthogonal fields: `containment` (none/active), `outcome` (null/verified/partially_verified/failed/unknown).
 // Events drive transitions. Every transition records one control event and
 // pins fault_key = (alert_id, first_bad_seq). An incident is created once per
 // alert-open; a reopen of an already-resolved alert creates a second, linked
 // incident (parent_incident_id).
 // ---------------------------------------------------------------------------
 
-const STATES = Object.freeze(['open', 'planned', 'reconciling', 'resolved']);
+const STATES = Object.freeze([
+  'open',
+  'investigating',
+  'planned',
+  'awaiting_approval',
+  'approved',
+  'executing',
+  'verifying',
+  'reconciling',
+  'resolved',
+  'escalated',
+]);
 const REOPENED = 'reopened';
 
 // [currentState] -> [event] -> nextState
@@ -23,11 +40,37 @@ const TRANSITIONS = {
   open: {
     plan_proposed: 'planned',
   },
+  investigating: {
+    plan_proposed: 'planned',
+  },
   planned: {
     start_reconciliation: 'reconciling',
+    require_approval: 'awaiting_approval',
+    allow: 'approved',
+  },
+  awaiting_approval: {
+    approve: 'approved',
+    reject: 'planned',
+    revise: 'planned',
+  },
+  approved: {
+    execute: 'executing',
+    stale: 'planned',
+  },
+  executing: {
+    action_receipt: 'verifying',
+    failure: 'reconciling',
+  },
+  verifying: {
+    verified: 'resolved',
+    failed: 'reconciling',
   },
   reconciling: {
-    resolve: 'resolved',
+    re_plan: 'planned',
+    no_strategy: 'escalated',
+  },
+  escalated: {
+    new_evidence: 'investigating',
   },
   resolved: {
     reopen: REOPENED,
@@ -168,8 +211,10 @@ export function createIncident(db, {
  *
  * @param {import('better-sqlite3').Database} db
  * @param {string} incidentId
- * @param {string} event one of plan_proposed, start_reconciliation, resolve, reopen
- * @param {{ actor?: string, actorRole?: string, at?: string }} [options]
+ * @param {string} event one of plan_proposed, start_reconciliation, resolve, reopen,
+ *   require_approval, allow, approve, reject, revise, execute, action_receipt,
+ *   failure, verified, failed, re_plan, no_strategy, new_evidence
+ * @param {{ actor?: string, actorRole?: string, at?: string, owner?: string, nextStep?: string }} [options]
  * @returns {{ id: string, state: string, event: string, controlEvent: object }}
  */
 export function transitionIncident(db, incidentId, event, options = {}) {
@@ -195,6 +240,20 @@ export function transitionIncident(db, incidentId, event, options = {}) {
     from: incident.state,
     to: next,
   };
+
+  const updates = ['state = ?'];
+  const updateParams = [next];
+  if (options.owner !== undefined) {
+    updates.push('owner = ?');
+    updateParams.push(options.owner);
+    payload.owner = options.owner;
+  }
+  if (options.nextStep !== undefined) {
+    updates.push('next_step = ?');
+    updateParams.push(options.nextStep);
+    payload.next_step = options.nextStep;
+  }
+  updateParams.push(incidentId);
 
   if (next === REOPENED) {
     // A reopen of a resolved alert creates a second, linked incident.
@@ -228,7 +287,7 @@ export function transitionIncident(db, incidentId, event, options = {}) {
     };
   }
 
-  db.prepare('UPDATE incidents SET state = ? WHERE id = ?').run(next, incidentId);
+  db.prepare(`UPDATE incidents SET ${updates.join(', ')} WHERE id = ?`).run(...updateParams);
   const controlEvent = appendControlEvent(db, {
     event_type: `incident_${event}`,
     actor: options.actor || 'system',

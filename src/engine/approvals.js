@@ -1,0 +1,320 @@
+// ---------------------------------------------------------------------------
+// Approvals engine (P4-03).
+//
+// An approval is a control-plane decision bound to a plan_hash (PRD SAF-03,
+// EXE-01). To approve a plan the approver must be distinct from the proposer,
+// the plan hash must match the stored plan, and the plan must be fresh
+// (within its TTL of 24h). Approvals and rejections are recorded in the
+// approvals table and as control events (control.js is the sole writer of
+// control_events), and the incident transitions through the PRD §12 state
+// machine (incidents.js).
+// ---------------------------------------------------------------------------
+
+import { appendControlEvent } from '../control.js';
+import { transitionIncident } from './incidents.js';
+import { planHash } from './plan.js';
+
+const TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function now(at) {
+  return at || new Date().toISOString();
+}
+
+function expiresAt(at) {
+  return new Date(Date.parse(now(at)) + TTL_MS).toISOString();
+}
+
+function planIdFor(incidentId) {
+  return `plan-${incidentId}`;
+}
+
+function nextApprovalId() {
+  return `APP-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+// ---------------------------------------------------------------------------
+// storePlan
+// ---------------------------------------------------------------------------
+
+/**
+ * Store a proposed plan in repair_plans so it can later be approved or
+ * executed by hash and freshness.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {{ plan: object, proposer: string, at?: string, ttlMs?: number }} input
+ * @returns {{ planId: string, plan_hash: string, expiresAt: string }}
+ */
+export function storePlan(db, { plan, proposer, at, ttlMs = TTL_MS }) {
+  const planId = plan.plan_id || `plan-${plan.incident_id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  // Recompute the hash from the plan (excluding the plan_hash field itself) so
+  // a revised plan whose fields changed gets a fresh hash.
+  const planHashValue = planHash(plan);
+  const planWithHash = { ...plan, plan_hash: planHashValue };
+  const planJson = JSON.stringify(planWithHash);
+  const createdAt = now(at);
+  const expires = expiresAt(at);
+
+  db.prepare(
+    `INSERT INTO repair_plans
+       (id, incident_id, plan_id, plan_hash, plan_json, proposer, status, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'proposed', ?, ?)`
+  ).run(
+    planId,
+    plan.incident_id,
+    planId,
+    planHashValue,
+    planJson,
+    proposer,
+    createdAt,
+    expires
+  );
+
+  return { planId, plan_hash: planHashValue, expiresAt: expires };
+}
+
+// ---------------------------------------------------------------------------
+// getPlan
+// ---------------------------------------------------------------------------
+
+/**
+ * Fetch a stored plan by plan_id.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} planId
+ * @returns {object|null}
+ */
+export function getPlan(db, planId) {
+  const row = db.prepare('SELECT * FROM repair_plans WHERE plan_id = ?').get(planId);
+  if (!row) return null;
+  return {
+    id: row.id,
+    incident_id: row.incident_id,
+    plan_id: row.plan_id,
+    plan_hash: row.plan_hash,
+    plan: JSON.parse(row.plan_json || '{}'),
+    proposer: row.proposer,
+    status: row.status,
+    created_at: row.created_at,
+    expires_at: row.expires_at,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// approvePlan
+// ---------------------------------------------------------------------------
+
+/**
+ * Approve a plan. Requires: the plan exists and is proposed, the approver is
+ * distinct from the proposer, the plan hash matches the stored plan, and the
+ * plan is fresh (within its 24h TTL). Records the approval as a control event
+ * bound to the plan_hash, records an approval row, marks the plan approved,
+ * and transitions the incident to `approved`.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {{ planId: string, planHash?: string, approver: string, approverRole: string, at?: string }} input
+ * @returns {{ planId: string, plan_hash: string, decision: string, approver: string, at: string }}
+ */
+export function approvePlan(db, { planId, plan_hash: planHash, approver, approverRole, at }) {
+  const plan = getPlan(db, planId);
+  if (!plan) {
+    const error = new Error(`approve_plan: unknown plan "${planId}"`);
+    error.code = 'UNKNOWN_PLAN';
+    throw error;
+  }
+  if (plan.status !== 'proposed') {
+    const error = new Error(
+      `approve_plan: plan "${planId}" is ${plan.status}, not proposed`
+    );
+    error.code = 'PLAN_NOT_PROPOSED';
+    throw error;
+  }
+  if (planHash !== undefined && planHash !== plan.plan_hash) {
+    const error = new Error(
+      `approve_plan: plan hash does not match stored plan "${planId}"`
+    );
+    error.code = 'PLAN_HASH_MISMATCH';
+    throw error;
+  }
+  if (approver === plan.proposer) {
+    const error = new Error(
+      `approve_plan: approver "${approver}" is the proposer; approver must be distinct`
+    );
+    error.code = 'APPROVER_IS_PROPOSER';
+    throw error;
+  }
+  const nowMs = Date.parse(now(at));
+  if (nowMs > Date.parse(plan.expires_at)) {
+    const error = new Error(
+      `approve_plan: plan "${planId}" is stale (expired at ${plan.expires_at})`
+    );
+    error.code = 'STALE_PLAN';
+    throw error;
+  }
+
+  const id = nextApprovalId();
+  const decidedAt = now(at);
+
+  db.prepare(
+    `INSERT INTO approvals
+       (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
+     VALUES (?, ?, ?, ?, ?, 'approved', NULL, ?, NULL)`
+  ).run(id, planId, plan.plan_hash, approver, approverRole, decidedAt);
+
+  const controlEvent = appendControlEvent(db, {
+    event_type: 'approve_plan',
+    actor: approver,
+    actor_role: approverRole,
+    ref_type: 'plan',
+    ref_id: planId,
+    payload: {
+      plan_id: planId,
+      plan_hash: plan.plan_hash,
+      incident_id: plan.incident_id,
+      approver,
+      decision: 'approved',
+    },
+    at: decidedAt,
+  });
+
+  db.prepare('UPDATE approvals SET control_event_id = ? WHERE id = ?').run(
+    controlEvent.id,
+    id
+  );
+  db.prepare(
+    'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
+  ).run('approved', planId);
+
+  transitionIncident(db, plan.incident_id, 'approve', {
+    actor: approver,
+    actor_role: approverRole,
+    at: decidedAt,
+    owner: approver,
+    nextStep: 'execute',
+  });
+
+  return {
+    planId,
+    plan_hash: plan.plan_hash,
+    decision: 'approved',
+    approver,
+    at: decidedAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// rejectPlan
+// ---------------------------------------------------------------------------
+
+/**
+ * Reject a plan. Requires: the plan exists and is proposed, the approver is
+ * distinct from the proposer. Records the rejection as a control event bound
+ * to the plan_hash, records an approval row, marks the plan rejected, and
+ * transitions the incident back to `planned` so a revised plan may be
+ * proposed.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {{ planId: string, approver: string, approverRole: string, comment?: string, at?: string }} input
+ * @returns {{ planId: string, plan_hash: string, decision: string, approver: string, at: string }}
+ */
+export function rejectPlan(db, { planId, approver, approverRole, comment, at }) {
+  const plan = getPlan(db, planId);
+  if (!plan) {
+    const error = new Error(`reject_plan: unknown plan "${planId}"`);
+    error.code = 'UNKNOWN_PLAN';
+    throw error;
+  }
+  if (plan.status !== 'proposed') {
+    const error = new Error(
+      `reject_plan: plan "${planId}" is ${plan.status}, not proposed`
+    );
+    error.code = 'PLAN_NOT_PROPOSED';
+    throw error;
+  }
+  if (approver === plan.proposer) {
+    const error = new Error(
+      `reject_plan: approver "${approver}" is the proposer; approver must be distinct`
+    );
+    error.code = 'APPROVER_IS_PROPOSER';
+    throw error;
+  }
+
+  const id = nextApprovalId();
+  const decidedAt = now(at);
+
+  db.prepare(
+    `INSERT INTO approvals
+       (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
+     VALUES (?, ?, ?, ?, ?, 'rejected', ?, ?, NULL)`
+  ).run(id, planId, plan.plan_hash, approver, approverRole, comment, decidedAt);
+
+  const controlEvent = appendControlEvent(db, {
+    event_type: 'reject_plan',
+    actor: approver,
+    actor_role: approverRole,
+    ref_type: 'plan',
+    ref_id: planId,
+    payload: {
+      plan_id: planId,
+      plan_hash: plan.plan_hash,
+      incident_id: plan.incident_id,
+      approver,
+      decision: 'rejected',
+      comment,
+    },
+    at: decidedAt,
+  });
+
+  db.prepare('UPDATE approvals SET control_event_id = ? WHERE id = ?').run(
+    controlEvent.id,
+    id
+  );
+  db.prepare(
+    'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
+  ).run('rejected', planId);
+
+  transitionIncident(db, plan.incident_id, 'reject', {
+    actor: approver,
+    actor_role: approverRole,
+    at: decidedAt,
+    nextStep: 're-propose',
+  });
+
+  return {
+    planId,
+    plan_hash: plan.plan_hash,
+    decision: 'rejected',
+    approver,
+    at: decidedAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// revisePlan
+// ---------------------------------------------------------------------------
+
+/**
+ * Revise a plan: mark the existing plan superseded and store a new plan
+ * derived from `revisedPlan`. Returns the new plan reference.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {{ planId: string, proposer: string, revisedPlan: object, at?: string }} input
+ * @returns {{ planId: string, plan_hash: string, expiresAt: string }}
+ */
+export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
+  const plan = getPlan(db, planId);
+  if (!plan) {
+    const error = new Error(`revise_plan: unknown plan "${planId}"`);
+    error.code = 'UNKNOWN_PLAN';
+    throw error;
+  }
+  db.prepare('UPDATE repair_plans SET status = ? WHERE plan_id = ?').run(
+    'superseded',
+    planId
+  );
+  // Drop the old plan_id so storePlan mints a fresh id for the revision.
+  const revised = { ...revisedPlan };
+  delete revised.plan_id;
+  return storePlan(db, { plan: revised, proposer, at });
+}
+
+export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan };

@@ -1,10 +1,10 @@
 # STATE
 
 ## Now
-phase: 3 | task: complete | branch: program/v2 | head: 4d83f66 | updated: 2026-11-30
+phase: 4 | task: P4-02 done (committed 9da60cb), next: P4-03 | branch: program/v2 | head: 9da60cb | updated: 2026-11-30
 
 ## Baseline floor
-inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14"]
+inproc: 188 | seam: 12 | golden_sha256: (P1-05) | phases_done: ["P1-02","P1-03","P1-04","P1-05","P1-06","P1-07","P1-08","P1-09","P1-10","P1-11","P2-01","P2-02","P2-03","P2-04","P2-05","P2-06","P2-07","P2-08","P2-09","P2-10","P2-11","P2-12","P3-01","P3-02","P3-03","P3-04","P3-05","P3-06","P3-07","P3-08","P3-09","P3-10","P3-11","P3-12","P3-13","P3-14","P4-01","P4-02"]
 
 ## Done
 init 0c18c24 2026-11-30 — PRD v2 and 5-phase PLAN installed; v1 PRD/PLAN/AGENTS/STATE archived under docs/archive/.
@@ -48,6 +48,8 @@ P3-11 c852f41 2026-11-30 — src/engine/simulate.js: rollback executor inside tr
 P3-12 1ef328d 2026-11-30 — src/lab/{runner,faults,providers,truth}.js: injectable clock and ids; refLookup behind LAB_FAULTS; scenario B-01; ground truth in separate file; clean and faulted twin runs; compare_runs; 50 seeded clean runs → 0 alerts; test/s59-lab.test.js [P3-12]; npm test 188/188/0, mcp-smoke 4/4, golden ok, secret-scan clean.
 P3-13 8ed3654 2026-11-30 — MCP surface get_capabilities, list_incidents, get_incident, investigate_incident, analyze_impact, propose_plan, simulate_plan, reconcile_world, compare_runs; envelope, typed errors, annotations, pagination; tools/list snapshot shows 18 tools; test/s60-mcp-surface.test.js [MCP-01..08]; npm test 188/188/0, mcp-smoke 4/4, golden ok, secret-scan clean.
 P3-14 4d83f66 2026-11-30 — test/arch.test.js rules 2 (control_events writes only in control.js/migrations) and 3 (handlers no direct control-plane writes); seam/06 rate limit fix for fresh token; test/s60-mcp-surface.test.js [LED-06 SEC-09]; npm test 188/188/0, npm run test:seam 12/12, mcp-smoke 4/4, golden ok, secret-scan clean, trace-check ok.
+P4-01 b142beb 2026-11-30 — Migration 0007 policies table (versioned by content hash); src/engine/policy.js default policy, risk rubric (PRD S11), modes, ensureDefaultPolicy/getPolicy/setPolicy audited via control events; incidents pin policy version; seed the default policy; test/s61-policy.test.js (6 tests); table count 16->17 (tests + GOLDEN/demo.txt, logged decision D23). Adds 0 new failures and 6 passing tests vs baseline.
+P4-02 9da60cb 2026-11-30 — src/engine/safety.js: pure deterministic evaluate(plan, context) returning outcome/checks/failed/policy_version/reasons; fourteen named checks (SAF-02) table-driven with one pass and one fail test each (test/s62-safety.test.js, 47 tests); mode x risk x evidence outcome matrix (SAF-03) using the deterministic risk rubric (SAF-01).
 
 ## Failed-log
 (none)
@@ -85,6 +87,7 @@ D19 ASSUMED Adopt the control-plane chain (second chain for decisions).
 D20 LOGGED Migration 0004 adds `principals` and `request_log` tables, so the demo transcript table count moves 10 → 12 (GOLDEN/demo.txt and test/s13 updated). Ledger seqs and the hash chain are unchanged; golden v1 retained for the orchestrated flow per D15.
 D21 LOGGED MCP_READS (PRD SEC-08) is deprecated in favour of `MCP_AUTH_MODE`. `MCP_AUTH_MODE=open` (demo: zero auth on all tools) vs `bearer` (prod/lab: full RBAC with 401/403). Legacy behaviour byte-identical in prod/lab.
 D22 LOGGED `MCP_AUTH_MODE=open` demo profile: unauthenticated `propose_plan`/`execute_plan` → built-in `demo-operator`; unauthenticated `approve_plan`/`reject_plan` → built-in `demo-approver`. Both recorded in `control_events` and receipts with `warnings: ["open_hackathon_mode"]`. Reset & faults enabled (`ALLOW_RESET=true`, `LAB_FAULTS=on`). Rate limits off/very high.
+D23 LOGGED Migration 0007 adds the `policies` table, so the demo transcript table count moves 16 → 17 (GOLDEN/demo.txt line 2 and 4, test/s01, test/s13 updated). Ledger seqs and the hash chain are unchanged; golden v1 retained for the orchestrated flow per D15. This mirrors the D20 precedent (migration 0004 moved the count 10 → 12).
 
 ## Deferred
 (none — P2 cut-line items are logged here as tasks are reached)

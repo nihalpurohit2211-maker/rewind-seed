@@ -34,6 +34,7 @@ import {
   graphOutput,
 } from './engine/impact.js';
 import { planIncident } from './engine/plan.js';
+import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approvals.js';
 import { simulateWrite } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
@@ -423,9 +424,71 @@ function proposePlan(db, args, config = loadConfig()) {
     const { plan } = planIncident(db, args.incident_id, {
       policyVersion: config.policyVersion,
     });
+    const proposer = args.proposer || 'system';
+    storePlan(db, { plan, proposer, at: new Date().toISOString() });
     return ok(
       `Proposed plan ${plan.plan_id} for ${args.incident_id}`,
       plan
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function approvePlanTool(db, args = {}) {
+  if (!args.plan_id) return fail('A plan_id is required.');
+  if (!args.approver) return fail('An approver is required.');
+  try {
+    const result = approvePlan(db, {
+      planId: args.plan_id,
+      approver: args.approver,
+      approverRole: args.approver_role || 'approver',
+      at: args.at,
+      planHash: args.plan_hash,
+    });
+    return ok(
+      `Plan ${result.planId} ${result.decision} by ${result.approver}`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function rejectPlanTool(db, args = {}) {
+  if (!args.plan_id) return fail('A plan_id is required.');
+  if (!args.approver) return fail('An approver is required.');
+  try {
+    const result = rejectPlan(db, {
+      planId: args.plan_id,
+      approver: args.approver,
+      approverRole: args.approver_role || 'approver',
+      comment: args.comment,
+      at: args.at,
+    });
+    return ok(
+      `Plan ${result.planId} ${result.decision} by ${result.approver}`,
+      result
+    );
+  } catch (err) {
+    return fail(err.message);
+  }
+}
+
+function revisePlanTool(db, args = {}) {
+  if (!args.plan_id) return fail('A plan_id is required.');
+  if (!args.proposer) return fail('A proposer is required.');
+  if (!args.revised_plan) return fail('A revised_plan is required.');
+  try {
+    const result = revisePlan(db, {
+      planId: args.plan_id,
+      proposer: args.proposer,
+      revisedPlan: args.revised_plan,
+      at: args.at,
+    });
+    return ok(
+      `Plan ${result.planId} revised (supersedes previous)`,
+      result
     );
   } catch (err) {
     return fail(err.message);
@@ -707,6 +770,59 @@ export const tools = [
     handler: (db, args, config = loadConfig()) => reconcileWorldTool(db, args, config),
   },
   {
+    name: 'approve_plan',
+    description: 'Approve a proposed recovery plan. The approver must be distinct from the proposer, the plan hash must match, and the plan must be fresh (within its 24h TTL).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: { type: 'string', description: 'Plan id to approve.' },
+        approver: { type: 'string', description: 'Approver principal id, distinct from the proposer.' },
+        approver_role: { type: 'string', description: 'Approver role.' },
+        plan_hash: { type: 'string', description: 'Expected plan hash to verify against the stored plan.' },
+        at: { type: 'string', description: 'Decision timestamp.' },
+      },
+      required: ['plan_id', 'approver'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args) => approvePlanTool(db, args),
+  },
+  {
+    name: 'reject_plan',
+    description: 'Reject a proposed recovery plan. The approver must be distinct from the proposer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: { type: 'string', description: 'Plan id to reject.' },
+        approver: { type: 'string', description: 'Approver principal id, distinct from the proposer.' },
+        approver_role: { type: 'string', description: 'Approver role.' },
+        comment: { type: 'string', description: 'Rejection comment.' },
+        at: { type: 'string', description: 'Decision timestamp.' },
+      },
+      required: ['plan_id', 'approver'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args) => rejectPlanTool(db, args),
+  },
+  {
+    name: 'revise_plan',
+    description: 'Revise a proposed recovery plan: supersede the existing plan and store a revised plan.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plan_id: { type: 'string', description: 'Plan id to revise.' },
+        proposer: { type: 'string', description: 'Proposer principal id.' },
+        revised_plan: { type: 'object', description: 'Revised plan object.' },
+        at: { type: 'string', description: 'Revision timestamp.' },
+      },
+      required: ['plan_id', 'proposer', 'revised_plan'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args) => revisePlanTool(db, args),
+  },
+  {
     name: 'compare_runs',
     description: 'Compare a clean lab run with a faulted run and report differences.',
     inputSchema: {
@@ -735,6 +851,9 @@ export const WRITE_TOOLS = new Set([
   'reset_demo_data',
   'propose_plan',
   'reconcile_world',
+  'approve_plan',
+  'reject_plan',
+  'revise_plan',
 ]);
 
 export default tools;
