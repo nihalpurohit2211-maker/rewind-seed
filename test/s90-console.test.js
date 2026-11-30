@@ -204,6 +204,25 @@ test('console: receipts export is JSON with the ledger anchor [DSH-02]', async (
   assert.ok(Array.isArray(body.receipts));
 });
 
+test('console: clean-vs-faulted renders a real twin-run diff with a revert path [DSH-02]', async (t) => {
+  const world = await freshWorld();
+  t.after(() => world.close());
+
+  const res = await fetch(world.base + '/console/compare?run=1');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /Clean run/);
+  assert.match(html, /Faulted run/);
+  assert.match(html, /Alert diff/);
+  assert.match(html, /Write diff/);
+  assert.match(html, /INV-NET-BASE/, 'the faulted twin should raise the net-base invariant');
+  assert.match(html, /What the repair does next/, 'the revert path must be rendered');
+  assert.match(html, /preserved, never rewritten|Preserve any payment/, 'payments are preserved');
+  // The clean twin stays quiet; the faulted twin must not.
+  assert.match(html, /Clean run · 4 writes · 0 alerts/);
+  assert.match(html, /Faulted run · 4 writes · 1 alerts/);
+});
+
 test('console: empty world states are honest, not fake data [DSH-04]', async (t) => {
   const world = await freshWorld();
   t.after(() => world.close());

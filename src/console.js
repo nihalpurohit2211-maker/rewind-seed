@@ -34,6 +34,10 @@ import { tools } from './tools.js';
 import { verifyControlChain } from './control.js';
 import { attributeV2, buildTimeline, findContradictions, findGaps, stateTrusted } from './engine/investigate.js';
 import { computeScope } from './engine/impact.js';
+import { runScenario, compareRuns } from './lab/runner.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -322,6 +326,16 @@ const NAV_GROUPS = [
   },
 ];
 
+// Security headers for every console response: no external requests, no
+// framing, no MIME sniffing. Inline styles only, so the CSP can stay strict.
+export const CONSOLE_HEADERS = Object.freeze({
+  'content-security-policy':
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-store',
+});
+
 const STYLES = `
 :root {
   color-scheme: light;
@@ -362,6 +376,12 @@ body {
 }
 a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.skip {
+  position: absolute; left: 8px; top: -40px; z-index: 50; padding: 8px 12px;
+  background: var(--accent); color: #fff; border-radius: var(--radius-sm); font-size: 12.5px;
+}
+.skip:focus { top: 8px; }
 code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .sidebar {
   position: fixed; inset: 0 auto 0 0; width: 236px;
@@ -569,8 +589,9 @@ function sidebar(activePage, config, health) {
     const items = group.items
       .map((item) => {
         const cls = 'nav-item' + (item.page === activePage ? ' active' : '');
+        const current = item.page === activePage ? ' aria-current="page"' : '';
         return (
-          '<a class="' + cls + '" href="' + item.href + '">' +
+          '<a class="' + cls + '" href="' + item.href + '"' + current + '>' +
           '<span class="nav-icon" aria-hidden="true">' + item.icon + '</span>' +
           '<span>' + esc(item.label) + '</span></a>'
         );
@@ -614,6 +635,7 @@ function layout(options) {
     '<style>' + STYLES + '</style>',
     '</head>',
     '<body>',
+    '<a class="skip" href="#main">Skip to content</a>',
     sidebar(activePage, config, health),
     '<div class="main">',
     '<header class="topbar">',
@@ -623,7 +645,7 @@ function layout(options) {
     '<a class="btn btn-sm" href="/console">Refresh</a>',
     '</div>',
     '</header>',
-    '<main class="content">',
+    '<main class="content" id="main">',
     '<div class="page-head"><div><h2>' + esc(title) + '</h2>' + sub + '</div>' + headActions + '</div>',
     body,
     '<footer class="footer"><span>Rewind v2 · read-only console</span><span>MCP surface: <span class="mono">POST /mcp</span></span><span>Every figure is read from the same SQLite world the tools use.</span></footer>',
@@ -1542,21 +1564,152 @@ function pageBlast(db, config, query) {
 // Clean vs faulted comparison (DSH-02)
 // ---------------------------------------------------------------------------
 
+// Scenario B-01, run twice. The clean run writes the values the purchase order
+// authorises. The faulted run has one boundary fault: the price lookup returns
+// ten times the price, so net, tax and payable are all written wrong. Every
+// other input is identical, so the diff is caused by the fault and nothing else.
+const COMPARE_CLEAN = [
+  { token: 'tok_bill_c4a9', tool: 'update_invoice', entity: 'INV-1042', field: 'qty', value: 40, source_doc: 'PO-1042' },
+  { token: 'tok_bill_c4a9', tool: 'update_invoice', entity: 'INV-1042', field: 'net', value: 16200, source_doc: 'PO-1042' },
+  { token: 'tok_bill_c4a9', tool: 'update_invoice', entity: 'INV-1042', field: 'tax', value: 2916, source_doc: 'PO-1042' },
+  { token: 'tok_bill_c4a9', tool: 'update_invoice', entity: 'INV-1042', field: 'payable', value: 19116, source_doc: 'PO-1042' },
+];
+
+const COMPARE_FAULTED = COMPARE_CLEAN.map((write) => {
+  if (write.field === 'net') return { ...write, value: 162000 };
+  if (write.field === 'tax') return { ...write, value: 29160 };
+  if (write.field === 'payable') return { ...write, value: 191160 };
+  return { ...write };
+});
+
+function runTwinComparison() {
+  const dir = mkdtempSync(join(tmpdir(), 'rewind-compare-'));
+  try {
+    const clean = runScenario({ dbPath: join(dir, 'clean.db'), scenario: COMPARE_CLEAN });
+    const faulted = runScenario({ dbPath: join(dir, 'faulted.db'), scenario: COMPARE_FAULTED });
+    return { clean, faulted, diff: compareRuns(clean, faulted), error: null };
+  } catch (err) {
+    return { clean: null, faulted: null, diff: null, error: err.message };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function runColumn(title, kind, run, diffKeys) {
+  const writes = run?.writes ?? [];
+  const lines = writes
+    .map((write) => {
+      const key = write.entity + ':' + write.field + ':' + write.new;
+      const differs = diffKeys.has(key);
+      return (
+        '<div class="diff-line' + (differs ? ' diff-add' : '') + '">' +
+        '<span class="mono faint">#' + esc(write.seq) + '</span>' +
+        '<span class="mono">' + esc(write.field) + '</span>' +
+        '<span class="mono" style="margin-left:auto">' + esc(write.new) + '</span>' +
+        '</div>'
+      );
+    })
+    .join('');
+  const alerts = (run?.alerts ?? [])
+    .map(
+      (alert) =>
+        '<div class="diff-line diff-add">' +
+        '<span class="mono">' + esc(alert.rule_id ?? 'error') + '</span>' +
+        '<span class="faint">' + esc(alert.entity ?? '') + '</span>' +
+        '<span style="margin-left:auto">' + pill(alert.first_bad_seq ? 'seq ' + alert.first_bad_seq : 'raised', 'bad') + '</span>' +
+        '</div>'
+    )
+    .join('');
+  return (
+    '<div class="compare-col">' +
+    '<div class="compare-head ' + kind + '">' + esc(title) + ' · ' + writes.length + ' writes · ' + (run?.alerts?.length ?? 0) + ' alerts</div>' +
+    (lines || '<div class="diff-line diff-same">no writes</div>') +
+    alerts +
+    '</div>'
+  );
+}
+
 function pageCompare(db, config, query) {
   const health = systemHealth(db, config);
   const runs = rows(db, 'SELECT * FROM scan_runs ORDER BY started_at DESC LIMIT 10');
+  const shouldRun = String(query.run ?? '1') !== '0';
+  const twin = shouldRun ? runTwinComparison() : { clean: null, faulted: null, diff: null, error: null };
+
+  const diffKeys = new Set(
+    (twin.diff?.writeDiff ?? []).map((w) => w.entity + ':' + w.field + ':' + w.new)
+  );
+  const cleanAlerts = twin.clean?.alerts?.length ?? 0;
+  const faultedAlerts = twin.faulted?.alerts?.length ?? 0;
+  const differingWrites = twin.diff?.writeDiff?.length ?? 0;
+
+  const comparison = twin.error
+    ? '<p class="note note-bad">Twin run failed: ' + esc(twin.error) + '</p>'
+    : twin.clean
+      ? '<div class="compare">' +
+        runColumn('Clean run', 'clean', twin.clean, new Set()) +
+        runColumn('Faulted run', 'faulted', twin.faulted, diffKeys) +
+        '</div>' +
+        '<div class="legend"><span><i class="swatch swatch-inferred"></i>highlighted = present only in the faulted run</span></div>'
+      : emptyState(
+          'Comparison not run',
+          'Run the twin comparison to produce the diff.',
+          '<a class="btn btn-sm btn-primary" href="/console/compare?run=1">Run comparison</a>'
+        );
+
+  const alertDiff = twin.diff?.alertDiff ?? [];
+  const writeDiff = twin.diff?.writeDiff ?? [];
 
   const body = [
     demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('Clean run alerts', num(cleanAlerts), 'the correct world stays quiet', { tone: cleanAlerts === 0 ? 'ok' : 'warn' }),
+    kpi('Faulted run alerts', num(faultedAlerts), 'detection fired', { tone: faultedAlerts > 0 ? 'bad' : 'warn' }),
+    kpi('Differing writes', num(differingWrites), 'only in the faulted run', { tone: differingWrites > 0 ? 'warn' : 'ok' }),
+    kpi('Writes compared', num((twin.clean?.writes?.length ?? 0) + (twin.faulted?.writes?.length ?? 0)), 'two twin worlds', { tone: 'info' }),
+    '</div>',
+    card('Clean vs faulted', comparison, {
+      subtitle: 'identical seed, identical scenario, one corrupted price lookup',
+      actions: '<a class="btn btn-sm" href="/console/compare?run=1">Run again</a>',
+    }),
+    '<div class="grid grid-2">',
     card(
-      'How this comparison works',
-      '<p style="margin:0 0 10px">Two twin worlds are seeded identically. The clean run writes the correct value; the faulted run has one provider boundary corrupted (the price lookup returns a different number). Everything else is held constant, so the only difference in the diff is the fault.</p>' +
-        '<div class="chips">' +
-        '<span class="chip">same seed</span><span class="chip">same scenario</span>' +
-        '<span class="chip">same clock offset</span><span class="chip">one injected fault</span>' +
-        '</div>' +
-        '<p class="note note-info">The comparison itself is an MCP tool, <span class="mono">compare_runs</span>, so a judge can reproduce it with their own assistant. This page renders the same JSON.</p>',
-      { subtitle: 'a controlled experiment, not a screenshot' }
+      'Alert diff',
+      table(
+        [
+          { label: 'Rule', key: 'rule_id', render: (r) => '<span class="mono">' + esc(r.rule_id ?? '—') + '</span>' },
+          { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity ?? '—') + '</span>' },
+          { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field ?? '—') + '</span>' },
+          { label: 'First bad seq', key: 'first_bad_seq', align: 'right', render: (r) => esc(r.first_bad_seq ?? '—') },
+        ],
+        alertDiff,
+        { emptyTitle: 'No alert difference', emptyDetail: 'Either both runs were clean or detection did not fire.' }
+      ),
+      { subtitle: 'alerts that exist only because of the fault' }
+    ),
+    card(
+      'Write diff',
+      table(
+        [
+          { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity ?? '—') + '</span>' },
+          { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field ?? '—') + '</span>' },
+          { label: 'Value written', key: 'new', align: 'right', render: (r) => '<span class="mono">' + esc(r.new ?? '—') + '</span>' },
+        ],
+        writeDiff,
+        { emptyTitle: 'No write difference', emptyDetail: 'The two runs wrote the same values.' }
+      ),
+      { subtitle: 'the corrupted values, before any repair' }
+    ),
+    '</div>',
+    card(
+      'What the repair does next',
+      '<ol style="margin:0 0 0 18px;padding:0">' +
+        '<li>Name the first bad sequence: the write where the fault entered, not the last writer.</li>' +
+        '<li>Recompute from the purchase order, which is the source of truth and was never corrupted.</li>' +
+        '<li>Write the corrections as <strong>new</strong> ledger rows. The broken rows stay readable.</li>' +
+        '<li>Preserve any payment already issued against the bad invoice: it is downstream, and a human re-issues it.</li>' +
+        '</ol>' +
+        '<p class="note note-info">The comparison itself is the MCP tool <span class="mono">compare_runs</span>. This page runs the same code path, so a judge can reproduce the diff with their own assistant.</p>',
+      { subtitle: 'detection is only half the claim; the revert path is the other half' }
     ),
     card(
       'Scan runs',
@@ -1575,15 +1728,6 @@ function pageCompare(db, config, query) {
           emptyDetail: 'reconcile_world writes a scan_run each time it re-evaluates the world.',
         }
       )
-    ),
-    card(
-      'Clean vs faulted',
-      emptyState(
-        'Comparison is generated on demand',
-        'Run compare_runs over MCP to produce the clean and faulted twin runs. The console renders alertDiff and writeDiff side by side, with the revert path.',
-        '<a class="btn btn-sm" href="/console/incidents">See what a fault looks like</a>'
-      ),
-      { subtitle: 'side-by-side diff of the two twin runs' }
     ),
   ].join('');
 
@@ -1823,9 +1967,11 @@ function pagePolicies(db, config) {
         ? table(
             [
               { label: 'Id', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
-              { label: 'Version', key: 'version', render: (r) => esc(r.version ?? '—') },
-              { label: 'Active', key: 'active', render: (r) => statusPill(Number(r.active) ? 'verified' : 'unverified') },
-              { label: 'Body', key: 'body', render: (r) => '<span class="mono truncate">' + esc(r.body ?? '') + '</span>' },
+              { label: 'Version', key: 'version', render: (r) => pill(r.version ?? '—', 'info') },
+              { label: 'Mode', key: 'mode', render: (r) => '<span class="mono">' + esc(r.mode ?? '—') + '</span>' },
+              { label: 'Content hash', key: 'content_hash', render: (r) => '<span class="mono">' + esc(shortHash(r.content_hash)) + '</span>' },
+              { label: 'Created by', key: 'created_by', render: (r) => esc(r.created_by ?? '—') },
+              { label: 'Created', key: 'created_at', render: (r) => esc(fmtTime(r.created_at)) },
             ],
             policyRows
           )
@@ -1833,7 +1979,7 @@ function pagePolicies(db, config) {
             'No policy table yet',
             'Phase 4 adds a policies table with versioned, read-only policy documents. Until then the rule registry above is the whole policy surface.'
           ),
-      { subtitle: 'read-only: policy changes are migrations, not clicks' }
+      { subtitle: 'versioned by content hash; changes are audited, never edited in place' }
     ),
     '<p class="note note-info">Approval requirements, action allowlists and risk thresholds are data. No literal rate lives in a rule, and no model can approve its own plan.</p>',
   ].join('');

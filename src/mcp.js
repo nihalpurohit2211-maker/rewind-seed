@@ -43,7 +43,7 @@ import { pathTokenAllowed } from './log.js';
 import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
-import { renderConsole } from './console.js';
+import { renderConsole, CONSOLE_HEADERS } from './console.js';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -252,6 +252,10 @@ const TOOL_ROLES = new Map([
   ['release_agent', new Set(['admin', 'operator'])],
   ['rollback_agent', new Set(['operator', 'admin'])],
   ['reset_demo_data', new Set(['admin'])],
+  ['propose_plan', new Set(['operator', 'admin', 'approver'])],
+  ['revise_plan', new Set(['operator', 'admin', 'approver'])],
+  ['approve_plan', new Set(['approver', 'admin'])],
+  ['reject_plan', new Set(['approver', 'admin'])],
 ]);
 
 // Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).
@@ -490,7 +494,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       const page = renderConsole(pathname, db, config, query);
       res.writeHead(page.status, {
         'content-type': page.contentType,
-        'cache-control': 'no-store',
+        ...CONSOLE_HEADERS,
         'MCP-Protocol-Version': protocol,
       });
       res.end(page.body);
