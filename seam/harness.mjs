@@ -152,9 +152,10 @@ export async function start({ dir, writes = 'bearer', extraEnv = {} } = {}) {
       );
     }
 
-    // Do NOT set REWIND_ENV (the image's production env is the point) and do
-    // NOT pass --user (the image runs as node; a fresh named volume inherits
-    // /data's ownership, so the server can write).
+    // Run in test mode so ALLOW_RESET and ALLOW_TAMPER_DEMO are permitted
+    // (production refuses to start with them enabled). Do NOT pass --user
+    // (the image runs as node; a fresh named volume inherits /data's
+    // ownership, so the server can write).
     const ran = docker([
       'run',
       '-d',
@@ -164,6 +165,8 @@ export async function start({ dir, writes = 'bearer', extraEnv = {} } = {}) {
       `${h.port}:8080`,
       '-v',
       `${h.vol}:/data`,
+      '-e',
+      `REWIND_ENV=test`,
       '-e',
       `TOKEN_SECRET=${SECRET}`,
       '-e',
@@ -425,7 +428,7 @@ export const runScript = (h, script, args = []) => {
           '-e',
           'DB_PATH=/data/world.db',
           '-e',
-          'REWIND_ENV=production',
+          'REWIND_ENV=test',
           '-e',
           'ALLOW_TAMPER_DEMO=true',
           '-e',
