@@ -14,17 +14,35 @@ import {
   illegalTransition,
 } from '../src/engine/incidents.js';
 
-const STATE_ORDER = ['open', 'planned', 'reconciling', 'resolved'];
+const STATE_ORDER = ['open', 'investigating', 'planned', 'awaiting_approval', 'approved', 'executing', 'verifying', 'reconciling', 'resolved', 'escalated'];
+
+function statePath(targetState) {
+  const queue = [{ state: 'open', events: [] }];
+  const visited = new Set(['open']);
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current.state === targetState) return current.events;
+
+    for (const nextState of STATE_ORDER) {
+      if (visited.has(nextState)) continue;
+      const match = Object.entries(TRANSITIONS[current.state] || {}).find(
+        ([, next]) => next === nextState
+      );
+      if (!match) continue;
+      visited.add(nextState);
+      queue.push({ state: nextState, events: [...current.events, match[0]] });
+    }
+  }
+
+  throw new Error(`incidents: no transition path from "open" to "${targetState}"`);
+}
 
 function toState(db, incidentId, actor, targetState) {
   let state = 'open';
-  for (const next of STATE_ORDER.slice(0, STATE_ORDER.indexOf(targetState) + 1)) {
-    if (next === state) continue;
-    const event = Object.entries(TRANSITIONS[state] || {}).find(
-      ([, n]) => n === next
-    )[0];
-    const r = transitionIncident(db, incidentId, event, { actor, actorRole: 'system' });
-    state = r.state;
+  for (const event of statePath(targetState)) {
+    const result = transitionIncident(db, incidentId, event, { actor, actorRole: 'system' });
+    state = result.state;
   }
   return state;
 }

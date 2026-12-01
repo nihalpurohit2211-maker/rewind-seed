@@ -33,20 +33,36 @@ test('mcp-smoke passes all four checks over loopback', () => {
   assert.match(result.stdout, /mcp-smoke: 4\/4/);
 });
 
-test('tools.js exposes exactly the nine tools with the required annotations', () => {
+test('tools.js exposes exactly 25 tools with the required annotations', () => {
   const expected = [
+    'analyze_impact',
+    'approve_plan',
+    'block_action_class',
+    'compare_runs',
+    'escalate_incident',
+    'execute_plan',
     'get_action_log',
     'get_alerts',
+    'get_capabilities',
+    'get_incident',
     'get_system_health',
+    'investigate_incident',
     'list_agents',
+    'list_incidents',
+    'mark_effect_resolved',
+    'propose_plan',
     'quarantine_agent',
+    'reconcile_world',
+    'reject_plan',
     'release_agent',
     'reset_demo_data',
+    'revise_plan',
     'rollback_agent',
     'run_scenario',
+    'simulate_plan',
   ];
 
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 25);
   assert.deepEqual(tools.map((tool) => tool.name).sort(), expected);
 
   for (const tool of tools) {
@@ -57,13 +73,13 @@ test('tools.js exposes exactly the nine tools with the required annotations', ()
     assert.equal(typeof tool.handler, 'function');
   }
 
-  const reads = ['list_agents', 'get_system_health', 'get_alerts', 'get_action_log'];
+  const reads = ['list_agents', 'get_system_health', 'get_alerts', 'get_action_log', 'get_capabilities', 'list_incidents', 'get_incident', 'investigate_incident', 'analyze_impact'];
   for (const name of reads) {
     const tool = tools.find((candidate) => candidate.name === name);
     assert.equal(tool.annotations.readOnlyHint, true, `${name} must be readOnly`);
   }
 
-  const destructive = ['quarantine_agent', 'release_agent', 'reset_demo_data'];
+  const destructive = ['quarantine_agent', 'release_agent', 'reset_demo_data', 'rollback_agent', 'execute_plan', 'mark_effect_resolved', 'escalate_incident', 'block_action_class', 'approve_plan', 'reject_plan', 'revise_plan'];
   for (const tool of tools) {
     if (destructive.includes(tool.name)) {
       assert.equal(

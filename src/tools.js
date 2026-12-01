@@ -739,7 +739,7 @@ export const tools = [
       required: ['alert_id'],
       additionalProperties: false,
     },
-    annotations: WRITE,
+    annotations: DESTRUCTIVE,
     handler: (db, args) => rollbackAgent(db, args),
   },
   {
@@ -846,7 +846,7 @@ export const tools = [
         action: { type: 'string', description: 'Action to simulate, e.g. update_invoice.' },
         entity: { type: 'string', description: 'Entity id, e.g. INV-1042.' },
         field: { type: 'string', description: 'Field name, e.g. qty.' },
-        value: {},
+        value: { type: 'number' },
         source_doc: { type: 'string', description: 'Source document, e.g. PO-1042.' },
       },
       required: ['incident_id', 'action', 'entity', 'field', 'value'],
@@ -877,7 +877,7 @@ export const tools = [
       required: ['plan_id', 'approver'],
       additionalProperties: false,
     },
-    annotations: WRITE,
+    annotations: DESTRUCTIVE,
     handler: (db, args) => approvePlanTool(db, args),
   },
   {
@@ -895,7 +895,7 @@ export const tools = [
       required: ['plan_id', 'approver'],
       additionalProperties: false,
     },
-    annotations: WRITE,
+    annotations: DESTRUCTIVE,
     handler: (db, args) => rejectPlanTool(db, args),
   },
   {
@@ -912,7 +912,7 @@ export const tools = [
       required: ['plan_id', 'proposer', 'revised_plan'],
       additionalProperties: false,
     },
-    annotations: WRITE,
+    annotations: DESTRUCTIVE,
     handler: (db, args) => revisePlanTool(db, args),
   },
   {
@@ -996,8 +996,8 @@ export const tools = [
     inputSchema: {
       type: 'object',
       properties: {
-        clean_run: {},
-        faulted_run: {},
+        clean_run: { type: 'object' },
+        faulted_run: { type: 'object' },
       },
       required: ['clean_run', 'faulted_run'],
       additionalProperties: false,

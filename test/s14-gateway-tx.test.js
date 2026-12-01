@@ -103,6 +103,7 @@ test('each rejection reason leaves the ledger unchanged and is logged', async ()
   assert.deepEqual(Object.values(REJECTION_REASONS).sort(), [
     'agent_quarantined',
     'bad_input',
+    'blocked_by_policy',
     'no_permission',
     'unknown_token',
   ]);

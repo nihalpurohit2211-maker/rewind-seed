@@ -44,7 +44,7 @@ import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
 import { renderConsole, renderApi, CONSOLE_HEADERS } from './console.js';
-import { generateCheckpoints } from './scripts/integrity-checkpoints.mjs';
+import { generateCheckpoints } from '../scripts/integrity-checkpoints.mjs';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
 export const MAX_BODY = 1024 * 1024;
@@ -495,7 +495,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   // P5-11: Integrity checkpoints (HMAC-signed ledger/control heads).
   if (req.method === 'GET' && pathname === '/proof/checkpoints') {
     try {
-      const { generateCheckpoints } = await import('./scripts/integrity-checkpoints.mjs');
+      const { generateCheckpoints } = await import('../scripts/integrity-checkpoints.mjs');
       const key = process.env.CHECKPOINT_KEY;
       if (!key) {
         res.writeHead(500, { 'content-type': 'application/json' });

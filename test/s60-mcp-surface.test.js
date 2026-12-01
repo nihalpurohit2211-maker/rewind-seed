@@ -26,7 +26,7 @@ async function fresh() {
   return { db, dir };
 }
 
-test('tools/list returns all 18 tools including 9 provisional P3-13 tools', async (t) => {
+test('tools/list returns all 25 tools', async (t) => {
   const { db, dir } = await fresh();
   t.after(async () => {
     db.close();
@@ -53,7 +53,15 @@ test('tools/list returns all 18 tools including 9 provisional P3-13 tools', asyn
   assert.ok(names.includes('release_agent'));
   assert.ok(names.includes('rollback_agent'));
   assert.ok(names.includes('reset_demo_data'));
-  assert.equal(names.length, 18);
+  // Phase 4 additions
+  assert.ok(names.includes('approve_plan'));
+  assert.ok(names.includes('reject_plan'));
+  assert.ok(names.includes('revise_plan'));
+  assert.ok(names.includes('execute_plan'));
+  assert.ok(names.includes('mark_effect_resolved'));
+  assert.ok(names.includes('escalate_incident'));
+  assert.ok(names.includes('block_action_class'));
+  assert.equal(names.length, 25);
 });
 
 test('list_incidents returns incidents', async (t) => {

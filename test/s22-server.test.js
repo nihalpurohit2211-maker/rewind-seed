@@ -119,7 +119,7 @@ test('shallow /health has every pinned key with intact null', async (t) => {
   assert.equal(body.ok, true);
   assert.equal(body.version, '0.1.0');
   assert.equal(body.env, 'test');
-  assert.equal(body.schema_version, 7);
+  assert.equal(body.schema_version, 13);
   assert.equal(typeof body.uptime_s, 'number');
   assert.equal(body.db.journal_mode, 'wal');
 
@@ -198,7 +198,7 @@ test('deep /health verifies the f1+repair chain intact', async (t) => {
   assert.equal(body.status, 'ok');
   assert.equal(body.ledger.rows, 32);
   assert.equal(body.ledger.head_seq, 32);
-  assert.equal(body.schema_version, 7);
+  assert.equal(body.schema_version, 13);
   assert.equal(body.db.journal_mode, 'wal');
 });
 

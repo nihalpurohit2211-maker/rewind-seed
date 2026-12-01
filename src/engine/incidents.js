@@ -39,6 +39,7 @@ const REOPENED = 'reopened';
 const TRANSITIONS = {
   open: {
     plan_proposed: 'planned',
+    investigate: 'investigating',
   },
   investigating: {
     plan_proposed: 'planned',
@@ -71,6 +72,7 @@ const TRANSITIONS = {
   },
   reconciling: {
     re_plan: 'planned',
+    resolve: 'resolved',
     no_strategy: 'escalated',
     escalate: 'escalated',
   },

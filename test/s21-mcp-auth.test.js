@@ -136,7 +136,7 @@ test('bearer mode refuses an untokened write, accepts bearer and path secret, le
     method: 'tools/list',
   });
   assert.equal(read.status, 200);
-  assert.equal(read.json.result.tools.length, 9);
+  assert.equal(read.json.result.tools.length, 25);
 
   const withBearer = await post(
     base,

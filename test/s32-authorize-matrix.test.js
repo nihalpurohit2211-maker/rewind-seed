@@ -111,7 +111,7 @@ test('RBAC matrix: admin may call every write tool, operator subset, observer no
 
   const read = await post(base, { jsonrpc: '2.0', id: 'list', method: 'tools/list' });
   assert.equal(read.status, 200, 'tools/list open');
-  assert.equal(read.json.result.tools.length, 9);
+  assert.equal(read.json.result.tools.length, 25);
 
   const batch = await post(
     base,

@@ -52,14 +52,14 @@ function userTables(db) {
 function triggerCount(db) {
   return db
     .prepare(
-      "SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name LIKE 'ledger_no_%'"
+      "SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND (name LIKE 'ledger_no_%' OR name LIKE 'control_events_no_%')"
     )
     .get().n;
 }
 
 function dropTriggers(db) {
   db.exec(
-    'DROP TRIGGER IF EXISTS ledger_no_update; DROP TRIGGER IF EXISTS ledger_no_delete;'
+    'DROP TRIGGER IF EXISTS ledger_no_update; DROP TRIGGER IF EXISTS ledger_no_delete; DROP TRIGGER IF EXISTS control_events_no_update; DROP TRIGGER IF EXISTS control_events_no_delete;'
   );
 }
 
