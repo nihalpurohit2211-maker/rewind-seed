@@ -143,10 +143,10 @@ export function defaultPolicy(options = {}) {
     content_hash: '',
     mode,
     rubric: RUBRIC,
-    created_at: now(),
     created_by: createdBy,
   };
   policy.content_hash = contentHash(policy);
+  policy.created_at = now();
   return Object.freeze(policy);
 }
 
@@ -232,10 +232,10 @@ export function setPolicy(db, input) {
     content_hash: '',
     mode: input.mode,
     rubric: input.rubric,
-    created_at: now(),
     created_by: input.createdBy,
   };
   policy.content_hash = contentHash(policy);
+  policy.created_at = now();
   const existing = db.prepare('SELECT 1 AS present FROM policies WHERE version = ?').get(
     input.version
   );
