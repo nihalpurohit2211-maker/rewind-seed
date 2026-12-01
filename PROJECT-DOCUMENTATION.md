@@ -20,7 +20,7 @@ This document covers everything: the big picture, the technical internals, each 
 10. [The Write Path (Step by Step)](#the-write-path-step-by-step)
 11. [The Repair Path (Step by Step)](#the-repair-path-step-by-step)
 12. [The MCP Surface](#the-mcp-surface)
-13. [The Operator Console](#the-operator-console)
+13. [UI/UX Design](#uiux-design-new-in-v2)
 14. [Security Model](#security-model)
 15. [Live Endpoints](#live-endpoints)
 16. [How to Test It Yourself (Judge Simulation)](#how-to-test-it-yourself)
@@ -555,7 +555,33 @@ Open https://rewind-ledger.fly.dev/console and check:
 
 ---
 
-## APPENDIX: WHY THIS MATTERS FOR YOUR MENTORSHIP
+## 13. UI/UX Design (New in v2)
+
+### Landing Page (`/`)
+The landing page is the first impression — a clean, white-themed dashboard that presents the system's purpose and current status at a glance:
+
+- **Gradient hero section** with indigo-to-blue gradient and subtle radial glow
+- **Stat cards** showing ledger rows, open alerts, rules passing/failing, and chain integrity with color-coded status (green/amber/red)
+- **Navigation grid** with four cards: Operator Console, Deep Health, Proof Exhibit, MCP Endpoint — each with icon, title, and description
+- **MVP feature cards** explaining the four core values: first bad sequence attribution, surgical repair, never rewrite money, hash-chained ledger
+- **Fully responsive** — stacks to single column on mobile devices
+
+### Console (`/console`)
+The operator console is a dense, read-only dashboard with CSS animations and micro-interactions:
+
+- **CSS keyframe animations**: `fadeIn` (entrance), `slideUp` (KPI entrance), `pulse` (alert indicators), `progressFill` (animated progress bars), `bounceIn` (highlighted elements)
+- **Hover lift effects** on cards, nav items, and buttons — subtle `translateY(-1px)` with enhanced shadow
+- **Animated progress bars** — fill from 0% to target value on page load, color-coded by status (ok/warn/bad)
+- **Staggered KPI entrance** — each KPI card slides up with a slight delay
+- **Left navigation** with grouped sections (Monitor, Recover, Evidence) and active state highlighting
+- **Chain integrity indicator** in sidebar footer — color-coded dot (green/amber/red) with pulse animation on warning states
+- **All CSS-only** — no JavaScript, complies with strict Content Security Policy (`style-src 'unsafe-inline'`)
+
+### Design Principles
+- **White theme, dense layout** — 14px base font, compact cards, high information density
+- **Honest states** — empty states are real, demo data is labeled, no fake metrics
+- **Color semantics** — green (ok), amber (warn), red (bad), blue (info), muted (unknown)
+- **No JavaScript** — all interactivity via CSS transitions and animations
 
 You're not just looking at a CRUD app. You're looking at:
 
