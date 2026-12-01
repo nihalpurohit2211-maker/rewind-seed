@@ -44,7 +44,10 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     error.code = 'UNKNOWN_PLAN';
     throw error;
   }
-  if (plan.status !== 'approved') {
+  // Plans with approval_requirement: false are implicitly approved when proposed.
+  // They may have status 'proposed' in the database but are considered approved.
+  const implicitlyApproved = plan.plan && plan.plan.approval_requirement === false;
+  if (plan.status !== 'approved' && !implicitlyApproved) {
     const error = new Error(
       `execute_plan: plan "${planId}" is ${plan.status}, not approved`
     );

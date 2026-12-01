@@ -34,7 +34,7 @@ import {
   graphOutput,
 } from './engine/impact.js';
 import { planIncident } from './engine/plan.js';
-import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded } from './engine/approvals.js';
+import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded, autoApprovePlan } from './engine/approvals.js';
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
@@ -496,12 +496,18 @@ function proposePlan(db, args, config = loadConfig()) {
       });
     }
     if (state() === 'planned') {
+      const event = plan.approval_requirement ? 'require_approval' : 'allow';
       transitionIncident(
         db,
         args.incident_id,
-        plan.approval_requirement ? 'require_approval' : 'allow',
+        event,
         { actor: 'system', actorRole: 'system', at }
       );
+      // When approval is not required, the 'allow' transition approves the plan
+      // implicitly; mirror this in the repair_plans table so execute_plan works.
+      if (!plan.approval_requirement) {
+        autoApprovePlan(db, plan.plan_id);
+      }
     }
     // A plan approved before the approval path was atomic left the incident
     // behind. Finish that transition instead of dead-ending the workflow.

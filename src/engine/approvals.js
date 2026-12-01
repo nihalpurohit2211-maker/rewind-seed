@@ -332,7 +332,7 @@ export function supersedePlan(db, planId) {
   const plan = getPlan(db, planId);
   if (plan) {
     const incident = db
-      .prepare('SELECT state FROM incidents WHERE id = ?')
+      .prepare('SELECT id, state FROM incidents WHERE id = ?')
       .get(plan.incident_id);
     if (incident && ['approved', 'executing', 'verifying'].includes(incident.state)) {
       db.prepare('UPDATE incidents SET state = ? WHERE id = ?').run(
@@ -366,4 +366,14 @@ export function resetIncidentApprovalIfNeeded(db, planId) {
   return true;
 }
 
-export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded };
+// When a plan doesn't require approval (approval_requirement: false), the
+// state machine uses 'allow' to transition planned -> approved. This function
+// mirrors that in the repair_plans table so execute_plan can proceed.
+export function autoApprovePlan(db, planId) {
+  db.prepare('UPDATE repair_plans SET status = ? WHERE plan_id = ?').run(
+    'approved',
+    planId
+  );
+}
+
+export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded, autoApprovePlan };
