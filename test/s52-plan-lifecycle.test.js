@@ -84,3 +84,147 @@ test('plan lifecycle: propose -> approve -> execute resolves the incident [INC-0
   assert.equal(db.prepare('SELECT qty FROM invoices WHERE id = ?').get('INV-1042').qty, 40);
   assert.equal(db.prepare("SELECT status FROM alerts WHERE id = 'A-1'").get().status, 'closed');
 });
+
+test('approvals: a failed approve transition writes nothing [SAF-03 EXE-01]', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  t.after(() => db.close());
+
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'],
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field: 'qty',
+    value: 180,
+    source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+
+  // A plan stored without advancing the incident leaves it 'open'; approving
+  // must then fail without leaving the plan marked approved.
+  const { planIncident } = await import('../src/engine/plan.js');
+  const { storePlan } = await import('../src/engine/approvals.js');
+  const { plan } = planIncident(db, 'INC-A-1');
+  storePlan(db, { plan, proposer: 'system' });
+
+  const result = handler('approve_plan')(db, {
+    plan_id: plan.plan_id,
+    approver: 'demo-approver',
+    approver_role: 'approver',
+    plan_hash: plan.plan_hash,
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /illegal_transition/);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM approvals WHERE plan_id = ?").get(plan.plan_id).n,
+    0,
+    'no approval row survives the failed transition'
+  );
+  assert.equal(
+    db.prepare('SELECT status FROM repair_plans WHERE plan_id = ?').get(plan.plan_id).status,
+    'proposed',
+    'the plan is still proposed'
+  );
+});
+
+test('propose_plan recovers an approved plan whose incident was left behind [INC-02]', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  t.after(() => db.close());
+
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'],
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field: 'qty',
+    value: 180,
+    source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+
+  // Simulate the pre-fix partial approval: plan approved, incident still open.
+  const { planIncident } = await import('../src/engine/plan.js');
+  const { storePlan } = await import('../src/engine/approvals.js');
+  const { plan } = planIncident(db, 'INC-A-1');
+  storePlan(db, { plan, proposer: 'system' });
+  db.prepare("UPDATE repair_plans SET status = 'approved' WHERE plan_id = ?").run(plan.plan_id);
+  db.prepare(
+    "INSERT INTO approvals (id, plan_id, plan_hash, approver, approver_role, decision, at) VALUES ('APP-LEGACY', ?, ?, 'demo-approver', 'approver', 'approved', ?)"
+  ).run(plan.plan_id, plan.plan_hash, new Date().toISOString());
+
+  const proposed = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
+  assert.equal(proposed.isError, false, proposed.content[0].text);
+  assert.equal(
+    db.prepare("SELECT state FROM incidents WHERE id = 'INC-A-1'").get().state,
+    'approved',
+    'the incident catches up to the recorded approval'
+  );
+
+  const executed = handler('execute_plan')(db, {
+    plan_id: plan.plan_id,
+    executor: 'demo-operator',
+    idempotency_key: 'idem-p52-legacy',
+    plan_hash: plan.plan_hash,
+  });
+  assert.equal(executed.isError, false, executed.content[0].text);
+});
+
+test('propose_plan after a rejection mints a new plan version [INC-02]', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  t.after(() => db.close());
+
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'],
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field: 'qty',
+    value: 180,
+    source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+  // Three downstream breaks make the plan a four-action, approval-required plan.
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'], tool: 'update_invoice', entity: 'INV-1042',
+    field: 'net', value: 81000, source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'], tool: 'update_invoice', entity: 'INV-1042',
+    field: 'tax', value: 14580, source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'], tool: 'update_invoice', entity: 'INV-1042',
+    field: 'payable', value: 95580, source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+
+  const first = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
+  assert.equal(first.isError, false, first.content[0].text);
+
+  const rejected = handler('reject_plan')(db, {
+    plan_id: first.structuredContent.plan_id,
+    approver: 'demo-approver',
+    approver_role: 'approver',
+    comment: 'not this plan',
+  });
+  assert.equal(rejected.isError, false, rejected.content[0].text);
+  assert.equal(
+    db.prepare("SELECT state FROM incidents WHERE id = 'INC-A-1'").get().state,
+    'planned'
+  );
+
+  const second = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
+  assert.equal(second.isError, false, second.content[0].text);
+  assert.notEqual(
+    second.structuredContent.plan_id,
+    first.structuredContent.plan_id,
+    'a rejected plan does not block a fresh proposal'
+  );
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM repair_plans WHERE incident_id = 'INC-A-1'").get().n,
+    2
+  );
+  assert.equal(
+    db.prepare("SELECT state FROM incidents WHERE id = 'INC-A-1'").get().state,
+    'awaiting_approval'
+  );
+});

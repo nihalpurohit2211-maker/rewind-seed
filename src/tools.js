@@ -426,11 +426,13 @@ function analyzeImpact(db, args) {
 function proposePlan(db, args, config = loadConfig()) {
   if (!args.incident_id) return fail('An incident_id is required.');
   try {
-    // Re-proposing while a plan is still pending returns that plan instead of
-    // storing a duplicate; the state machine below is idempotent too.
+    // Re-proposing while a plan is pending or already approved returns that
+    // plan instead of storing a duplicate; the state machine below is
+    // idempotent too. Only proposed/approved count as live: a rejected or
+    // superseded plan must not block a fresh proposal.
     const pending = db
       .prepare(
-        "SELECT plan_json FROM repair_plans WHERE incident_id = ? AND status = 'proposed' ORDER BY created_at DESC LIMIT 1"
+        "SELECT plan_json, status FROM repair_plans WHERE incident_id = ? AND status IN ('proposed', 'approved') ORDER BY created_at DESC, rowid DESC LIMIT 1"
       )
       .get(args.incident_id);
     let plan;
@@ -440,8 +442,16 @@ function proposePlan(db, args, config = loadConfig()) {
       ({ plan } = planIncident(db, args.incident_id, {
         policyVersion: config.policyVersion,
       }));
+      // The deterministic plan id is one-per-incident; after a rejection the
+      // old row still owns it, so let storePlan mint a fresh version id.
+      const used = db
+        .prepare('SELECT 1 AS n FROM repair_plans WHERE plan_id = ?')
+        .get(plan.plan_id);
+      const toStore = used ? { ...plan } : plan;
+      if (used) delete toStore.plan_id;
       const proposer = args.proposer || 'system';
-      storePlan(db, { plan, proposer, at: new Date().toISOString() });
+      storePlan(db, { plan: toStore, proposer, at: new Date().toISOString() });
+      plan = toStore;
     }
 
     // Drive the PRD §12 state machine with the plan: an open incident becomes
@@ -449,26 +459,39 @@ function proposePlan(db, args, config = loadConfig()) {
     // not require a distinct approver). Without this the plan is stored but
     // approve_plan is rejected because the incident is still 'open'.
     const at = new Date().toISOString();
-    const row = db
-      .prepare('SELECT state FROM incidents WHERE id = ?')
-      .get(args.incident_id);
-    if (row && row.state === 'open') {
+    const state = () =>
+      db.prepare('SELECT state FROM incidents WHERE id = ?').get(args.incident_id)
+        ?.state;
+    if (state() === 'open') {
       transitionIncident(db, args.incident_id, 'plan_proposed', {
         actor: 'system',
         actorRole: 'system',
         at,
       });
     }
-    const after = db
-      .prepare('SELECT state FROM incidents WHERE id = ?')
-      .get(args.incident_id);
-    if (after && after.state === 'planned') {
+    if (state() === 'planned') {
       transitionIncident(
         db,
         args.incident_id,
         plan.approval_requirement ? 'require_approval' : 'allow',
         { actor: 'system', actorRole: 'system', at }
       );
+    }
+    // A plan approved before the approval path was atomic left the incident
+    // behind. Finish that transition instead of dead-ending the workflow.
+    if (pending && pending.status === 'approved' && state() === 'awaiting_approval') {
+      const approval = db
+        .prepare(
+          "SELECT approver, approver_role FROM approvals WHERE plan_id = ? AND decision = 'approved' ORDER BY at DESC LIMIT 1"
+        )
+        .get(plan.plan_id);
+      transitionIncident(db, args.incident_id, 'approve', {
+        actor: approval?.approver ?? 'system',
+        actorRole: approval?.approver_role ?? 'system',
+        at,
+        owner: approval?.approver,
+        nextStep: 'execute',
+      });
     }
 
     return ok(

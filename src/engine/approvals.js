@@ -154,51 +154,58 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
   const id = nextApprovalId();
   const decidedAt = now(at);
 
-  db.prepare(
-    `INSERT INTO approvals
-       (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
-     VALUES (?, ?, ?, ?, ?, 'approved', NULL, ?, NULL)`
-  ).run(id, planId, plan.plan_hash, approver, approverRole, decidedAt);
+  // Approval writes the approval row, the control event and the incident
+  // transition. They must commit together: a rejected transition (for example
+  // an incident that is not awaiting_approval) used to leave the plan marked
+  // approved with no state change, which then made propose_plan collide on the
+  // primary key and the whole recovery flow unrecoverable.
+  return db.transaction(() => {
+    db.prepare(
+      `INSERT INTO approvals
+         (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
+       VALUES (?, ?, ?, ?, ?, 'approved', NULL, ?, NULL)`
+    ).run(id, planId, plan.plan_hash, approver, approverRole, decidedAt);
 
-  const controlEvent = appendControlEvent(db, {
-    event_type: 'approve_plan',
-    actor: approver,
-    actor_role: approverRole,
-    ref_type: 'plan',
-    ref_id: planId,
-    payload: {
-      plan_id: planId,
+    const controlEvent = appendControlEvent(db, {
+      event_type: 'approve_plan',
+      actor: approver,
+      actor_role: approverRole,
+      ref_type: 'plan',
+      ref_id: planId,
+      payload: {
+        plan_id: planId,
+        plan_hash: plan.plan_hash,
+        incident_id: plan.incident_id,
+        approver,
+        decision: 'approved',
+      },
+      at: decidedAt,
+    });
+
+    db.prepare('UPDATE approvals SET control_event_id = ? WHERE id = ?').run(
+      controlEvent.id,
+      id
+    );
+    db.prepare(
+      'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
+    ).run('approved', planId);
+
+    transitionIncident(db, plan.incident_id, 'approve', {
+      actor: approver,
+      actor_role: approverRole,
+      at: decidedAt,
+      owner: approver,
+      nextStep: 'execute',
+    });
+
+    return {
+      planId,
       plan_hash: plan.plan_hash,
-      incident_id: plan.incident_id,
-      approver,
       decision: 'approved',
-    },
-    at: decidedAt,
-  });
-
-  db.prepare('UPDATE approvals SET control_event_id = ? WHERE id = ?').run(
-    controlEvent.id,
-    id
-  );
-  db.prepare(
-    'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
-  ).run('approved', planId);
-
-  transitionIncident(db, plan.incident_id, 'approve', {
-    actor: approver,
-    actor_role: approverRole,
-    at: decidedAt,
-    owner: approver,
-    nextStep: 'execute',
-  });
-
-  return {
-    planId,
-    plan_hash: plan.plan_hash,
-    decision: 'approved',
-    approver,
-    at: decidedAt,
-  };
+      approver,
+      at: decidedAt,
+    };
+  })();
 }
 
 // ---------------------------------------------------------------------------
@@ -241,51 +248,53 @@ export function rejectPlan(db, { planId, approver, approverRole, comment, at }) 
   const id = nextApprovalId();
   const decidedAt = now(at);
 
-  db.prepare(
-    `INSERT INTO approvals
-       (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
-     VALUES (?, ?, ?, ?, ?, 'rejected', ?, ?, NULL)`
-  ).run(id, planId, plan.plan_hash, approver, approverRole, comment, decidedAt);
+  return db.transaction(() => {
+    db.prepare(
+      `INSERT INTO approvals
+         (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
+       VALUES (?, ?, ?, ?, ?, 'rejected', ?, ?, NULL)`
+    ).run(id, planId, plan.plan_hash, approver, approverRole, comment, decidedAt);
 
-  const controlEvent = appendControlEvent(db, {
-    event_type: 'reject_plan',
-    actor: approver,
-    actor_role: approverRole,
-    ref_type: 'plan',
-    ref_id: planId,
-    payload: {
-      plan_id: planId,
+    const controlEvent = appendControlEvent(db, {
+      event_type: 'reject_plan',
+      actor: approver,
+      actor_role: approverRole,
+      ref_type: 'plan',
+      ref_id: planId,
+      payload: {
+        plan_id: planId,
+        plan_hash: plan.plan_hash,
+        incident_id: plan.incident_id,
+        approver,
+        decision: 'rejected',
+        comment,
+      },
+      at: decidedAt,
+    });
+
+    db.prepare('UPDATE approvals SET control_event_id = ? WHERE id = ?').run(
+      controlEvent.id,
+      id
+    );
+    db.prepare(
+      'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
+    ).run('rejected', planId);
+
+    transitionIncident(db, plan.incident_id, 'reject', {
+      actor: approver,
+      actor_role: approverRole,
+      at: decidedAt,
+      nextStep: 're-propose',
+    });
+
+    return {
+      planId,
       plan_hash: plan.plan_hash,
-      incident_id: plan.incident_id,
-      approver,
       decision: 'rejected',
-      comment,
-    },
-    at: decidedAt,
-  });
-
-  db.prepare('UPDATE approvals SET control_event_id = ? WHERE id = ?').run(
-    controlEvent.id,
-    id
-  );
-  db.prepare(
-    'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
-  ).run('rejected', planId);
-
-  transitionIncident(db, plan.incident_id, 'reject', {
-    actor: approver,
-    actor_role: approverRole,
-    at: decidedAt,
-    nextStep: 're-propose',
-  });
-
-  return {
-    planId,
-    plan_hash: plan.plan_hash,
-    decision: 'rejected',
-    approver,
-    at: decidedAt,
-  };
+      approver,
+      at: decidedAt,
+    };
+  })();
 }
 
 // ---------------------------------------------------------------------------
