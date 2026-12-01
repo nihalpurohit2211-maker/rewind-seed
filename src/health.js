@@ -112,15 +112,15 @@ export function systemHealth(db, config, { deep = false } = {}) {
     .prepare('SELECT 1 AS present FROM scan_runs LIMIT 1')
     .get();
   if (scanExists) {
-    const ledgerHealth = ledgerHealth(db, { deep: true });
-    business = ledgerHealth.intact === true ? 'healthy' : 'degraded';
+    const deepState = ledgerHealth(db, { deep: true });
+    business = deepState.intact === true ? 'healthy' : 'degraded';
   }
 
   const health = {
     status: ledger.intact === false ? 'degraded' : 'ok',
     // D-029: additive; frozen s11 polls body.ok === true.
     ok: true,
-    business: 'unknown',
+    business,
     evidence,
     version: pkg.version,
     env: config.env,

@@ -12,6 +12,7 @@ import { loadConfig } from '../src/config.js';
 import { open } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
+import { reconcileWorld } from '../src/alerts.js';
 import { createApp } from '../src/mcp.js';
 
 function listen(app) {
@@ -159,4 +160,30 @@ test('shallow /health reports business unknown and evidence unverified', async (
   assert.equal(shallow.body.ok, true);
   assert.equal(shallow.body.business, 'unknown', 'business unknown until a scan runs');
   assert.equal(shallow.body.evidence, 'unverified', 'no deep walk means unverified evidence');
+});
+
+test('deep /health reports a business status once a reconciliation scan exists [LED-05 DET-04]', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  reconcileWorld(db);
+  const app = createApp({ db, config });
+  const port = await listen(app);
+
+  t.after(async () => {
+    await app.close();
+    try {
+      db.close();
+    } catch {
+      // already closed
+    }
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  const deep = await getJson(`${base}/health?deep=1`);
+
+  assert.equal(deep.status, 200);
+  assert.notEqual(deep.body.business, 'unknown', 'a scan exists, so business is no longer unknown');
+  assert.equal(deep.body.business, 'healthy', 'an intact chain with a scan reads healthy');
+  assert.equal(deep.body.evidence, 'verified');
 });
