@@ -1,11 +1,8 @@
-// ---------------------------------------------------------------------------
 // Landing page at `/` (W1.3)
-//
 // The first click. One screen rendered from the same deep health snapshot the
 // operator sees at /health?deep=1, so the landing page can never disagree with
 // the machine-readable surface. Inline CSS only: no assets, no JavaScript, no
 // form, no button. Every dynamic value is HTML-escaped.
-// ---------------------------------------------------------------------------
 
 import { systemHealth } from './health.js';
 
@@ -19,20 +16,20 @@ const esc = (value) =>
 
 function shortHash(hash) {
   const text = String(hash ?? '');
-  return text.length > 12 ? `${text.slice(0, 12)}...` : text;
+  return text.length > 12 ? text.slice(0, 12) + '...' : text;
 }
 
 function chainText(ledger) {
-  const head = `head ${esc(ledger.head_seq)} · ${esc(shortHash(ledger.head_hash))}`;
-  if (ledger.intact === true) return `intact · ${head}`;
+  const head = 'head ' + esc(ledger.head_seq) + ' · ' + esc(shortHash(ledger.head_hash));
+  if (ledger.intact === true) return 'intact · ' + head;
   if (ledger.intact === false) {
     const at =
       ledger.first_bad_seq === undefined
         ? ''
-        : ` at seq ${esc(ledger.first_bad_seq)}`;
-    return `broken${at} · ${head}`;
+        : ' at seq ' + esc(ledger.first_bad_seq);
+    return 'broken' + at + ' · ' + head;
   }
-  return `not checked · ${head}`;
+  return 'not checked · ' + head;
 }
 
 export function renderLanding(db, config) {
@@ -43,92 +40,272 @@ export function renderLanding(db, config) {
   const passing = total - failing;
   const chainOk = health.ledger.intact === true;
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rewind</title>
-<style>
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #0b0f14;
-    color: #e6edf3;
-    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    padding: 2rem 1.25rem;
-  }
-  main { width: 100%; max-width: 44rem; }
-  h1 { margin: 0; font-size: 2.6rem; letter-spacing: -0.02em; }
-  .thesis { margin: 0.75rem 0 2rem; color: #9fb0c0; font-size: 1.05rem; }
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 1px;
-    background: #1c2733;
-    border: 1px solid #1c2733;
-    border-radius: 10px;
-    overflow: hidden;
-  }
-  .stat { background: #10161d; padding: 1rem 1.1rem; }
-  .stat dt { margin: 0; color: #7f8fa0; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; }
-  .stat dd { margin: 0.35rem 0 0; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
-  .ok { color: #5ddc9a; }
-  .bad { color: #ff7b72; }
-  .muted { color: #9fb0c0; }
-  .hash { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; }
-  nav { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.75rem; }
-  nav a {
-    display: inline-block;
-    padding: 0.5rem 0.85rem;
-    border: 1px solid #263445;
-    border-radius: 8px;
-    color: #cfe3f7;
-    text-decoration: none;
-  }
-  nav a:hover { border-color: #3d5570; background: #141d27; }
-</style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>Rewind</h1>
-    <p class="thesis">Rewind names who broke the number at the first bad write, not the last writer, and proves it with a hash-chained ledger and a receipt.</p>
-  </header>
-  <section class="stats">
-    <dl class="stat">
-      <dt>Ledger rows</dt>
-      <dd>${esc(health.ledger.rows)}</dd>
-    </dl>
-    <dl class="stat">
-      <dt>Open alerts</dt>
-      <dd>${esc(health.alerts.open)}</dd>
-    </dl>
-    <dl class="stat">
-      <dt>Rules passing</dt>
-      <dd>${esc(passing)}/${esc(total)}</dd>
-    </dl>
-    <dl class="stat">
-      <dt>Chain</dt>
-      <dd class="${chainOk ? 'ok' : 'bad'}"><span class="hash">${chainText(health.ledger)}</span></dd>
-    </dl>
-  </section>
-  <nav>
-    <a href="/console">Console</a>
-    <a href="/health?deep=1">Health</a>
-    <a href="/proof">Proof</a>
-    <a href="/mcp">POST /mcp</a>
-  </nav>
-  <p class="muted">the MCP endpoint answers POST only</p>
-</main>
-</body>
-</html>
-`;
+  const parts = [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>Rewind — Financial Ledger Recovery</title>',
+    '<style>',
+    ':root {',
+    '  --ink: #0f172a;',
+    '  --ink-soft: #334155;',
+    '  --muted: #64748b;',
+    '  --faint: #94a3b8;',
+    '  --bg: #ffffff;',
+    '  --surface: #f8fafc;',
+    '  --surface-2: #f1f5f9;',
+    '  --border: #e2e8f0;',
+    '  --border-strong: #cbd5e1;',
+    '  --accent: #4f46e5;',
+    '  --accent-soft: #eef2ff;',
+    '  --accent-text: #4338ca;',
+    '  --ok: #047857;',
+    '  --ok-soft: #ecfdf5;',
+    '  --warn: #b45309;',
+    '  --warn-soft: #fffbeb;',
+    '  --bad: #b91c1c;',
+    '  --bad-soft: #fef2f2;',
+    '  --radius: 12px;',
+    '  --radius-sm: 8px;',
+    '  --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.06);',
+    '  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);',
+    '  --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", sans-serif;',
+    '  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;',
+    '}',
+    '* { box-sizing: border-box; }',
+    'html, body {',
+    '  margin: 0;',
+    '  padding: 0;',
+    '  width: 100%;',
+    '  min-height: 100vh;',
+    '  background: var(--bg);',
+    '  color: var(--ink);',
+    '  font: 16px/1.6 var(--sans);',
+    '  -webkit-font-smoothing: antialiased;',
+    '}',
+    'body { display: flex; flex-direction: column; }',
+    '.hero {',
+    '  background: linear-gradient(135deg, var(--accent-soft) 0%, #f0f9ff 100%);',
+    '  border-bottom: 1px solid var(--border);',
+    '  padding: 3rem 1.5rem;',
+    '  position: relative;',
+    '  overflow: hidden;',
+    '}',
+    '.hero-content { position: relative; z-index: 1; max-width: 800px; margin: 0 auto; text-align: center; }',
+    '.brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 1.5rem; }',
+    '.brand-mark {',
+    '  width: 44px; height: 44px; border-radius: var(--radius-sm); background: var(--accent);',
+    '  color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 20px;',
+    '  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);',
+    '}',
+    '.brand-name { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }',
+    '.brand-sub { font-size: 0.85rem; color: var(--muted); }',
+    'h1 {',
+    '  margin: 0 0 1rem;',
+    '  font-size: 3rem;',
+    '  line-height: 1.1;',
+    '  letter-spacing: -0.02em;',
+    '  font-weight: 700;',
+    '  background: linear-gradient(135deg, var(--ink) 0%, var(--accent-text) 100%);',
+    '  -webkit-background-clip: text;',
+    '  -webkit-text-fill-color: transparent;',
+    '  background-clip: text;',
+    '}',
+    '.thesis {',
+    '  margin: 0 0 2rem;',
+    '  font-size: 1.15rem;',
+    '  color: var(--ink-soft);',
+    '  max-width: 56rem;',
+    '  margin: 0 auto 2rem;',
+    '  line-height: 1.7;',
+    '}',
+    '.stats {',
+    '  display: grid;',
+    '  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));',
+    '  gap: 1rem;',
+    '  background: var(--surface);',
+    '  border: 1px solid var(--border);',
+    '  border-radius: var(--radius);',
+    '  padding: 1.75rem;',
+    '  margin-bottom: 2rem;',
+    '}',
+    '.stat { display: flex; flex-direction: column; gap: 0.35rem; }',
+    '.stat dt {',
+    '  margin: 0; color: var(--muted); font-size: 0.7rem; text-transform: uppercase;',
+    '  letter-spacing: 0.08em; font-weight: 600;',
+    '}',
+    '.stat dd {',
+    '  margin: 0; font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums;',
+    '  color: var(--ink);',
+    '}',
+    '.stat-ok { color: var(--ok); }',
+    '.stat-warn { color: var(--warn); }',
+    '.stat-bad { color: var(--bad); }',
+    '.stat-muted { color: var(--muted); }',
+    '.nav-grid {',
+    '  display: grid;',
+    '  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));',
+    '  gap: 0.75rem;',
+    '  margin-bottom: 2rem;',
+    '  max-width: 64rem;',
+    '  margin-left: auto;',
+    '  margin-right: auto;',
+    '}',
+    '.nav-card {',
+    '  display: flex; align-items: center; gap: 0.85rem;',
+    '  padding: 1rem 1.25rem;',
+    '  background: var(--surface);',
+    '  border: 1px solid var(--border);',
+    '  border-radius: var(--radius-sm);',
+    '  text-decoration: none;',
+    '  color: var(--ink);',
+    '  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;',
+    '}',
+    '.nav-card:hover {',
+    '  transform: translateY(-2px);',
+    '  box-shadow: var(--shadow);',
+    '  border-color: var(--accent);',
+    '}',
+    '.nav-card:active { transform: translateY(0); }',
+    '.nav-icon {',
+    '  width: 32px; height: 32px; border-radius: var(--radius-sm);',
+    '  background: var(--surface-2); display: grid; place-items: center;',
+    '  font-size: 1.25rem; color: var(--accent-text);',
+    '}',
+    '.nav-card-content h3 { margin: 0; font-size: 0.95rem; font-weight: 600; }',
+    '.nav-card-content p { margin: 0; font-size: 0.8rem; color: var(--muted); }',
+    '.mvp-grid {',
+    '  display: grid;',
+    '  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));',
+    '  gap: 1.25rem;',
+    '  max-width: 800px;',
+    '  margin: 0 auto 2rem;',
+    '}',
+    '.mvp-card {',
+    '  background: var(--surface);',
+    '  border: 1px solid var(--border);',
+    '  border-radius: var(--radius);',
+    '  padding: 1.25rem;',
+    '  position: relative;',
+    '  overflow: hidden;',
+    '}',
+    '.mvp-num {',
+    '  display: inline-flex; align-items: center; justify-content: center;',
+    '  width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft);',
+    '  color: var(--accent-text); font-size: 0.8rem; font-weight: 700; margin-bottom: 0.75rem;',
+    '}',
+    '.mvp-title { margin: 0 0 0.5rem; font-size: 1rem; font-weight: 600; color: var(--ink); }',
+    '.mvp-desc { margin: 0; font-size: 0.85rem; color: var(--ink-soft); line-height: 1.5; }',
+    '.footer {',
+    '  border-top: 1px solid var(--border);',
+    '  padding: 1.5rem;',
+    '  text-align: center;',
+    '  color: var(--muted);',
+    '  font-size: 0.85rem;',
+    '}',
+    '@media (max-width: 640px) {',
+    '  .hero { padding: 2rem 1rem; }',
+    '  h1 { font-size: 2.25rem; }',
+    '  .stats { grid-template-columns: 1fr; }',
+    '  .nav-grid { grid-template-columns: 1fr; }',
+    '  .mvp-grid { grid-template-columns: 1fr; }',
+    '}',
+    '</style>',
+    '</head>',
+    '<body>',
+    '<header class="hero">',
+    '  <div class="hero-content">',
+    '    <div class="brand">',
+    '      <div class="brand-mark" aria-hidden="true">R</div>',
+    '      <div class="brand-text">',
+    '        <div class="brand-name">Rewind</div>',
+    '        <div class="brand-sub">Financial Ledger Recovery · MCP Native</div>',
+    '      </div>',
+    '    </div>',
+    '    <h1>Names who broke the number</h1>',
+    '    <p class="thesis">Rewind finds the first bad write—not the last writer—repairs only that field, and proves it with a hash-chained ledger and a tamper-evident receipt. Every figure reads from the same SQLite world the MCP tools use.</p>',
+    '    <div class="stats">',
+    '      <dl class="stat">',
+    '        <dt>Ledger rows</dt>',
+    '        <dd class="' + (chainOk ? 'stat-ok' : 'stat-bad') + '">' + esc(health.ledger.rows) + '</dd>',
+    '      </dl>',
+    '      <dl class="stat">',
+    '        <dt>Open alerts</dt>',
+    '        <dd class="' + (health.alerts.open > 0 ? 'stat-warn' : 'stat-ok') + '">' + esc(health.alerts.open) + '</dd>',
+    '      </dl>',
+    '      <dl class="stat">',
+    '        <dt>Rules passing</dt>',
+    '        <dd class="' + (failing === 0 ? 'stat-ok' : 'stat-bad') + '">' + esc(passing) + '/' + esc(total) + '</dd>',
+    '      </dl>',
+    '      <dl class="stat">',
+    '        <dt>Chain</dt>',
+    '        <dd class="' + (chainOk ? 'stat-ok' : 'stat-bad') + '"><span class="hash">' + esc(chainText(health.ledger)) + '</span></dd>',
+    '      </dl>',
+    '    </div>',
+    '    <nav class="nav-grid">',
+    '      <a class="nav-card" href="/console">',
+    '        <div class="nav-icon">◧</div>',
+    '        <div class="nav-card-content">',
+    '          <h3>Operator Console</h3>',
+    '          <p>Dashboards, incidents, repairs, receipts</p>',
+    '        </div>',
+    '      </a>',
+    '      <a class="nav-card" href="/health?deep=1">',
+    '        <div class="nav-icon">🫀</div>',
+    '        <div class="nav-card-content">',
+    '          <h3>Deep Health</h3>',
+    '          <p>Full chain verification + invariants</p>',
+    '        </div>',
+    '      </a>',
+    '      <a class="nav-card" href="/proof">',
+    '        <div class="nav-icon">🔐</div>',
+    '        <div class="nav-card-content">',
+    '          <h3>Proof Exhibit</h3>',
+    '          <p>Tamper-evidence + integrity checkpoints</p>',
+    '        </div>',
+    '      </a>',
+    '      <a class="nav-card" href="/mcp">',
+    '        <div class="nav-icon">🔌</div>',
+    '        <div class="nav-card-content">',
+    '          <h3>MCP Endpoint</h3>',
+    '          <p>POST /mcp — 25 tools, zero-auth reads</p>',
+    '        </div>',
+    '      </a>',
+    '    </nav>',
+    '    <div class="mvp-grid">',
+    '      <div class="mvp-card">',
+    '        <div class="mvp-num">1</div>',
+    '        <h3 class="mvp-title">First bad sequence</h3>',
+    '        <p class="mvp-desc">Attribution names the write that first broke the number—not the last writer downstream.</p>',
+    '      </div>',
+    '      <div class="mvp-card">',
+    '        <div class="mvp-num">2</div>',
+    '        <h3 class="mvp-title">Surgical repair</h3>',
+    '        <p class="mvp-desc">Fixes one field, recomputes derived values, preserves every other write and payment.</p>',
+    '      </div>',
+    '      <div class="mvp-card">',
+    '        <div class="mvp-num">3</div>',
+    '        <h3 class="mvp-title">Never rewrite money</h3>',
+    '        <p class="mvp-desc">Payments are external effects—recorded as human tasks, never reversed or rewritten.</p>',
+    '      </div>',
+    '      <div class="mvp-card">',
+    '        <div class="mvp-num">4</div>',
+    '        <h3 class="mvp-title">Hash-chained ledger</h3>',
+    '        <p class="mvp-desc">Every write is SHA-256 linked; tampering breaks the chain at the exact sequence.</p>',
+    '      </div>',
+    '    </div>',
+    '  </div>',
+    '</header>',
+    '<footer class="footer">',
+    '  Rewind v2 · Read-only surface · <span class="mono">POST /mcp</span> · Hash-chained ledger',
+    '</footer>',
+    '</body>',
+    '</html>',
+  ].join('\n');
+
+  return parts;
 }
 
 export default renderLanding;
