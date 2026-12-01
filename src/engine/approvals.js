@@ -325,11 +325,45 @@ export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
 }
 
 // Mark a plan superseded, e.g. when it is re-planned against a newer world.
+// If the incident was left in an advanced state (approved or later) by a
+// partial approval of the old plan, reset it to 'planned' so a new
+// approval cycle can run for the fresh plan.
 export function supersedePlan(db, planId) {
+  const plan = getPlan(db, planId);
+  if (plan) {
+    const incident = db
+      .prepare('SELECT state FROM incidents WHERE id = ?')
+      .get(plan.incident_id);
+    if (incident && ['approved', 'executing', 'verifying'].includes(incident.state)) {
+      db.prepare('UPDATE incidents SET state = ? WHERE id = ?').run(
+        'planned',
+        incident.id
+      );
+    }
+  }
   db.prepare('UPDATE repair_plans SET status = ? WHERE plan_id = ?').run(
     'superseded',
     planId
   );
 }
 
-export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan, supersedePlan };
+// Check if an incident needs its approval state reset because a different
+// plan was previously approved. If so, reset to 'awaiting_approval' for a
+// new cycle (the state from which 'approve' is a valid transition).
+export function resetIncidentApprovalIfNeeded(db, planId) {
+  const plan = db.prepare('SELECT incident_id FROM repair_plans WHERE plan_id = ?').get(planId);
+  if (!plan) return false;
+  const incident = db.prepare('SELECT state FROM incidents WHERE id = ?').get(plan.incident_id);
+  if (!incident || incident.state !== 'approved') return false;
+  const existingApproval = db
+    .prepare("SELECT 1 AS n FROM approvals WHERE plan_id = ? AND decision = 'approved'")
+    .get(planId);
+  if (existingApproval) return false;
+  db.prepare('UPDATE incidents SET state = ?, owner = NULL, next_step = NULL WHERE id = ?').run(
+    'awaiting_approval',
+    plan.incident_id
+  );
+  return true;
+}
+
+export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded };

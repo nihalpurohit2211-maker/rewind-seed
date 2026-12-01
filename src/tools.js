@@ -34,7 +34,7 @@ import {
   graphOutput,
 } from './engine/impact.js';
 import { planIncident } from './engine/plan.js';
-import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan } from './engine/approvals.js';
+import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded } from './engine/approvals.js';
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
@@ -430,13 +430,17 @@ function proposePlan(db, args, config = loadConfig()) {
     // plan instead of storing a duplicate; the state machine below is
     // idempotent too. Only proposed/approved count as live: a rejected or
     // superseded plan must not block a fresh proposal.
-    const pending = db
+    let pending = db
       .prepare(
-        "SELECT plan_json, status FROM repair_plans WHERE incident_id = ? AND status IN ('proposed', 'approved') ORDER BY created_at DESC, rowid DESC LIMIT 1"
+        "SELECT plan_id, plan_json, status FROM repair_plans WHERE incident_id = ? AND status IN ('proposed', 'approved') ORDER BY created_at DESC, rowid DESC LIMIT 1"
       )
       .get(args.incident_id);
     let plan;
-    if (pending) plan = JSON.parse(pending.plan_json);
+    if (pending) {
+      plan = JSON.parse(pending.plan_json);
+      // The stored JSON may not include plan_id (old rows), so add it from the row.
+      plan.plan_id = pending.plan_id;
+    }
 
     // A stored plan whose basis_seq is behind the target's current version was
     // proposed against an older world (for example a plan written before
@@ -470,6 +474,10 @@ function proposePlan(db, args, config = loadConfig()) {
       const proposer = args.proposer || 'system';
       const stored = storePlan(db, { plan: toStore, proposer, at: new Date().toISOString() });
       plan = { ...toStore, plan_id: stored.planId };
+      // We created a fresh plan (re-plan or first plan); the old approval does
+      // not apply to it. Clear pending so the approval-recovery code below
+      // does not run for a superseded plan.
+      pending = null;
     }
 
     // Drive the PRD §12 state machine with the plan: an open incident becomes
@@ -525,6 +533,9 @@ function approvePlanTool(db, args = {}) {
   if (!args.plan_id) return fail('A plan_id is required.');
   if (!args.approver) return fail('An approver is required.');
   try {
+    // If the incident is already 'approved' but for a different plan, the
+    // new plan needs its own approval cycle. Reset via engine function.
+    resetIncidentApprovalIfNeeded(db, args.plan_id);
     const result = approvePlan(db, {
       planId: args.plan_id,
       approver: args.approver,
