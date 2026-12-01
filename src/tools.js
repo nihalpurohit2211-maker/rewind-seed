@@ -34,7 +34,7 @@ import {
   graphOutput,
 } from './engine/impact.js';
 import { planIncident } from './engine/plan.js';
-import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approvals.js';
+import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan } from './engine/approvals.js';
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
@@ -436,14 +436,32 @@ function proposePlan(db, args, config = loadConfig()) {
       )
       .get(args.incident_id);
     let plan;
-    if (pending) {
-      plan = JSON.parse(pending.plan_json);
+    if (pending) plan = JSON.parse(pending.plan_json);
+
+    // A stored plan whose basis_seq is behind the target's current version was
+    // proposed against an older world (for example a plan written before
+    // PLN-05 recorded the entity version instead of first_bad_seq). Re-plan
+    // from current evidence instead of returning a plan that can never execute.
+    let replan = false;
+    if (plan) {
+      const version = db
+        .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger WHERE entity = ?')
+        .get(plan.target).seq;
+      if (version > plan.basis_seq) replan = true;
+    }
+
+    if (plan && !replan) {
+      // Re-proposing a live, still-current plan returns it and stores nothing.
     } else {
+      const previous = plan;
       ({ plan } = planIncident(db, args.incident_id, {
         policyVersion: config.policyVersion,
       }));
-      // The deterministic plan id is one-per-incident; after a rejection the
-      // old row still owns it, so let storePlan mint a fresh version id.
+      // The deterministic plan id is one-per-incident; a rejected, superseded
+      // or stale plan still owns it, so let storePlan mint a fresh version id.
+      if (previous) {
+        supersedePlan(db, previous.plan_id);
+      }
       const used = db
         .prepare('SELECT 1 AS n FROM repair_plans WHERE plan_id = ?')
         .get(plan.plan_id);

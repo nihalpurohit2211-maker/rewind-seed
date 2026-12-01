@@ -169,6 +169,39 @@ test('propose_plan recovers an approved plan whose incident was left behind [INC
   assert.equal(executed.isError, false, executed.content[0].text);
 });
 
+test('propose_plan re-plans a stored plan whose basis is behind the world [PLN-05]', async (t) => {
+  const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
+  const db = open(':memory:', config);
+  await seed(db);
+  t.after(() => db.close());
+
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'], tool: 'update_invoice', entity: 'INV-1042',
+    field: 'qty', value: 180, source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+  const first = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
+  assert.equal(first.isError, false, first.content[0].text);
+
+  // A later legitimate write to the target moves its entity version forward.
+  write(db, {
+    token: FIXTURE_TOKENS['AG-AUD'], tool: 'update_invoice', entity: 'INV-1042',
+    field: 'note', value: 'later note', source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+
+  const second = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
+  assert.equal(second.isError, false, second.content[0].text);
+  assert.notEqual(second.structuredContent.plan_id, first.structuredContent.plan_id);
+  assert.ok(
+    second.structuredContent.basis_seq > first.structuredContent.basis_seq,
+    'the fresh plan is based on the newer entity version'
+  );
+  assert.equal(
+    db.prepare('SELECT status FROM repair_plans WHERE plan_id = ?').get(first.structuredContent.plan_id).status,
+    'superseded',
+    'the stale plan is superseded, not left live'
+  );
+});
+
 test('propose_plan after a rejection mints a new plan version [INC-02]', async (t) => {
   const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
   const db = open(':memory:', config);

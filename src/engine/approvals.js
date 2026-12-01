@@ -316,14 +316,19 @@ export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
     error.code = 'UNKNOWN_PLAN';
     throw error;
   }
-  db.prepare('UPDATE repair_plans SET status = ? WHERE plan_id = ?').run(
-    'superseded',
-    planId
-  );
+  supersedePlan(db, planId);
   // Drop the old plan_id so storePlan mints a fresh id for the revision.
   const revised = { ...revisedPlan };
   delete revised.plan_id;
   return storePlan(db, { plan: revised, proposer, at });
 }
 
-export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan };
+// Mark a plan superseded, e.g. when it is re-planned against a newer world.
+export function supersedePlan(db, planId) {
+  db.prepare('UPDATE repair_plans SET status = ? WHERE plan_id = ?').run(
+    'superseded',
+    planId
+  );
+}
+
+export default { storePlan, getPlan, approvePlan, rejectPlan, revisePlan, supersedePlan };
