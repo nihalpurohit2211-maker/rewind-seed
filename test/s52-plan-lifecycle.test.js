@@ -190,6 +190,7 @@ test('propose_plan re-plans a stored plan whose basis is behind the world [PLN-0
 
   const second = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
   assert.equal(second.isError, false, second.content[0].text);
+  assert.equal(typeof second.structuredContent.plan_id, 'string');
   assert.notEqual(second.structuredContent.plan_id, first.structuredContent.plan_id);
   assert.ok(
     second.structuredContent.basis_seq > first.structuredContent.basis_seq,

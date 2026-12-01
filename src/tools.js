@@ -468,8 +468,8 @@ function proposePlan(db, args, config = loadConfig()) {
       const toStore = used ? { ...plan } : plan;
       if (used) delete toStore.plan_id;
       const proposer = args.proposer || 'system';
-      storePlan(db, { plan: toStore, proposer, at: new Date().toISOString() });
-      plan = toStore;
+      const stored = storePlan(db, { plan: toStore, proposer, at: new Date().toISOString() });
+      plan = { ...toStore, plan_id: stored.planId };
     }
 
     // Drive the PRD §12 state machine with the plan: an open incident becomes
