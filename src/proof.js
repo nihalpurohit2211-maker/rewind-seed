@@ -101,6 +101,10 @@ export function renderProof(db, config, { now = new Date() } = {}) {
         'SELECT * FROM incidents ORDER BY closed_at DESC, id DESC LIMIT 1'
       )
       .get() ?? null;
+  // Incidents exist from alert-open (INC-01); only repaired_seq > 0 means the
+  // incident has actually been repaired. The page must not call an open
+  // incident "repaired" just because its row exists.
+  const repairedIncident = Boolean(incident && incident.repaired_seq > 0);
 
   const { focus, invoice, po, receipt, payment } = loadWorld(db, alerts, incident);
   const report = evaluateRules(db);
@@ -114,10 +118,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   const windowStart = firstBadSeqs.length
     ? Math.min(...firstBadSeqs)
     : ledger[0]?.seq ?? 0;
-  const windowEnd =
-    incident && Number.isInteger(incident.repaired_seq)
-      ? incident.repaired_seq - 1
-      : headSeq;
+  const windowEnd = repairedIncident ? incident.repaired_seq - 1 : headSeq;
 
   // The fields an alert named for this invoice. These are the amber cells in
   // the world band; the list is data, never a hardcoded hash or field.
@@ -280,11 +281,8 @@ export function renderProof(db, config, { now = new Date() } = {}) {
 
   // --- 4. RECOVERY --------------------------------------------------------
   let bandRecovery;
-  if (incident) {
-    const repaired =
-      incident.repaired_seq === null || incident.repaired_seq === undefined
-        ? 0
-        : 1;
+  if (repairedIncident) {
+    const repaired = 1;
     const total =
       incident.preserved + incident.recomputed + repaired + incident.lost;
     bandRecovery = `
@@ -306,7 +304,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
 <section class="band">
   <div class="band-head">
     <h2>4 · Recovery</h2>
-    <div class="note">no incident row</div>
+    <div class="note">${incident ? 'incident ' + esc(incident.id) + ' open · no repair recorded' : 'no incident row'}</div>
   </div>
   <p class="status">not yet repaired — incident open.</p>
   <ul class="modes pending">
@@ -491,7 +489,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       <span class="chip">ledger <b>${int(ledger.length)}</b></span>
       <span class="chip">rules <b>${int(rulesPassing)}/${int(report.rules.length)}</b></span>
       <span class="chip">open alerts <b>${int(openAlerts.length)}</b></span>
-      <span class="chip">incident <b>${incident ? 'repaired' : 'open'}</b></span>
+      <span class="chip">incident <b>${repairedIncident ? 'repaired' : 'open'}</b></span>
     </div>
   </header>
 ${bandSpine}

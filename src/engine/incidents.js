@@ -181,6 +181,20 @@ export function createIncident(db, {
   policyVersion,
 } = {}) {
   const incidentId = id || `INC-${alertId}`;
+  // One incident per alert-open (INC-01): a second create for the same id is
+  // the same incident, not a duplicate. A reopen passes an explicit new id.
+  const existing = db
+    .prepare('SELECT * FROM incidents WHERE id = ?')
+    .get(incidentId);
+  if (existing) {
+    return {
+      id: existing.id,
+      state: existing.state,
+      faultKey: existing.fault_key,
+      controlEvent: null,
+      existing: true,
+    };
+  }
   const state = 'open';
   const faultKeyValue = faultKey(alertId, firstBadSeq);
   const openedSeq = firstBadSeq;

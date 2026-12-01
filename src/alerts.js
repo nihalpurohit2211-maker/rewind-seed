@@ -15,6 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import { rules } from './rules.js';
+import { createIncident } from './engine/incidents.js';
 
 function ruleById(id) {
   return rules.find((rule) => rule.id === id) ?? null;
@@ -96,9 +97,42 @@ function findAlert(db, ruleId, entity) {
 }
 
 /**
+ * Ensure an incident exists for an alert that just opened or reopened.
+ *
+ * INC-01: the incident exists from alert-open. It is derived state written in
+ * the same transaction as the alert and the ledger row (not a ledger row).
+ * A reopen of an alert whose incident is already resolved creates a second,
+ * linked incident (parent_incident_id), so fault identity stays
+ * (alert_id, first_bad_seq).
+ */
+function ensureIncidentForAlert(db, { alertId, firstBadSeq, at }) {
+  const latest = db
+    .prepare(
+      'SELECT id, state FROM incidents WHERE alert_id = ? ORDER BY rowid DESC LIMIT 1'
+    )
+    .get(alertId);
+  if (!latest) {
+    return createIncident(db, { alertId, firstBadSeq, at });
+  }
+  if (latest.state === 'resolved' || latest.state === 'escalated') {
+    const count = db
+      .prepare('SELECT COUNT(*) AS n FROM incidents WHERE alert_id = ?')
+      .get(alertId).n;
+    return createIncident(db, {
+      alertId,
+      firstBadSeq,
+      at,
+      parentIncidentId: latest.id,
+      id: `INC-${alertId}-reopen-${count}`,
+    });
+  }
+  return latest;
+}
+
+/**
  * Re-evaluate the rules a single write could have moved and open/close alerts.
  *
- * @returns {Array<{action: 'opened'|'closed', id: string, rule_id: string}>}
+ * @returns {Array<{action: 'opened'|'reopened'|'closed', id: string, rule_id: string}>}
  */
 export function evaluateWrite(db, { seq, entity, field, agent_id }) {
   const { invoiceEntity, candidates } = targetsFor(db, { seq, entity, field });
@@ -117,12 +151,21 @@ export function evaluateWrite(db, { seq, entity, field, agent_id }) {
       if (existing) {
         // The pair already has a row (open or previously closed): reopen and
         // refresh it in place. Never insert a second row for the same pair.
+        const wasClosed = existing.status !== 'open';
         db.prepare(
           `UPDATE alerts
               SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
             WHERE id = ?`
         ).run(seq, openedAt, rule.field, existing.id);
         changes.push({ action: 'reopened', id: existing.id, rule_id: rule.id });
+        if (wasClosed) {
+          // A reopen starts a new fault occurrence: a second, linked incident.
+          ensureIncidentForAlert(db, {
+            alertId: existing.id,
+            firstBadSeq: seq,
+            at: openedAt,
+          });
+        }
       } else {
         const id = nextAlertId(db);
         db.prepare(
@@ -131,6 +174,7 @@ export function evaluateWrite(db, { seq, entity, field, agent_id }) {
            VALUES (?, ?, ?, ?, ?, ?, 'open')`
         ).run(id, rule.id, invoiceEntity, rule.field, seq, openedAt);
         changes.push({ action: 'opened', id, rule_id: rule.id });
+        ensureIncidentForAlert(db, { alertId: id, firstBadSeq: seq, at: openedAt });
       }
       continue;
     }
@@ -175,22 +219,30 @@ export function reconcileWorld(db, { actor, at } = {}) {
       else failing += 1;
 
       // Full re-evaluation: open/close alerts for every rule/entity pair,
-      // mirroring evaluateWrite so upstream-change detection is complete.
+      // mirroring evaluateWrite so upstream-change detection is complete. An
+      // alert opened or reopened here gets its incident in the same pass
+      // (INC-01), so a scan can never leave an open alert with no incident.
       const existing = findAlert(db, rule.id, entity);
       if (!outcome.pass) {
+        const firstBadSeq = seqFor(db, entity, rule.field);
         if (existing) {
+          const wasClosed = existing.status !== 'open';
           db.prepare(
             `UPDATE alerts
                 SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
               WHERE id = ?`
-          ).run(seqFor(db, entity, rule.field), now, rule.field, existing.id);
+          ).run(firstBadSeq, now, rule.field, existing.id);
+          if (wasClosed) {
+            ensureIncidentForAlert(db, { alertId: existing.id, firstBadSeq, at: now });
+          }
         } else {
           const id = nextAlertId(db);
           db.prepare(
             `INSERT INTO alerts
                (id, rule_id, entity, field, first_bad_seq, opened_at, status)
              VALUES (?, ?, ?, ?, ?, ?, 'open')`
-          ).run(id, rule.id, entity, rule.field, seqFor(db, entity, rule.field), now);
+          ).run(id, rule.id, entity, rule.field, firstBadSeq, now);
+          ensureIncidentForAlert(db, { alertId: id, firstBadSeq, at: now });
         }
       } else if (existing && existing.status === 'open') {
         db.prepare("UPDATE alerts SET status = 'closed' WHERE id = ?").run(

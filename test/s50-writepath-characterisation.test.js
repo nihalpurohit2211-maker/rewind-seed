@@ -7,6 +7,8 @@ import { open } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { write } from '../src/gateway.js';
+import { evaluateWrite } from '../src/alerts.js';
+import { transitionIncident } from '../src/engine/incidents.js';
 import { FIXTURE_TOKENS } from '../src/seed.js';
 import { repair } from '../src/repair.js';
 
@@ -61,7 +63,7 @@ test('P3-01: a rolled-back gateway.write also rolls back the alert it would open
   assert.equal(alertCount, 0, 'rolled-back write opened no alert');
 });
 
-test('P3-01: incidents are written by repair() in its own transaction, not via gateway.write', async (t) => {
+test('P3-04: incidents are created at alert-open inside gateway.write, not as ledger rows [INC-01]', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'rewind-p301-incident-'));
   const db = open(join(dir, 'world.db'));
   await seed(db);
@@ -71,19 +73,77 @@ test('P3-01: incidents are written by repair() in its own transaction, not via g
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const before = db.prepare('SELECT COUNT(*) AS n FROM incidents').get().n;
-  assert.equal(before, 0, 'no incidents before repair');
+  // One incident per alert-open, created in the same transaction as the alert.
+  const incidents = db
+    .prepare('SELECT id, alert_id, state FROM incidents ORDER BY id')
+    .all();
+  assert.deepEqual(
+    incidents.map((i) => i.id),
+    ['INC-A-1', 'INC-A-2'],
+    'f1 opened one incident per alert'
+  );
+  assert.equal(incidents[0].alert_id, 'A-1');
+  assert.equal(incidents[0].state, 'open');
 
-  const result = repair(db, 'A-1');
-  assert.ok(result.incident_id, 'repair created an incident');
-  assert.equal(result.incident_id, 'INC-A-1');
-
-  const incident = db.prepare('SELECT * FROM incidents WHERE id = ?').get('INC-A-1');
-  assert.ok(incident, 'incident row persisted');
-  assert.equal(incident.alert_id, 'A-1');
-  assert.equal(incident.repaired_field, 'qty');
+  const opened = db
+    .prepare("SELECT COUNT(*) AS n FROM control_events WHERE event_type = 'incident_opened'")
+    .get().n;
+  assert.equal(opened, 2, 'one incident_opened control event per alert-open');
 
   // The incident is not a ledger row.
   const ledgerRow = db.prepare('SELECT * FROM ledger WHERE entity = ?').get('INC-A-1');
   assert.equal(ledgerRow, undefined, 'incident is not recorded as a ledger row');
+
+  // repair() records its outcome on the incident that already exists.
+  const result = repair(db, 'A-1');
+  assert.equal(result.incident_id, 'INC-A-1');
+  const incident = db.prepare('SELECT * FROM incidents WHERE id = ?').get('INC-A-1');
+  assert.equal(incident.repaired_field, 'qty');
+  assert.equal(incident.repaired_seq, 29);
+  assert.equal(incident.preserved, 15);
+});
+
+test('P3-04: a reopened alert starts a second, linked incident [INC-01]', async (t) => {
+  const db = open(':memory:');
+  await seed(db);
+  t.after(() => db.close());
+
+  const bill = (field, value) => ({
+    token: FIXTURE_TOKENS['AG-BILL'],
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field,
+    value,
+    source_doc: 'PO-1042',
+  });
+
+  // Break qty: A-1 opens and INC-A-1 is created with it.
+  write(db, bill('qty', 180), { evaluate: evaluateWrite });
+  const first = db.prepare("SELECT * FROM incidents WHERE alert_id = 'A-1'").all();
+  assert.equal(first.length, 1);
+  assert.equal(first[0].id, 'INC-A-1');
+
+  // The repair flow resolves INC-A-1 and the rule fix closes A-1.
+  transitionIncident(db, 'INC-A-1', 'plan_proposed', {});
+  transitionIncident(db, 'INC-A-1', 'start_reconciliation', {});
+  transitionIncident(db, 'INC-A-1', 'resolve', {});
+  write(db, {
+    token: FIXTURE_TOKENS['AG-REPAIR'],
+    tool: 'rollback_agent',
+    entity: 'INV-1042',
+    field: 'qty',
+    value: 40,
+    source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+  assert.equal(db.prepare("SELECT status FROM alerts WHERE id = 'A-1'").get().status, 'closed');
+
+  // Break it again: the alert reopens and the new fault gets its own incident,
+  // linked to the one it replaced.
+  write(db, bill('qty', 180), { evaluate: evaluateWrite });
+  const incidents = db
+    .prepare("SELECT * FROM incidents WHERE alert_id = 'A-1' ORDER BY rowid")
+    .all();
+  assert.equal(incidents.length, 2, 'reopen creates a second incident');
+  assert.equal(incidents[1].parent_incident_id, 'INC-A-1');
+  assert.notEqual(incidents[1].fault_key, incidents[0].fault_key);
 });

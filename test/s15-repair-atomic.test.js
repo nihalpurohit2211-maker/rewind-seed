@@ -57,8 +57,15 @@ test('an injected mid-repair failure rolls back every write', async () => {
   assert.equal(a1.status, 'open');
   assert.equal(a2.status, 'open');
 
-  const incidents = db.prepare('SELECT COUNT(*) AS n FROM incidents').get().n;
-  assert.equal(incidents, 0);
+  // The two f1 alerts opened their incidents at alert-open inside the write
+  // transaction; the failed repair wrote nothing on top of them.
+  const incidents = db.prepare('SELECT id, state FROM incidents ORDER BY id').all();
+  assert.deepEqual(
+    incidents.map((i) => i.id),
+    ['INC-A-1', 'INC-A-2'],
+    'incidents exist from alert-open, untouched by the rolled-back repair'
+  );
+  assert.equal(incidents[0].state, 'open');
 });
 
 test('after the trigger is dropped, repair commits seqs 29-32 and the contract holds', async () => {

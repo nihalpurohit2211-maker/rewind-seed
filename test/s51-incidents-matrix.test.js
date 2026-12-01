@@ -213,8 +213,10 @@ test('incidents: f1 ledger rows unchanged (seq 10-28) after incident creation [I
     .all();
   assert.equal(rowsBefore.length, 19, 'f1 ledger rows 10-28 present');
 
+  // INC-01: the incident exists from alert-open, derived inside the same
+  // gateway transaction as the alert and the ledger row.
   createIncident(db, {
-    alertId: 'A-1',
+    alertId: 'A-99',
     firstBadSeq: 10,
     actor: 'AG-CONTROL',
     actorRole: 'system',

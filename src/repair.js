@@ -240,6 +240,23 @@ function repairAtomic(db, alertId, options = {}) {
         '',
         new Date().toISOString()
       );
+    } else {
+      // The incident already exists from alert-open (INC-01). Record this
+      // repair against it without disturbing its state machine fields.
+      db.prepare(
+        `UPDATE incidents
+            SET repaired_field = ?, repaired_seq = ?, preserved = ?,
+                recomputed = ?, lost = ?, closed_at = ?
+          WHERE id = ?`
+      ).run(
+        field,
+        repairedSeq,
+        preserved,
+        recomputed,
+        lost,
+        new Date().toISOString(),
+        incidentId
+      );
     }
 
     const { head } = db
