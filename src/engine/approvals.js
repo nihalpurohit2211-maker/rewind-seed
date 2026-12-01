@@ -48,8 +48,9 @@ export function storePlan(db, { plan, proposer, at, ttlMs = TTL_MS }) {
   const planId = plan.plan_id || `plan-${plan.incident_id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   // Recompute the hash from the plan (excluding the plan_hash field itself) so
   // a revised plan whose fields changed gets a fresh hash.
-  const planHashValue = planHash(plan);
-  const planWithHash = { ...plan, plan_hash: planHashValue };
+  const base = { ...plan, plan_id: planId };
+  const planHashValue = planHash(base);
+  const planWithHash = { ...base, plan_hash: planHashValue };
   const planJson = JSON.stringify(planWithHash);
   const createdAt = now(at);
   const expires = expiresAt(at);
@@ -91,7 +92,7 @@ export function getPlan(db, planId) {
     incident_id: row.incident_id,
     plan_id: row.plan_id,
     plan_hash: row.plan_hash,
-    plan: JSON.parse(row.plan_json || '{}'),
+    plan: { ...JSON.parse(row.plan_json || '{}'), plan_id: row.plan_id },
     proposer: row.proposer,
     status: row.status,
     created_at: row.created_at,
