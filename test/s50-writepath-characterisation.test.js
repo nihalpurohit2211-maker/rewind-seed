@@ -7,7 +7,7 @@ import { open } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { write } from '../src/gateway.js';
-import { evaluateWrite } from '../src/alerts.js';
+import { evaluateWrite, reconcileWorld } from '../src/alerts.js';
 import { transitionIncident } from '../src/engine/incidents.js';
 import { FIXTURE_TOKENS } from '../src/seed.js';
 import { repair } from '../src/repair.js';
@@ -146,4 +146,27 @@ test('P3-04: a reopened alert starts a second, linked incident [INC-01]', async 
   assert.equal(incidents.length, 2, 'reopen creates a second incident');
   assert.equal(incidents[1].parent_incident_id, 'INC-A-1');
   assert.notEqual(incidents[1].fault_key, incidents[0].fault_key);
+});
+
+test('P3-04: reconcile_world backfills an incident for an alert that is already open [INC-01]', async (t) => {
+  const db = open(':memory:');
+  await seed(db);
+  t.after(() => db.close());
+
+  // A world from before INC-01 was wired: the alert is open, no incident.
+  write(db, {
+    token: FIXTURE_TOKENS['AG-BILL'],
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field: 'qty',
+    value: 180,
+    source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
+  db.prepare("DELETE FROM incidents WHERE alert_id = 'A-1'").run();
+
+  const result = reconcileWorld(db);
+  assert.ok(result.rules_failing >= 1, 'the scan still sees the failing rule');
+  const incident = db.prepare("SELECT * FROM incidents WHERE alert_id = 'A-1'").get();
+  assert.ok(incident, 'the scan backfilled the incident for the open alert');
+  assert.equal(incident.state, 'open');
 });
