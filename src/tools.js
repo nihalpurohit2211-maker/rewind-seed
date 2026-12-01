@@ -38,6 +38,7 @@ import { storePlan, approvePlan, rejectPlan, revisePlan } from './engine/approva
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
+import { transitionIncident } from './engine/incidents.js';
 import { blockActionClass, isBlocked } from './engine/block.js';
 import { simulateWrite } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
@@ -425,11 +426,51 @@ function analyzeImpact(db, args) {
 function proposePlan(db, args, config = loadConfig()) {
   if (!args.incident_id) return fail('An incident_id is required.');
   try {
-    const { plan } = planIncident(db, args.incident_id, {
-      policyVersion: config.policyVersion,
-    });
-    const proposer = args.proposer || 'system';
-    storePlan(db, { plan, proposer, at: new Date().toISOString() });
+    // Re-proposing while a plan is still pending returns that plan instead of
+    // storing a duplicate; the state machine below is idempotent too.
+    const pending = db
+      .prepare(
+        "SELECT plan_json FROM repair_plans WHERE incident_id = ? AND status = 'proposed' ORDER BY created_at DESC LIMIT 1"
+      )
+      .get(args.incident_id);
+    let plan;
+    if (pending) {
+      plan = JSON.parse(pending.plan_json);
+    } else {
+      ({ plan } = planIncident(db, args.incident_id, {
+        policyVersion: config.policyVersion,
+      }));
+      const proposer = args.proposer || 'system';
+      storePlan(db, { plan, proposer, at: new Date().toISOString() });
+    }
+
+    // Drive the PRD §12 state machine with the plan: an open incident becomes
+    // 'planned', then 'awaiting_approval' (or 'approved' when the policy does
+    // not require a distinct approver). Without this the plan is stored but
+    // approve_plan is rejected because the incident is still 'open'.
+    const at = new Date().toISOString();
+    const row = db
+      .prepare('SELECT state FROM incidents WHERE id = ?')
+      .get(args.incident_id);
+    if (row && row.state === 'open') {
+      transitionIncident(db, args.incident_id, 'plan_proposed', {
+        actor: 'system',
+        actorRole: 'system',
+        at,
+      });
+    }
+    const after = db
+      .prepare('SELECT state FROM incidents WHERE id = ?')
+      .get(args.incident_id);
+    if (after && after.state === 'planned') {
+      transitionIncident(
+        db,
+        args.incident_id,
+        plan.approval_requirement ? 'require_approval' : 'allow',
+        { actor: 'system', actorRole: 'system', at }
+      );
+    }
+
     return ok(
       `Proposed plan ${plan.plan_id} for ${args.incident_id}`,
       plan

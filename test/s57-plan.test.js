@@ -42,7 +42,12 @@ test('plan: deterministic planner for S-01..S-03 produces four ordered steps', a
   assert.equal(plan.strategy, 'recompute');
   assert.equal(plan.target, 'INV-1042');
   assert.equal(plan.action_class, 'recovery');
-  assert.equal(plan.basis_seq, 10);
+  // PLN-05: basis_seq is INV-1042's entity version at planning time, which is
+  // the last f1 write to it (seq 28), not the first bad write (seq 10).
+  const entityVersion = db
+    .prepare("SELECT MAX(seq) AS seq FROM ledger WHERE entity = 'INV-1042'")
+    .get().seq;
+  assert.equal(plan.basis_seq, entityVersion);
 
   // Exactly four steps, in order: restore qty, then recompute net/tax/payable.
   assert.equal(plan.actions.length, 4, `expected 4 steps, got ${plan.actions.length}`);

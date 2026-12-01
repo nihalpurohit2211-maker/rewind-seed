@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/db.js';
-import { seed } from '../src/seed.js';
+import { seed, FIXTURE_TOKENS } from '../src/seed.js';
+import { write } from '../src/gateway.js';
+import { evaluateWrite } from '../src/alerts.js';
 import { runScenario } from '../src/agents.js';
 import { createIncident, transitionIncident } from '../src/engine/incidents.js';
 import { planIncident } from '../src/engine/plan.js';
@@ -77,7 +79,16 @@ test('concurrency: stale plan returns stale_plan', async (t) => {
   const { db, dir } = await fresh();
   t.after(async () => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   const { ref, plan } = await approvedPlan(db);
-  // After f1 scenario, head=28 > basis_seq=10, so plan is already stale.
+  // A later legitimate write to the plan's target moves INV-1042 past the
+  // plan's basis_seq (PLN-05), so the approved plan is now stale.
+  write(db, {
+    token: FIXTURE_TOKENS['AG-AUD'],
+    tool: 'update_invoice',
+    entity: 'INV-1042',
+    field: 'note',
+    value: 'later legitimate write',
+    source_doc: 'PO-1042',
+  }, { evaluate: evaluateWrite });
   let err = null;
   try {
     executePlan(db, { planId: ref.planId, executor: 'AG-EXECUTE', idempotencyKey: 'idem-stale-1', planHash: plan.plan_hash });

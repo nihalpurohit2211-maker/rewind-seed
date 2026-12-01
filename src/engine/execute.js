@@ -15,6 +15,7 @@
 
 import { getPlan } from './approvals.js';
 import { transitionIncident } from './incidents.js';
+import { verifyIncident } from './verify.js';
 import { repair } from '../repair.js';
 import { appendControlEvent } from '../control.js';
 
@@ -24,10 +25,6 @@ export const EXECUTE_ALLOWLIST = Object.freeze(['AG-EXECUTE', 'AG-REPAIR', 'AG-S
 
 function nowTs(at) {
   return at || new Date().toISOString();
-}
-
-function headSeq(db) {
-  return db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger').get().seq;
 }
 
 /**
@@ -96,9 +93,12 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     ).run(idempotencyKey, planId, executor, now);
 
     // EXE-04: recheck versions inside the transaction. A newer legitimate write
-    // moves the head past the plan's basis_seq -> stale_plan.
-    const head = headSeq(db);
-    if (head > plan.plan.basis_seq) {
+    // to the plan's target moves that entity past the plan's basis_seq ->
+    // stale_plan. Writes to unrelated entities do not stale the plan (PLN-05).
+    const targetVersion = db
+      .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger WHERE entity = ?')
+      .get(plan.plan.target).seq;
+    if (targetVersion > plan.plan.basis_seq) {
       transitionIncident(db, plan.incident_id, 'stale', {
         actor: executor,
         at: now,
@@ -152,11 +152,24 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     nextStep: 'verify',
   });
 
+  // VER-01: verify independently of the executor's return value, then close the
+  // loop. Without this the incident sits in `verifying` forever: no MCP tool
+  // exposes verification, so execute_plan is the only place the workflow can
+  // reach a terminal state.
+  const verification = verifyIncident(db, plan.incident_id, { at: now });
+  transitionIncident(
+    db,
+    plan.incident_id,
+    verification.outcome === 'verified' ? 'verified' : 'failed',
+    { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
+  );
+
   // 3. Record the outcome against the idempotency key.
   const resultJson = JSON.stringify({
     planId,
     plan_hash: plan.plan_hash,
     replayed: false,
+    verification,
     ...repairResult,
   });
   db.prepare(
@@ -187,6 +200,7 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     executor,
     at: now,
     replayed: false,
+    verification,
     ...repairResult,
   };
 }

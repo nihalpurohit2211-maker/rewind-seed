@@ -195,7 +195,14 @@ export function planIncident(db, incidentId, options = {}) {
   }
 
   const planId = `plan-${incidentId}`;
-  const basisSeq = firstBadSeq;
+  // PLN-05: basis_seq is the target's entity version at planning time (the last
+  // ledger seq touching the entity), not the first bad write. Pinning it to
+  // first_bad_seq made every plan stale the moment the fault window contained
+  // more than one write, so the demo's f1 plan could never execute.
+  const entityVersion = db
+    .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger WHERE entity = ?')
+    .get(entity).seq;
+  const basisSeq = entityVersion || firstBadSeq;
   const policyVersion = options.policyVersion || 'v1';
   const actionClass = actions.length > 0 ? 'recovery' : 'no-op';
 
