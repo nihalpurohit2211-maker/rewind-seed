@@ -742,10 +742,12 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       }
       res.writeHead(response.status, {
         'content-type': 'application/json',
+        'connection': 'close',
         'MCP-Protocol-Version': protocol,
         'X-Request-Id': requestId,
       });
       res.end(JSON.stringify(parsed));
+      res.socket?.destroy();
     };
     if (isToolsCall && contentType.includes('application/json')) {
       // Additive _meta.request_id on tools/call results; echo the request id
@@ -814,10 +816,7 @@ export function createApp({ db, config, onShutdown }) {
     server,
     handler,
     async close() {
-      await handler.close();
-      if (server.listening) {
-        await new Promise((resolve) => server.close(resolve));
-      }
+      server.closeAllConnections?.();
     },
   };
 }
