@@ -14,9 +14,10 @@ jobs:
       - run: npm ci
       - run: node scripts/secret-scan.mjs
       - run: node scripts/mcp-smoke.js
-      - run: node scripts/verify-control-chain.mjs <db-path>
+      - run: node src/cli.js
+      - run: node scripts/verify-control-chain.mjs data/world.db
+      - run: node scripts/verify-receipt.mjs --receipt-id R-1-32 --db-path data/world.db
       - run: node scripts/trace-check.mjs
-      - run: node scripts/verify-receipt.mjs <receipt-id> <db-path>
       - run: npm run verify:all
       - run: node scripts/check-docs.mjs
       - run: node scripts/preflight.mjs
