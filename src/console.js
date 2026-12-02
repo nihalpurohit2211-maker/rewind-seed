@@ -2253,14 +2253,71 @@ function pageRepairs(db, config) {
 // Receipts
 // ---------------------------------------------------------------------------
 
+function parseReceiptV2(stored) {
+  const parse = (value, fallback) => {
+    try {
+      return value ? JSON.parse(value) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  return {
+    id: stored.id,
+    incident_id: stored.incident_id,
+    plan_id: stored.plan_id,
+    plan_hash: stored.plan_hash,
+    approver_principal: stored.approver_principal,
+    policy_version: stored.policy_version,
+    rule_versions: String(stored.rule_versions ?? '').split(',').filter(Boolean),
+    ledger_range_hash: stored.ledger_range_hash,
+    control_range_hash: stored.control_range_hash,
+    evidence_refs: parse(stored.evidence_refs, []),
+    actions_and_results: parse(stored.actions_and_results, null),
+    verification_result: stored.verification_result,
+    preserved_operations: stored.preserved_operations,
+    external_effect_classes: parse(stored.external_effect_classes, []),
+    remaining_risks: parse(stored.remaining_risks, []),
+    compensation_wording: stored.compensation_wording,
+    created_at: stored.created_at,
+  };
+}
+
 function receiptRows(db) {
+  const stored = tableExists(db, 'recovery_receipts')
+    ? rows(db, 'SELECT * FROM recovery_receipts ORDER BY created_at DESC, id DESC')
+    : [];
+  const byId = new Map(stored.map((r) => [r.id, r]));
+  const byIncident = new Map(stored.map((r) => [r.incident_id, r]));
+
   return rows(db, 'SELECT * FROM incidents ORDER BY COALESCE(opened_seq, 0) DESC, id DESC').map((incident) => {
     let receipt = null;
-    try {
-      receipt = incident.receipt ? JSON.parse(incident.receipt) : null;
-    } catch {
-      receipt = null;
+    let receiptId = null;
+    if (incident.receipt) {
+      if (typeof incident.receipt === 'string') {
+        receiptId = incident.receipt;
+        const storedRow = byId.get(incident.receipt) ?? byIncident.get(incident.id) ?? null;
+        receipt = storedRow ? parseReceiptV2(storedRow) : null;
+      } else {
+        receipt = incident.receipt;
+        receiptId = incident.receipt?.id ?? null;
+      }
     }
+    if (!receipt) {
+      const storedRow = byIncident.get(incident.id) ?? null;
+      if (storedRow) {
+        receipt = parseReceiptV2(storedRow);
+        receiptId = storedRow.id;
+      }
+    }
+    const actionCount = receipt?.actions_and_results?.actions;
+    const rowsCount =
+      typeof actionCount === 'number'
+        ? actionCount
+        : Array.isArray(receipt?.rows)
+          ? receipt.rows.length
+          : Array.isArray(receipt)
+            ? receipt.length
+            : null;
     return {
       id: incident.id,
       alert_id: incident.alert_id,
@@ -2270,13 +2327,14 @@ function receiptRows(db) {
       lost: incident.lost,
       closed_at: incident.closed_at,
       receipt,
-      rows: Array.isArray(receipt?.rows) ? receipt.rows.length : Array.isArray(receipt) ? receipt.length : null,
+      receipt_id: receiptId,
+      rows: rowsCount,
     };
   });
 }
 
 function pageReceipts(db, config, query) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const all = receiptRows(db);
   const exportable = all.filter((r) => r.receipt);
 
@@ -2300,6 +2358,7 @@ function pageReceipts(db, config, query) {
   const listTable = table(
     [
       { label: 'Incident', key: 'id', render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
+      { label: 'Receipt', key: 'receipt_id', render: (r) => '<span class="mono">' + esc(r.receipt_id ?? '—') + '</span>' },
       { label: 'Alert', key: 'alert_id', render: (r) => '<span class="mono">' + esc(r.alert_id) + '</span>' },
       { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
       { label: 'Preserved', key: 'preserved', align: 'right', render: (r) => esc(r.preserved ?? '—') },
@@ -2319,22 +2378,44 @@ function pageReceipts(db, config, query) {
   let sampleBody = emptyState('No receipt to inspect', 'Receipts are JSON documents anchored to a ledger sequence.');
   if (sample) {
     const parsed = sample.receipt;
+    const isV2 = Boolean(parsed?.ledger_range_hash || parsed?.verification_result);
     const rowsArr = Array.isArray(parsed?.rows) ? parsed.rows : Array.isArray(parsed) ? parsed : [];
+    const actionSummary =
+      parsed?.actions_and_results && typeof parsed.actions_and_results === 'object'
+        ? JSON.stringify(parsed.actions_and_results)
+        : null;
     sampleBody =
       '<dl class="kv">' +
-      '<dt>Incident</dt><dd class="mono">' + esc(sample.id) + '</dd>' +
-      '<dt>Anchor seq</dt><dd class="mono">' + esc(parsed?.head_seq ?? parsed?.anchor_seq ?? '—') + '</dd>' +
-      '<dt>Rows</dt><dd>' + esc(rowsArr.length) + '</dd>' +
+      '<dt>Receipt</dt><dd class="mono">' + esc(parsed?.id ?? sample.receipt_id ?? '—') + '</dd>' +
+      '<dt>Incident</dt><dd><a class="mono" href="/console/incidents/' + encodeURIComponent(sample.id) + '">' + esc(sample.id) + '</a></dd>' +
+      (isV2
+        ? '<dt>Plan</dt><dd class="mono">' + esc(parsed.plan_id ?? '—') + '</dd>' +
+          '<dt>Approver</dt><dd>' + esc(parsed.approver_principal ?? '—') + '</dd>' +
+          '<dt>Policy</dt><dd class="mono">' + esc(parsed.policy_version ?? '—') + '</dd>' +
+          '<dt>Verification</dt><dd>' + statusPill(parsed.verification_result ?? 'unknown') + '</dd>' +
+          '<dt>Preserved operations</dt><dd>' + esc(parsed.preserved_operations ?? '—') + '</dd>' +
+          '<dt>Compensation</dt><dd>' + esc(parsed.compensation_wording ?? '—') + '</dd>' +
+          '<dt>Ledger range</dt><dd class="mono">' + esc(shortHash(parsed.ledger_range_hash)) + '</dd>' +
+          '<dt>Control range</dt><dd class="mono">' + esc(shortHash(parsed.control_range_hash)) + '</dd>' +
+          '<dt>Created</dt><dd>' + esc(fmtTime(parsed.created_at)) + '</dd>'
+        : '<dt>Anchor seq</dt><dd class="mono">' + esc(parsed?.head_seq ?? parsed?.anchor_seq ?? '—') + '</dd>' +
+          '<dt>Rows</dt><dd>' + esc(rowsArr.length) + '</dd>') +
       '</dl>' +
-      table(
-        [
-          { label: 'Seq', key: 'seq', align: 'right', render: (r) => esc(r.seq ?? '—') },
-          { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity ?? '—') + '</span>' },
-          { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field ?? '—') + '</span>' },
-          { label: 'Value', key: 'new', render: (r) => '<span class="mono">' + esc(r.new ?? '—') + '</span>' },
-        ],
-        rowsArr.slice(0, 12)
-      );
+      (actionSummary ? '<p class="note note-info">Actions and results: <span class="mono">' + esc(actionSummary) + '</span></p>' : '') +
+      (isV2 && Array.isArray(parsed.remaining_risks) && parsed.remaining_risks.length
+        ? '<p class="note note-warn">Remaining risks: ' + parsed.remaining_risks.map((r) => esc(r)).join(', ') + '</p>'
+        : '') +
+      (rowsArr.length
+        ? table(
+            [
+              { label: 'Seq', key: 'seq', align: 'right', render: (r) => esc(r.seq ?? '—') },
+              { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity ?? '—') + '</span>' },
+              { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field ?? '—') + '</span>' },
+              { label: 'Value', key: 'new', render: (r) => '<span class="mono">' + esc(r.new ?? '—') + '</span>' },
+            ],
+            rowsArr.slice(0, 12)
+          )
+        : '');
   }
 
   const body = [
@@ -2346,6 +2427,37 @@ function pageReceipts(db, config, query) {
       tone: health.ledger.intact === false ? 'bad' : 'ok',
     }),
     '</div>',
+    card(
+      'Verification flow',
+      (() => {
+        const chainOk = health.ledger.intact === true;
+        const compensationSafe = exportable.every(
+          (r) => !/revers|rewrit/i.test(String(r.receipt?.compensation_wording ?? ''))
+        );
+        const steps = [
+          ['Incident resolved', exportable.length > 0],
+          ['Receipt minted', exportable.length > 0],
+          ['Ledger chain verified', chainOk],
+          ['No reversal claimed', compensationSafe],
+        ];
+        return (
+          '<div class="stepper">' +
+          steps
+            .map(([label, ok], i) =>
+              (i > 0 ? '<span class="step-conn' + (ok ? ' done' : '') + '" aria-hidden="true"></span>' : '') +
+              '<span class="step ' + (ok ? 'done' : 'bad') + '"><i class="step-dot" aria-hidden="true"></i>' + esc(label) + '</span>'
+            )
+            .join('') +
+          '</div>' +
+          '<p class="note ' + (chainOk && compensationSafe && exportable.length ? 'note-info' : 'note-warn') + '">' +
+          (exportable.length
+            ? 'A receipt is only evidence if the chain verifies and the wording does not claim a reversal that did not happen.'
+            : 'No receipt exists yet. A receipt is minted when a repair is executed, not when a plan is proposed.') +
+          '</p>'
+        );
+      })(),
+      { subtitle: 'what makes a receipt evidence rather than a claim' }
+    ),
     card('Recovery receipts', listTable, {
       subtitle: 'one receipt per repaired incident',
       actions: '<a class="btn btn-sm" href="/console/receipts?format=json">Export JSON</a>',
