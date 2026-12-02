@@ -387,6 +387,24 @@ function lineChart(values, options = {}) {
     );
   }).join('');
 
+  const hoverBands = points
+    .map((v, i) => {
+      const cx = padding.left + i * xStep;
+      const half = xStep / 2;
+      const x = Math.max(padding.left, cx - half);
+      const w = Math.min(padding.left + innerW, cx + half) - x;
+      const y = padding.top + innerH - (v / scale.top) * innerH;
+      return (
+        '<g class="chart-hover">' +
+        '<rect x="' + x.toFixed(1) + '" y="' + padding.top + '" width="' + w.toFixed(1) + '" height="' + innerH + '" fill="transparent"/>' +
+        '<line class="hover-line" x1="' + cx.toFixed(1) + '" y1="' + padding.top + '" x2="' + cx.toFixed(1) + '" y2="' + (padding.top + innerH) + '"/>' +
+        '<circle class="hover-dot" cx="' + cx.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="5"/>' +
+        '<title>' + esc(labels[i] + ': ' + yFormat(v)) + '</title>' +
+        '</g>'
+      );
+    })
+    .join('');
+
   let marker = '';
   if (Number.isInteger(options.markerIndex) && options.markerIndex >= 0 && options.markerIndex < points.length) {
     const mx = padding.left + options.markerIndex * xStep;
@@ -410,6 +428,7 @@ function lineChart(values, options = {}) {
     '<path class="chart-area" d="' + areaPath + '" fill="url(#' + gradientId + ')"/>' +
     '<path class="chart-line" pathLength="1" d="' + path + '" stroke="' + color + '" stroke-width="2.5" fill="none"/>' +
     marker +
+    '<g class="chart-hover-layer">' + hoverBands + '</g>' +
     pointsSVG +
     '<g class="chart-axis">' + yLabels.join('') + xLabels.join('') + '</g>' +
     '</svg>',
@@ -1015,6 +1034,11 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .chart-point { cursor: pointer; }
 .chart-point .dot { transition: r 0.15s ease, filter 0.15s ease; }
 .chart-point:hover .dot { r: 6; filter: drop-shadow(0 0 6px rgba(79, 70, 229, 0.45)); }
+.chart-hover { cursor: crosshair; }
+.chart-hover .hover-line { stroke: var(--accent); stroke-width: 1; stroke-opacity: 0; stroke-dasharray: 3 3; transition: stroke-opacity 0.12s ease; }
+.chart-hover .hover-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; opacity: 0; transition: opacity 0.12s ease; }
+.chart-hover:hover .hover-line { stroke-opacity: 0.55; }
+.chart-hover:hover .hover-dot { opacity: 1; }
 .chart-bar { cursor: pointer; }
 .chart-bar rect { transition: filter 0.15s ease, opacity 0.15s ease; }
 .chart-bar:hover rect { filter: brightness(1.08) drop-shadow(0 3px 8px rgba(15, 23, 42, 0.18)); }
@@ -1158,16 +1182,17 @@ function pageOverview(db, config) {
     "SELECT COALESCE(state, 'open') AS state, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY 2 DESC"
   );
   const totalIncidents = incidentStates.reduce((sum, r) => sum + r.n, 0);
-  const openIncidents = incidentStates
-    .filter((r) => ['open', 'planned', 'reconciling'].includes(r.state))
-    .reduce((sum, r) => sum + r.n, 0);
+  const openIncidents = scalar(
+    db,
+    "SELECT COUNT(*) AS n FROM incidents WHERE COALESCE(state, 'open') NOT IN ('resolved', 'escalated')"
+  );
   const awaitingApproval = scalar(
     db,
-    "SELECT COUNT(*) AS n FROM incidents WHERE state = 'planned'"
+    "SELECT COUNT(*) AS n FROM incidents WHERE COALESCE(state, 'open') = 'awaiting_approval'"
   );
   const escalated = scalar(
     db,
-    "SELECT COUNT(*) AS n FROM incidents WHERE next_step LIKE '%escalat%'"
+    "SELECT COUNT(*) AS n FROM incidents WHERE COALESCE(state, 'open') = 'escalated'"
   );
 
   const perDayRaw = rows(
