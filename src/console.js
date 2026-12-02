@@ -3287,23 +3287,61 @@ function pagePolicies(db, config) {
     version: rule.version ?? 'v1',
   }));
 
+  const alertCounts = new Map(
+    rows(db, 'SELECT rule_id AS id, COUNT(*) AS n FROM alerts GROUP BY 1').map((r) => [r.id, r.n])
+  );
+  const triggered = rules.filter((rule) => (alertCounts.get(rule.id) ?? 0) > 0).length;
+  const silent = rules.length - triggered;
+  const coverageItems = rules.map((rule) => ({
+    label: rule.id,
+    value: alertCounts.get(rule.id) ?? 0,
+    href: '/console/incidents?rule=' + encodeURIComponent(rule.id),
+  }));
+
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">',
     kpi('Rules', num(rules.length), 'deterministic, versioned', { tone: 'info' }),
+    kpi('Rules fired', num(triggered), 'have opened at least one alert', { tone: triggered ? 'warn' : 'ok' }),
+    kpi('Rules silent', num(silent), 'never fired on this world', { tone: 'ok' }),
     kpi('Policy rows', hasPolicies ? num(policyRows.length) : '0', hasPolicies ? 'stored policy versions' : 'table not present yet', { tone: hasPolicies ? 'ok' : 'warn' }),
-    kpi('Approval', 'distinct principal', 'operator proposes, approver approves', { tone: 'ok' }),
+    '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Rule coverage',
+      barChart(coverageItems, {
+        width: 480,
+        height: 210,
+        bottom: 56,
+        rotateLabels: true,
+        label: 'Alerts opened per rule',
+      }),
+      { subtitle: 'a rule at zero is not broken; it has not seen the fault it guards against' }
+    ),
+    card(
+      'Approval policy',
+      '<dl class="kv">' +
+        '<dt>Proposer</dt><dd>operator</dd>' +
+        '<dt>Approver</dt><dd>distinct principal, never the proposer</dd>' +
+        '<dt>Plan TTL</dt><dd>24 hours, then expired</dd>' +
+        '<dt>Re-plan</dt><dd>a stale basis mints a new plan version</dd>' +
+        '<dt>Verification</dt><dd>recorded before an incident is called resolved</dd>' +
+        '</dl>' +
+        '<p class="note note-info">These are properties of the engine, not settings on this page.</p>',
+      { subtitle: 'what the engine enforces on every plan' }
+    ),
     '</div>',
     card(
       'Rules',
       table(
         [
-          { label: 'Rule', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+          { label: 'Rule', key: 'id', render: (r) => '<a class="mono" href="/console/incidents?rule=' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
           { label: 'Version', key: 'version', render: (r) => pill(r.version, 'muted') },
           { label: 'Fields', key: 'fields', render: (r) => '<span class="mono muted">' + esc(r.fields) + '</span>' },
+          { label: 'Alerts', key: 'alerts', align: 'right', render: (r) => num(alertCounts.get(r.id) ?? 0) },
           { label: 'Sentence', key: 'sentence', render: (r) => esc(r.sentence) },
         ],
-        ruleRows
+        ruleRows.map((r) => ({ ...r, alerts: alertCounts.get(r.id) ?? 0 }))
       ),
       { subtitle: 'no model decides whether a rule passes' }
     ),
@@ -3357,6 +3395,16 @@ function pageHistory(db, config) {
   const totalRecomputed = resolved.reduce((s, r) => s + Number(r.recomputed ?? 0), 0);
   const totalLost = resolved.reduce((s, r) => s + Number(r.lost ?? 0), 0);
 
+  const days = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    days.push(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10));
+  }
+  const perDay = new Map(days.map((d) => [d, 0]));
+  for (const incident of resolved) {
+    const day = String(incident.closed_at ?? '').slice(0, 10);
+    if (perDay.has(day)) perDay.set(day, perDay.get(day) + 1);
+  }
+
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">',
@@ -3365,11 +3413,42 @@ function pageHistory(db, config) {
     kpi('Values recomputed', num(totalRecomputed), 'new ledger rows', { tone: 'info' }),
     kpi('Values lost', num(totalLost), 'should stay zero', { tone: totalLost === 0 ? 'ok' : 'bad' }),
     '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Resolutions per day',
+      lineChart(days.map((d) => perDay.get(d)), {
+        width: 540,
+        height: 180,
+        color: 'var(--ok)',
+        fillColor: 'var(--ok)',
+        labels: days.map((d) => d.slice(5)),
+        xFormat: (v) => v,
+        yFormat: (v) => num(v),
+        label: 'Incidents resolved per day, last 14 days',
+      }),
+      { subtitle: 'last 14 days · when the loop actually closed' }
+    ),
+    card(
+      'What a repair touched',
+      bars([
+        { label: 'Preserved', value: totalPreserved, display: num(totalPreserved), kind: 'ok' },
+        { label: 'Recomputed', value: totalRecomputed, display: num(totalRecomputed), kind: 'info' },
+        { label: 'Lost', value: totalLost, display: num(totalLost), kind: totalLost ? 'bad' : 'ok' },
+      ]) +
+        '<p class="note ' + (totalLost === 0 ? 'note-info' : 'note-bad') + '">' +
+        (totalLost === 0
+          ? 'Nothing was lost. A repair adds rows; it never deletes the evidence that came before it.'
+          : 'Values were lost. That is a defect in the repair, not an acceptable outcome.') +
+        '</p>',
+      { subtitle: 'additive by construction' }
+    ),
+    '</div>',
     card(
       'Recovery history',
       table(
         [
           { label: 'Incident', key: 'id', render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
+          { label: 'Receipt', key: 'receipt_id', render: (r) => '<span class="mono">' + esc(r.receipt_id ?? '—') + '</span>' },
           { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
           { label: 'Preserved', key: 'preserved', align: 'right', render: (r) => esc(r.preserved ?? '—') },
           { label: 'Recomputed', key: 'recomputed', align: 'right', render: (r) => esc(r.recomputed ?? '—') },
