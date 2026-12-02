@@ -588,6 +588,75 @@ function stateStepper(current) {
   );
 }
 
+function blastGraph(nodes, edges, root) {
+  const list = [...new Set([root, ...(nodes ?? [])].filter(Boolean))];
+  if (list.length < 2) {
+    return emptyState('Nothing to graph', 'This incident has no downstream entity to draw.');
+  }
+  const width = 720;
+  const height = 400;
+  const cx = width / 2;
+  const cy = height / 2;
+  const ring = Math.min(165, 46 + list.length * 13);
+  const others = list.filter((n) => n !== root);
+  const positions = new Map([[root, { x: cx, y: cy }]]);
+  others.forEach((name, i) => {
+    const angle = -Math.PI / 2 + (i / others.length) * 2 * Math.PI;
+    positions.set(name, {
+      x: cx + ring * Math.cos(angle),
+      y: cy + ring * Math.sin(angle),
+    });
+  });
+  const color = (type) => (type === 'confirmed' ? 'var(--ok)' : type === 'derived' ? 'var(--info)' : 'var(--warn)');
+  const short = (name) => (String(name).length > 16 ? String(name).slice(0, 15) + '…' : String(name));
+
+  const edgeSvg = (edges ?? [])
+    .map((edge) => {
+      const from = positions.get(edge.source);
+      const to = positions.get(edge.target);
+      if (!from || !to) return '';
+      const tip = edge.source + ' → ' + edge.target + ' · ' + edge.type + (edge.tool ? ' · via ' + edge.tool : '');
+      return (
+        '<g class="blast-edge">' +
+        '<line x1="' + from.x.toFixed(1) + '" y1="' + from.y.toFixed(1) + '" x2="' + to.x.toFixed(1) + '" y2="' + to.y.toFixed(1) +
+        '" stroke="' + color(edge.type) + '" stroke-width="1.8" stroke-opacity="0.75" marker-end="url(#blast-arrow)">' +
+        '<title>' + esc(tip) + '</title>' +
+        '</line>' +
+        '</g>'
+      );
+    })
+    .join('');
+
+  const nodeSvg = list
+    .map((name) => {
+      const pos = positions.get(name);
+      const isRoot = name === root;
+      const r = isRoot ? 11 : 7;
+      const anchor = Math.abs(pos.x - cx) < 8 ? 'middle' : pos.x < cx ? 'end' : 'start';
+      const dx = anchor === 'middle' ? 0 : anchor === 'end' ? -12 : 12;
+      const dy = isRoot ? 26 : 20;
+      return (
+        '<a class="blast-node" href="/console/activity?q=' + encodeURIComponent(name) + '">' +
+        '<circle cx="' + pos.x.toFixed(1) + '" cy="' + pos.y.toFixed(1) + '" r="' + r + '" fill="' + (isRoot ? 'var(--accent)' : 'var(--surface)') + '" stroke="' + (isRoot ? 'var(--accent)' : 'var(--border-strong)') + '" stroke-width="2">' +
+        '<title>' + esc(name + (isRoot ? ' · root entity' : '')) + '</title>' +
+        '</circle>' +
+        '<text x="' + (pos.x + dx).toFixed(1) + '" y="' + (pos.y + dy).toFixed(1) + '" text-anchor="' + anchor + '" class="blast-label">' + esc(short(name)) + '</text>' +
+        '</a>'
+      );
+    })
+    .join('');
+
+  return (
+    '<div class="chart blast-chart" style="width:100%;max-width:' + width + 'px;height:' + height + 'px;margin:0 auto">' +
+    '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Blast radius graph for ' + attr(root) + '">' +
+    '<defs><marker id="blast-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="context-stroke"/></marker></defs>' +
+    edgeSvg +
+    nodeSvg +
+    '</svg>' +
+    '</div>'
+  );
+}
+
 function chartLegend(items, options = {}) {
   const yFormat = options.yFormat ?? ((v) => num(v));
   return (
@@ -975,6 +1044,12 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .step-conn { width: 14px; height: 2px; background: var(--border-strong); flex: 0 0 auto; }
 .step-conn.done { background: #a7f3d0; }
 .quick-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.blast-edge line { transition: stroke-width 0.15s ease, stroke-opacity 0.15s ease; }
+.blast-edge:hover line { stroke-width: 3; stroke-opacity: 1; }
+.blast-node circle { transition: r 0.15s ease, filter 0.15s ease; }
+.blast-node:hover circle { r: 10; filter: drop-shadow(0 0 7px rgba(79, 70, 229, 0.45)); }
+.blast-label { fill: var(--text-2); font-family: var(--sans); font-size: 10px; }
+.blast-node:hover .blast-label { fill: var(--accent-text); font-weight: 650; }
 .footer { margin-top: 8px; padding: 18px 0 0; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; display: flex; gap: 16px; flex-wrap: wrap; }
 @media (max-width: 820px) {
   .sidebar { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -2208,6 +2283,10 @@ function pageBlast(db, config, query) {
       error = err.message;
     }
   }
+  const rootAlert = requested
+    ? row(db, 'SELECT a.entity FROM incidents i LEFT JOIN alerts a ON a.id = i.alert_id WHERE i.id = ?', [requested])
+    : null;
+  const rootEntity = rootAlert?.entity ?? scope?.scope?.[0] ?? null;
 
   const incidentOptions = incidents
     .map(
@@ -2268,6 +2347,17 @@ function pageBlast(db, config, query) {
       subtitle: 'payments and other external effects a repair must leave alone',
     }),
     '</div>',
+    card(
+      'Impact graph',
+      scope && rootEntity
+        ? blastGraph(scope.scope, scope.edges, rootEntity) +
+          '<div class="legend"><span><i class="swatch swatch-confirmed"></i>confirmed</span>' +
+          '<span><i class="swatch swatch-derived"></i>derived</span>' +
+          '<span><i class="swatch swatch-inferred"></i>inferred</span>' +
+          '<span>hover an edge for its provenance; click a node for its ledger activity</span></div>'
+        : emptyState('No graph to draw', 'Pick an incident to compute its blast radius.'),
+      { subtitle: 'root entity at the centre; every other node is downstream' }
+    ),
     card('Edges', edgeTable, {
       subtitle: 'certainty is explicit: confirmed, derived or inferred',
       actions:
