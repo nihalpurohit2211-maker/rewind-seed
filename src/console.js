@@ -1031,8 +1031,12 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .compare-col + .compare-col { border-left: 1px solid var(--border); }
 .diff-line { display: flex; gap: 8px; padding: 7px 14px; font-size: 12.5px; border-bottom: 1px solid var(--surface-2); }
 .diff-line:last-child { border-bottom: 0; }
+.diff-line:hover { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 1px 4px rgba(79, 70, 229, 0.1); }
 .diff-add { background: var(--bad-soft); }
+.diff-add:hover { background: #fdecec; box-shadow: 0 2px 10px rgba(185, 28, 28, 0.15); }
 .diff-same { color: var(--muted); }
+.diff-same:hover { color: var(--text); }
+.delta .arrow { color: var(--bad); font-weight: 700; margin: 0 4px; }
 .grid-3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .chart { position: relative; width: 100%; }
 .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -2766,15 +2770,24 @@ function runColumn(title, kind, run, diffKeys, options = {}) {
   const writes = options.onlyDiff
     ? allWrites.filter((w) => options.diffFields?.has(w.entity + ':' + w.field))
     : allWrites;
+  const counterpart = options.counterpartValues ?? new Map();
   const lines = writes
     .map((write) => {
       const key = write.entity + ':' + write.field + ':' + write.new;
       const differs = diffKeys.has(key);
+      const cleanValue = counterpart.get(write.entity + ':' + write.field);
+      const showDelta = differs && cleanValue !== undefined && String(cleanValue) !== String(write.new);
+      const valueHtml = showDelta
+        ? '<span class="mono delta" style="margin-left:auto">' +
+          esc(cleanValue) + ' <span class="arrow">→</span> ' + esc(write.new) +
+          '</span>'
+        : '<span class="mono" style="margin-left:auto">' + esc(write.new) + '</span>';
       return (
-        '<div class="diff-line' + (differs ? ' diff-add' : '') + '">' +
+        '<div class="diff-line' + (differs ? ' diff-add' : ' diff-same') + '" ' +
+        'title="' + esc(write.entity + '.' + write.field + ' seq #' + write.seq + ': ' + esc(write.new)) + '">' +
         '<span class="mono faint">#' + esc(write.seq) + '</span>' +
         '<span class="mono">' + esc(write.field) + '</span>' +
-        '<span class="mono" style="margin-left:auto">' + esc(write.new) + '</span>' +
+        valueHtml +
         '</div>'
       );
     })
@@ -2808,6 +2821,7 @@ function pageCompare(db, config, query) {
     (twin.diff?.writeDiff ?? []).map((w) => w.entity + ':' + w.field + ':' + w.new)
   );
   const diffFields = new Set((twin.diff?.writeDiff ?? []).map((w) => w.entity + ':' + w.field));
+  const cleanValues = new Map((twin.clean?.writes ?? []).map((w) => [w.entity + ':' + w.field, w.new]));
   const onlyDiff = String(query.only ?? '') === 'diff';
   const cleanAlerts = twin.clean?.alerts?.length ?? 0;
   const faultedAlerts = twin.faulted?.alerts?.length ?? 0;
@@ -2818,7 +2832,11 @@ function pageCompare(db, config, query) {
     : twin.clean
       ? '<div class="compare">' +
         runColumn('Clean run', 'clean', twin.clean, new Set(), { onlyDiff, diffFields }) +
-        runColumn('Faulted run', 'faulted', twin.faulted, diffKeys, { onlyDiff, diffFields }) +
+        runColumn('Faulted run', 'faulted', twin.faulted, diffKeys, {
+          onlyDiff,
+          diffFields,
+          counterpartValues: cleanValues,
+        }) +
         '</div>' +
         '<div class="legend"><span><i class="swatch swatch-inferred"></i>highlighted = present only in the faulted run</span>' +
         '<span>' + (onlyDiff ? 'showing differing fields only' : 'showing every write') + '</span></div>'
