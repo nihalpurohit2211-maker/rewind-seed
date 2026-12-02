@@ -1814,7 +1814,7 @@ function pageIncidentDetail(db, config, incidentId) {
         '<a class="btn btn-sm" href="/console/activity?q=' + encodeURIComponent(entity ?? incident.id) + '">Ledger activity</a>' +
         '<a class="btn btn-sm" href="/console/incidents?q=' + encodeURIComponent(entity ?? incident.id) + '">Incidents on entity</a>' +
         '<a class="btn btn-sm" href="/console/blast?incident=' + encodeURIComponent(incident.id) + '">Blast radius</a>' +
-        '<a class="btn btn-sm" href="/console/receipts">Receipts</a>' +
+        '<a class="btn btn-sm" href="/console/receipts?incident=' + encodeURIComponent(incident.id) + '">Receipt</a>' +
         '<a class="btn btn-sm" href="/console/compare">Clean vs faulted</a>' +
         '</div>' +
         '<p class="note note-info">Every view reads the same rows. Nothing on this page is a cached copy.</p>',
@@ -2366,9 +2366,12 @@ function receiptRows(db) {
 function pageReceipts(db, config, query) {
   const health = systemHealth(db, config, { deep: true });
   const all = receiptRows(db);
-  const exportable = all.filter((r) => r.receipt);
-  const recorded = all.filter((r) => !r.receipt && r.receipt_id);
-  const covered = all.filter((r) => r.receipt || r.receipt_id);
+  const focusId = String(query.incident ?? '').trim();
+  const focusRow = focusId ? all.find((r) => r.id === focusId) ?? null : null;
+  const visible = focusRow ? [focusRow] : all;
+  const exportable = visible.filter((r) => r.receipt);
+  const recorded = visible.filter((r) => !r.receipt && r.receipt_id);
+  const covered = visible.filter((r) => r.receipt || r.receipt_id);
 
   if (String(query.format ?? '') === 'json') {
     return {
@@ -2414,7 +2417,7 @@ function pageReceipts(db, config, query) {
       { label: 'Receipt rows', key: 'rows', align: 'right', render: (r) => esc(r.rows ?? '—') },
       { label: 'Closed', key: 'closed_at', render: (r) => esc(r.closed_at ? fmtTime(r.closed_at) : '—') },
     ],
-    all,
+    visible,
     {
       emptyTitle: 'No recovery receipts',
       emptyDetail: 'A receipt is written when an incident is repaired. Run the demo scenario, then repair it.',
@@ -2481,6 +2484,9 @@ function pageReceipts(db, config, query) {
 
   const body = [
     demoBanner(config),
+    focusRow
+      ? '<p class="note note-info">Showing the receipt for <a class="mono" href="/console/incidents/' + encodeURIComponent(focusRow.id) + '">' + esc(focusRow.id) + '</a>. <a href="/console/receipts">Show every receipt</a>.</p>'
+      : '',
     '<div class="grid grid-kpi">',
     kpi('Receipts', num(covered.length), num(exportable.length) + ' stored document(s)', { tone: 'info' }),
     kpi('Ledger head', '#' + num(health.ledger.head_seq), shortHash(health.ledger.head_hash), { tone: 'ok' }),
@@ -2523,8 +2529,10 @@ function pageReceipts(db, config, query) {
       { subtitle: 'what makes a receipt evidence rather than a claim' }
     ),
     card('Recovery receipts', listTable, {
-      subtitle: 'one receipt per repaired incident',
-      actions: '<a class="btn btn-sm" href="/console/receipts?format=json">Export JSON</a>',
+      subtitle: focusRow ? 'filtered to ' + focusRow.id : 'one receipt per repaired incident',
+      actions:
+        (focusRow ? '<a class="btn btn-sm" href="/console/receipts">Show all</a>' : '') +
+        '<a class="btn btn-sm" href="/console/receipts?format=json">Export JSON</a>',
     }),
     card('Latest receipt', sampleBody, { subtitle: 'the artifact a human can hand to an auditor' }),
   ].join('');
@@ -2566,6 +2574,15 @@ function pageBlast(db, config, query) {
     ? row(db, 'SELECT a.entity FROM incidents i LEFT JOIN alerts a ON a.id = i.alert_id WHERE i.id = ?', [requested])
     : null;
   const rootEntity = rootAlert?.entity ?? scope?.scope?.[0] ?? null;
+  const focus = requested
+    ? row(
+        db,
+        'SELECT i.id, COALESCE(i.state, \'open\') AS state, i.opened_seq, i.repaired_seq, ' +
+          'a.rule_id, a.entity, a.field, a.first_bad_seq FROM incidents i ' +
+          'LEFT JOIN alerts a ON a.id = i.alert_id WHERE i.id = ?',
+        [requested]
+      )
+    : null;
 
   const incidentOptions = incidents
     .map(
@@ -2611,6 +2628,27 @@ function pageBlast(db, config, query) {
     demoBanner(config),
     picker,
     error ? '<p class="note note-bad">' + esc(error) + '</p>' : '',
+    focus
+      ? card(
+          'Focus · ' + focus.id,
+          '<div class="quick-links" style="margin-bottom:10px">' +
+            '<a class="btn btn-sm btn-primary" href="/console/incidents/' + encodeURIComponent(focus.id) + '">Open incident</a>' +
+            '<a class="btn btn-sm" href="/console/activity?q=' + encodeURIComponent(focus.entity ?? focus.id) + '">Ledger activity</a>' +
+            '<a class="btn btn-sm" href="/console/receipts">Receipts</a>' +
+            '<a class="btn btn-sm" href="/console/compare">Clean vs faulted</a>' +
+            '</div>' +
+            '<dl class="kv">' +
+            '<dt>Rule</dt><dd class="mono">' + esc(focus.rule_id ?? '—') + '</dd>' +
+            '<dt>Entity</dt><dd class="mono">' + esc(focus.entity ?? '—') + '</dd>' +
+            '<dt>Field</dt><dd class="mono">' + esc(focus.field ?? '—') + '</dd>' +
+            '<dt>First bad seq</dt><dd class="mono">#' + esc(focus.first_bad_seq ?? '—') + '</dd>' +
+            '<dt>State</dt><dd>' + statusPill(focus.state) + '</dd>' +
+            '<dt>Opened seq</dt><dd class="mono">' + esc(focus.opened_seq ?? '—') + '</dd>' +
+            '<dt>Repaired seq</dt><dd class="mono">' + esc(focus.repaired_seq ?? '—') + '</dd>' +
+            '</dl>',
+          { subtitle: 'the incident this impact was computed from' }
+        )
+      : '',
     '<div class="grid grid-kpi">',
     kpi('Entities in scope', scope ? num(scope.scope.length) : '—', 'bounded traversal', { tone: 'info' }),
     kpi('Preserve set', scope ? num(scope.preserve_set.length) : '—', 'never rolled back', { tone: scope?.preserve_set?.length ? 'warn' : 'ok' }),
