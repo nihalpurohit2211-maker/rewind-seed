@@ -2986,29 +2986,109 @@ function pageActivity(db, config, query) {
     '<button class="btn btn-primary" type="submit">Search</button>' +
     '<a class="btn" href="/console/activity">Clear</a></form>';
 
+  // Writes per day, zero-filled, so a quiet day looks quiet rather than absent.
+  const days = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date(Date.now() - i * 86400000);
+    days.push(d.toISOString().slice(0, 10));
+  }
+  const perDay = new Map(days.map((d) => [d, 0]));
+  for (const row of rows(db, 'SELECT at FROM ledger')) {
+    const day = String(row.at ?? '').slice(0, 10);
+    if (perDay.has(day)) perDay.set(day, perDay.get(day) + 1);
+  }
+  const dayValues = days.map((d) => perDay.get(d));
+
+  const agentCounts = rows(
+    db,
+    'SELECT agent_id AS label, COUNT(*) AS n FROM ledger GROUP BY 1 ORDER BY n DESC'
+  ).map((r) => ({
+    label: r.label,
+    value: r.n,
+    href: '/console/activity?q=' + encodeURIComponent(r.label),
+  }));
+  const palette = ['var(--accent)', 'var(--info)', 'var(--ok)', 'var(--warn)', 'var(--bad)', '#8b5cf6', '#0891b2', 'var(--faint)'];
+  agentCounts.forEach((item, i) => {
+    item.color = palette[i % palette.length];
+  });
+
+  const ledgerTable = table(
+    [
+      { label: 'Seq', key: 'seq', align: 'right', render: (r) => '<span class="mono">' + esc(r.seq) + '</span>' },
+      { label: 'When', key: 'at', render: (r) => '<span class="nowrap">' + esc(fmtTime(r.at)) + '</span>' },
+      {
+        label: 'Agent',
+        key: 'agent_id',
+        render: (r) =>
+          '<a class="mono" href="/console/activity?q=' + encodeURIComponent(r.agent_id) + '">' + esc(r.agent_id) + '</a>',
+      },
+      {
+        label: 'Tool',
+        key: 'tool',
+        render: (r) =>
+          '<a href="/console/activity?q=' + encodeURIComponent(r.tool) + '">' + esc(r.tool) + '</a>',
+      },
+      {
+        label: 'Entity',
+        key: 'entity',
+        render: (r) =>
+          '<a class="mono" href="/console/activity?q=' + encodeURIComponent(r.entity) + '">' + esc(r.entity) + '</a>',
+      },
+      { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field) + '</span>' },
+      {
+        label: 'Change',
+        key: 'new',
+        render: (r) =>
+          '<span class="mono" title="seq #' + attr(r.seq) + ' · ' + attr(r.field) + ': ' + attr(r.old ?? '∅') + ' → ' + attr(r.new ?? '∅') + ' · hash ' + attr(r.hash) + '">' +
+          esc(r.old ?? '∅') + ' → ' + esc(r.new ?? '∅') + '</span>',
+      },
+    ],
+    ledgerList,
+    { emptyTitle: 'No ledger rows', emptyDetail: q ? 'Nothing matches "' + q + '".' : 'The ledger is empty.' }
+  );
+
   const body = [
     demoBanner(config),
-    filters,
+    '<div class="grid grid-kpi">',
+    kpi('Ledger rows', num(health.ledger.rows), 'append-only, chained', { tone: 'info' }),
+    kpi('Control events', num(controlList.length), 'decisions and plans', { tone: 'info' }),
+    kpi('Agents writing', num(agentCounts.length), agentCounts[0] ? agentCounts[0].label + ' writes most' : 'none yet', { tone: 'ok' }),
+    kpi('Chain', health.ledger.intact === false ? 'broken' : 'intact', 'head #' + health.ledger.head_seq, {
+      tone: health.ledger.intact === false ? 'bad' : 'ok',
+    }),
+    '</div>',
+    '<div class="grid grid-2">',
     card(
-      'Ledger',
-      table(
-        [
-          { label: 'Seq', key: 'seq', align: 'right', render: (r) => '<span class="mono">' + esc(r.seq) + '</span>' },
-          { label: 'When', key: 'at', render: (r) => '<span class="nowrap">' + esc(fmtTime(r.at)) + '</span>' },
-          { label: 'Agent', key: 'agent_id', render: (r) => '<span class="mono">' + esc(r.agent_id) + '</span>' },
-          { label: 'Tool', key: 'tool', render: (r) => esc(r.tool) },
-          { label: 'Entity', key: 'entity', render: (r) => '<span class="mono">' + esc(r.entity) + '</span>' },
-          { label: 'Field', key: 'field', render: (r) => '<span class="mono">' + esc(r.field) + '</span>' },
-          { label: 'Change', key: 'new', render: (r) => '<span class="mono">' + esc(r.old ?? '∅') + ' → ' + esc(r.new ?? '∅') + '</span>' },
-        ],
-        ledgerList,
-        { emptyTitle: 'No ledger rows', emptyDetail: q ? 'Nothing matches "' + q + '".' : 'The ledger is empty.' }
-      ),
-      {
-        subtitle: 'append-only · ' + num(health.ledger.rows) + ' rows · head #' + health.ledger.head_seq,
-        actions: '<a class="btn btn-sm" href="/console/activity?format=json">Export JSON</a>',
-      }
+      'Writes per day',
+      lineChart(dayValues, {
+        width: 560,
+        height: 190,
+        color: 'var(--accent)',
+        fillColor: 'var(--accent)',
+        labels: days.map((d) => d.slice(5)),
+        xFormat: (v) => v,
+        yFormat: (v) => num(v),
+        label: 'Ledger writes per day, last 14 days',
+      }),
+      { subtitle: 'last 14 days · zero-filled so a quiet day is visible' }
     ),
+    card(
+      'Writes by agent',
+      agentCounts.length
+        ? donutChart(agentCounts.slice(0, 6), {
+            size: 170,
+            centerLabel: 'Writes',
+            centerValue: num(health.ledger.rows),
+          }) + chartLegend(agentCounts.slice(0, 6))
+        : emptyState('No writes yet', 'The ledger is empty.'),
+      { subtitle: 'who changed the world, by volume' }
+    ),
+    '</div>',
+    filters,
+    card('Ledger', ledgerTable, {
+      subtitle: 'append-only · ' + num(health.ledger.rows) + ' rows · head #' + health.ledger.head_seq,
+      actions: '<a class="btn btn-sm" href="/console/activity?format=json">Export JSON</a>',
+    }),
     card(
       'Control plane',
       table(
@@ -3017,7 +3097,14 @@ function pageActivity(db, config, query) {
           { label: 'Event', key: 'event_type', render: (r) => '<span class="mono">' + esc(r.event_type) + '</span>' },
           { label: 'Actor', key: 'actor', render: (r) => esc(r.actor) },
           { label: 'Role', key: 'actor_role', render: (r) => '<span class="muted">' + esc(r.actor_role) + '</span>' },
-          { label: 'Ref', key: 'ref_id', render: (r) => '<span class="mono">' + esc(r.ref_id ?? '—') + '</span>' },
+          {
+            label: 'Ref',
+            key: 'ref_id',
+            render: (r) =>
+              r.ref_id
+                ? '<a class="mono" href="/console/activity?q=' + encodeURIComponent(r.ref_id) + '">' + esc(r.ref_id) + '</a>'
+                : '—',
+          },
           { label: 'Hash', key: 'hash', render: (r) => '<span class="mono">' + esc(shortHash(r.hash)) + '</span>' },
         ],
         controlList,
