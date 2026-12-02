@@ -2292,14 +2292,17 @@ function receiptRows(db) {
   return rows(db, 'SELECT * FROM incidents ORDER BY COALESCE(opened_seq, 0) DESC, id DESC').map((incident) => {
     let receipt = null;
     let receiptId = null;
+    let receiptKind = null;
     if (incident.receipt) {
       if (typeof incident.receipt === 'string') {
         receiptId = incident.receipt;
         const storedRow = byId.get(incident.receipt) ?? byIncident.get(incident.id) ?? null;
         receipt = storedRow ? parseReceiptV2(storedRow) : null;
+        receiptKind = receipt ? 'v2' : 'recorded';
       } else {
         receipt = incident.receipt;
         receiptId = incident.receipt?.id ?? null;
+        receiptKind = 'v1';
       }
     }
     if (!receipt) {
@@ -2307,6 +2310,7 @@ function receiptRows(db) {
       if (storedRow) {
         receipt = parseReceiptV2(storedRow);
         receiptId = storedRow.id;
+        receiptKind = 'v2';
       }
     }
     const actionCount = receipt?.actions_and_results?.actions;
@@ -2328,6 +2332,7 @@ function receiptRows(db) {
       closed_at: incident.closed_at,
       receipt,
       receipt_id: receiptId,
+      receipt_kind: receiptKind,
       rows: rowsCount,
     };
   });
@@ -2337,6 +2342,8 @@ function pageReceipts(db, config, query) {
   const health = systemHealth(db, config, { deep: true });
   const all = receiptRows(db);
   const exportable = all.filter((r) => r.receipt);
+  const recorded = all.filter((r) => !r.receipt && r.receipt_id);
+  const covered = all.filter((r) => r.receipt || r.receipt_id);
 
   if (String(query.format ?? '') === 'json') {
     return {
@@ -2347,7 +2354,12 @@ function pageReceipts(db, config, query) {
           generated_at: new Date().toISOString(),
           head_seq: health.ledger.head_seq,
           head_hash: health.ledger.head_hash,
-          receipts: exportable.map((r) => ({ incident_id: r.id, receipt: r.receipt })),
+          receipts: covered.map((r) => ({
+            incident_id: r.id,
+            receipt_id: r.receipt_id,
+            stored: Boolean(r.receipt),
+            receipt: r.receipt,
+          })),
         },
         null,
         2
@@ -2359,6 +2371,16 @@ function pageReceipts(db, config, query) {
     [
       { label: 'Incident', key: 'id', render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
       { label: 'Receipt', key: 'receipt_id', render: (r) => '<span class="mono">' + esc(r.receipt_id ?? '—') + '</span>' },
+      {
+        label: 'Document',
+        key: 'receipt_kind',
+        render: (r) =>
+          r.receipt_kind === 'v2' || r.receipt_kind === 'v1'
+            ? '<span class="pill pill-ok">stored</span>'
+            : r.receipt_kind === 'recorded'
+              ? '<span class="pill pill-warn">id only</span>'
+              : '—',
+      },
       { label: 'Alert', key: 'alert_id', render: (r) => '<span class="mono">' + esc(r.alert_id) + '</span>' },
       { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
       { label: 'Preserved', key: 'preserved', align: 'right', render: (r) => esc(r.preserved ?? '—') },
@@ -2374,9 +2396,23 @@ function pageReceipts(db, config, query) {
     }
   );
 
-  const sample = exportable[0];
+  const sample = exportable[0] ?? recorded[0];
   let sampleBody = emptyState('No receipt to inspect', 'Receipts are JSON documents anchored to a ledger sequence.');
-  if (sample) {
+  if (sample && !sample.receipt) {
+    sampleBody =
+      '<dl class="kv">' +
+      '<dt>Receipt</dt><dd class="mono">' + esc(sample.receipt_id) + '</dd>' +
+      '<dt>Incident</dt><dd><a class="mono" href="/console/incidents/' + encodeURIComponent(sample.id) + '">' + esc(sample.id) + '</a></dd>' +
+      '<dt>Alert</dt><dd class="mono">' + esc(sample.alert_id ?? '—') + '</dd>' +
+      '<dt>State</dt><dd>' + statusPill(sample.state) + '</dd>' +
+      '<dt>Preserved</dt><dd>' + esc(sample.preserved ?? '—') + '</dd>' +
+      '<dt>Recomputed</dt><dd>' + esc(sample.recomputed ?? '—') + '</dd>' +
+      '<dt>Lost</dt><dd>' + esc(sample.lost ?? '—') + '</dd>' +
+      '<dt>Closed</dt><dd>' + esc(sample.closed_at ? fmtTime(sample.closed_at) : '—') + '</dd>' +
+      '<dt>Ledger head</dt><dd class="mono">#' + esc(health.ledger.head_seq) + ' · ' + esc(shortHash(health.ledger.head_hash)) + '</dd>' +
+      '</dl>' +
+      '<p class="note note-warn">This incident records receipt id <span class="mono">' + esc(sample.receipt_id) + '</span>, but no stored receipt document exists in <span class="mono">recovery_receipts</span>. The repair predates receipt v2. The id and the incident counts are real; the full artifact is not. Re-repair the incident to mint one.</p>';
+  } else if (sample) {
     const parsed = sample.receipt;
     const isV2 = Boolean(parsed?.ledger_range_hash || parsed?.verification_result);
     const rowsArr = Array.isArray(parsed?.rows) ? parsed.rows : Array.isArray(parsed) ? parsed : [];
@@ -2421,7 +2457,7 @@ function pageReceipts(db, config, query) {
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">',
-    kpi('Receipts', num(exportable.length), num(all.length) + ' incidents total', { tone: 'info' }),
+    kpi('Receipts', num(covered.length), num(exportable.length) + ' stored document(s)', { tone: 'info' }),
     kpi('Ledger head', '#' + num(health.ledger.head_seq), shortHash(health.ledger.head_hash), { tone: 'ok' }),
     kpi('Chain', health.ledger.intact === false ? 'broken' : health.ledger.intact === true ? 'intact' : 'unchecked', 'deep verification', {
       tone: health.ledger.intact === false ? 'bad' : 'ok',
@@ -2435,8 +2471,9 @@ function pageReceipts(db, config, query) {
           (r) => !/revers|rewrit/i.test(String(r.receipt?.compensation_wording ?? ''))
         );
         const steps = [
-          ['Incident resolved', exportable.length > 0],
-          ['Receipt minted', exportable.length > 0],
+          ['Incident resolved', covered.length > 0],
+          ['Receipt recorded', covered.length > 0],
+          ['Document stored', exportable.length > 0],
           ['Ledger chain verified', chainOk],
           ['No reversal claimed', compensationSafe],
         ];
@@ -2445,14 +2482,16 @@ function pageReceipts(db, config, query) {
           steps
             .map(([label, ok], i) =>
               (i > 0 ? '<span class="step-conn' + (ok ? ' done' : '') + '" aria-hidden="true"></span>' : '') +
-              '<span class="step ' + (ok ? 'done' : 'bad') + '"><i class="step-dot" aria-hidden="true"></i>' + esc(label) + '</span>'
+              '<span class="step ' + (ok ? 'done' : 'bad') + '" title="' + attr(label) + '"><i class="step-dot" aria-hidden="true"></i>' + esc(label) + '</span>'
             )
             .join('') +
           '</div>' +
           '<p class="note ' + (chainOk && compensationSafe && exportable.length ? 'note-info' : 'note-warn') + '">' +
           (exportable.length
             ? 'A receipt is only evidence if the chain verifies and the wording does not claim a reversal that did not happen.'
-            : 'No receipt exists yet. A receipt is minted when a repair is executed, not when a plan is proposed.') +
+            : covered.length
+              ? 'The incident records a receipt id, but the stored document is missing. That gap is shown, not hidden.'
+              : 'No receipt exists yet. A receipt is minted when a repair is executed, not when a plan is proposed.') +
           '</p>'
         );
       })(),
