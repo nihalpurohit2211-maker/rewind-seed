@@ -1877,6 +1877,18 @@ function pageIncidentDetail(db, config, incidentId) {
         '<p class="note note-info">State is derived from control events. A plan cannot skip approval when the policy requires it, and verification is recorded before an incident is called resolved.</p>',
       { subtitle: 'where this incident sits in the state machine, not where someone says it is' }
     ),
+    '<div class="grid grid-kpi">',
+    kpi('First bad seq', '#' + num(firstBad ?? 0), alert?.rule_id ?? 'no rule', { tone: 'bad' }),
+    kpi('Values preserved', num(incident.preserved ?? 0), 'left untouched by the repair', { tone: 'ok' }),
+    kpi('Values recomputed', num(incident.recomputed ?? 0), 'written as new ledger rows', { tone: 'info' }),
+    kpi('Values lost', num(incident.lost ?? 0), 'should stay zero', { tone: Number(incident.lost ?? 0) === 0 ? 'ok' : 'bad' }),
+    kpi(
+      'Receipt',
+      incident.receipt ? String(incident.receipt) : 'not minted',
+      incident.receipt ? 'anchored to the ledger' : 'minted when a repair executes',
+      { tone: incident.receipt ? 'ok' : 'warn' }
+    ),
+    '</div>',
     '<div class="grid grid-main">',
     '<div>',
     card('Value trajectory · ' + (alert?.field ?? 'field'), trajectoryChart, {
