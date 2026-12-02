@@ -860,6 +860,16 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .nav-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .nav-icon { width: 16px; text-align: center; color: var(--faint); font-size: 13px; }
 .nav-item.active .nav-icon { color: var(--accent); }
+.nav-badge {
+  margin-left: auto; min-width: 18px; text-align: center; font-size: 10.5px; font-weight: 700;
+  padding: 1px 6px; border-radius: 999px; background: var(--bad-soft); color: var(--bad);
+  box-shadow: inset 0 0 0 1px #fecaca;
+}
+.topbar-profile {
+  font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--accent-text); background: var(--accent-soft); padding: 3px 8px; border-radius: 999px;
+}
+.topbar-time { font-size: 11px; color: var(--muted); }
 .sidebar-foot {
   border-top: 1px solid var(--border); padding: 12px 16px; font-size: 11px; color: var(--muted);
   display: flex; flex-direction: column; gap: 4px;
@@ -1094,10 +1104,14 @@ function sidebar(activePage, config, health) {
       .map((item) => {
         const cls = 'nav-item' + (item.page === activePage ? ' active' : '');
         const current = item.page === activePage ? ' aria-current="page"' : '';
+        const badge =
+          item.page === 'incidents' && Number(health?.alerts?.open ?? 0) > 0
+            ? '<span class="nav-badge" title="' + attr(health.alerts.open + ' open alert(s)') + '">' + esc(health.alerts.open) + '</span>'
+            : '';
         return (
           '<a class="' + cls + '" href="' + item.href + '"' + current + '>' +
           '<span class="nav-icon" aria-hidden="true">' + item.icon + '</span>' +
-          '<span>' + esc(item.label) + '</span></a>'
+          '<span>' + esc(item.label) + '</span>' + badge + '</a>'
         );
       })
       .join('');
@@ -1145,7 +1159,8 @@ function layout(options) {
     '<header class="topbar">',
     '<div><h1>' + esc(page) + '</h1></div>',
     '<div class="topbar-right">',
-    '<span class="mono">' + esc(config?.profile ?? 'dev') + '</span>',
+    '<span class="topbar-profile">' + esc(config?.profile ?? 'dev') + '</span>',
+    '<span class="mono topbar-time" title="Rendered on the server at this instant; reload for a fresh read">read ' + esc(fmtTime(new Date().toISOString())) + '</span>',
     '<a class="btn btn-sm" href="/console">Refresh</a>',
     '</div>',
     '</header>',
