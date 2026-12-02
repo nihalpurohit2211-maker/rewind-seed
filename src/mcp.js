@@ -133,15 +133,22 @@ function sendJson(res, status, body, protocol, extra = {}) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json',
+    'connection': 'close',
     'MCP-Protocol-Version': protocol,
     ...extra,
   });
   res.end(payload);
+  res.socket?.destroy();
 }
 
 function sendEmpty(res, status, protocol, extra = {}) {
-  res.writeHead(status, { 'MCP-Protocol-Version': protocol, ...extra });
+  res.writeHead(status, {
+    'connection': 'close',
+    'MCP-Protocol-Version': protocol,
+    ...extra,
+  });
   res.end();
+  res.socket?.destroy();
 }
 
 // Buffer the body up to `limit` bytes. `{ tooLarge: true }` is returned rather
@@ -211,10 +218,12 @@ async function pipeResponse(res, response, protocol, extra = {}) {
     const payload = lastDataFrame(await response.text());
     res.writeHead(response.status, {
       'content-type': 'application/json',
+      'connection': 'close',
       'MCP-Protocol-Version': protocol,
       ...extra,
     });
     res.end(payload);
+    res.socket?.destroy();
     return;
   }
 
@@ -222,13 +231,16 @@ async function pipeResponse(res, response, protocol, extra = {}) {
   for (const [key, value] of response.headers) {
     if (key.toLowerCase() !== 'mcp-protocol-version') headers[key] = value;
   }
+  headers['connection'] = 'close';
   headers['MCP-Protocol-Version'] = protocol;
   Object.assign(headers, extra);
   res.writeHead(response.status, headers);
   if (response.body) {
     Readable.fromWeb(response.body).pipe(res);
+    res.socket?.destroy();
   } else {
     res.end();
+    res.socket?.destroy();
   }
 }
 
@@ -817,6 +829,18 @@ export function createApp({ db, config, onShutdown }) {
     handler,
     async close() {
       server.closeAllConnections?.();
+      if (server.listening) {
+        await new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            server.closeAllConnections?.();
+            server.close(resolve);
+          }, 2000);
+          server.close(() => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
     },
   };
 }
