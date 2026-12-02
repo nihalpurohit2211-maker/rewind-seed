@@ -288,6 +288,272 @@ function sparkline(values, options = {}) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Interactive SVG Charts
+// ---------------------------------------------------------------------------
+
+let chartSeq = 0;
+
+// Integer-friendly axis: 1, 2, 5 x 10^n so counts never read "22.4 writes".
+function niceScale(max) {
+  const safe = Math.max(1, Number(max) || 1);
+  const rough = safe / 4;
+  const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+  const norm = rough / pow;
+  const factor = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+  const step = Math.max(1, factor * pow);
+  const top = Math.ceil(safe / step) * step;
+  return { top, step, count: Math.round(top / step) };
+}
+
+function chartFrame(inner, options, width, height) {
+  const id = 'chart-' + ++chartSeq;
+  return (
+    '<div class="chart" id="' + id + '" style="width:100%;max-width:' + width + 'px;height:' + height + 'px">' +
+    inner +
+    '</div>'
+  );
+}
+
+function lineChart(values, options = {}) {
+  const points = (values ?? []).map((v) => Number(v) || 0);
+  if (points.length < 2) return emptyState('Not enough data', 'Need at least 2 points for a line chart.');
+  const width = options.width ?? 400;
+  const height = options.height ?? 200;
+  const padding = { top: 24, right: 24, bottom: 40, left: 56 };
+  const innerW = width - padding.left - padding.right;
+  const innerH = height - padding.top - padding.bottom;
+  const scale = niceScale(Math.max(...points, 1));
+  const xStep = innerW / (points.length - 1);
+  const color = options.color ?? 'var(--accent)';
+  const fillColor = options.fillColor ?? color;
+  const labels = options.labels ?? points.map((_, i) => i + 1);
+  const yFormat = options.yFormat ?? ((v) => num(v));
+  const xFormat = options.xFormat ?? ((v) => v);
+
+  const path = points
+    .map((v, i) => {
+      const x = padding.left + i * xStep;
+      const y = padding.top + innerH - (v / scale.top) * innerH;
+      return (i === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1);
+    })
+    .join(' ');
+
+  const areaPath =
+    'M' + padding.left + ' ' + (padding.top + innerH) +
+    ' L' + path.slice(1) +
+    ' L' + (padding.left + innerW).toFixed(1) + ' ' + (padding.top + innerH).toFixed(1) +
+    ' Z';
+
+  const yTicks = scale.count;
+  const gridLines = [];
+  for (let i = 0; i <= yTicks; i++) {
+    const y = padding.top + (i / yTicks) * innerH;
+    gridLines.push(
+      '<line x1="' + padding.left + '" y1="' + y.toFixed(1) + '" x2="' + (padding.left + innerW) + '" y2="' + y.toFixed(1) + '" class="chart-grid"/>'
+    );
+  }
+
+  const yLabels = [];
+  for (let i = 0; i <= yTicks; i++) {
+    const val = scale.top - i * scale.step;
+    const y = padding.top + (i / yTicks) * innerH;
+    yLabels.push(
+      '<text x="' + (padding.left - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" class="chart-axis">' + esc(yFormat(val)) + '</text>'
+    );
+  }
+
+  const xTicks = Math.max(2, Math.min(points.length, 8));
+  const xLabels = [];
+  for (let i = 0; i < xTicks; i++) {
+    const idx = Math.round(i * (points.length - 1) / (xTicks - 1));
+    const x = padding.left + idx * xStep;
+    xLabels.push(
+      '<text x="' + x.toFixed(1) + '" y="' + (height - padding.bottom + 18) + '" text-anchor="middle" class="chart-axis">' + esc(xFormat(labels[idx])) + '</text>'
+    );
+  }
+
+  const pointsSVG = points.map((v, i) => {
+    const x = padding.left + i * xStep;
+    const y = padding.top + innerH - (v / scale.top) * innerH;
+    const label = labels[i];
+    const formatted = yFormat(v);
+    return (
+      '<g class="chart-point">' +
+      '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="11" fill="transparent"/>' +
+      '<circle class="dot" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="' + color + '" stroke="var(--surface)" stroke-width="1.5"/>' +
+      '<title>' + esc(label + ': ' + formatted) + '</title>' +
+      '</g>'
+    );
+  }).join('');
+
+  const gradientId = 'area-grad-' + (chartSeq + 1);
+  return chartFrame(
+    '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + attr(options.label ?? 'chart') + '">' +
+    '<defs>' +
+    '<linearGradient id="' + gradientId + '" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0%" stop-color="' + fillColor + '" stop-opacity="0.25"/>' +
+    '<stop offset="100%" stop-color="' + fillColor + '" stop-opacity="0"/>' +
+    '</linearGradient>' +
+    '</defs>' +
+    '<g class="chart-grid">' + gridLines.join('') + '</g>' +
+    '<path class="chart-area" d="' + areaPath + '" fill="url(#' + gradientId + ')"/>' +
+    '<path class="chart-line" pathLength="1" d="' + path + '" stroke="' + color + '" stroke-width="2.5" fill="none"/>' +
+    pointsSVG +
+    '<g class="chart-axis">' + yLabels.join('') + xLabels.join('') + '</g>' +
+    '</svg>',
+    options,
+    width,
+    height
+  );
+}
+
+function barChart(items, options = {}) {
+  if (!items || items.length === 0) return emptyState('No data', 'There is nothing to chart yet.');
+  const width = options.width ?? 400;
+  const height = options.height ?? 200;
+  const padding = { top: 20, right: 16, bottom: options.bottom ?? 40, left: 56 };
+  const innerW = width - padding.left - padding.right;
+  const innerH = height - padding.top - padding.bottom;
+  const scale = niceScale(Math.max(...items.map((i) => Number(i.value) || 0), 1));
+  const barW = innerW / items.length * 0.65;
+  const gap = innerW / items.length * 0.35;
+  const color = options.color ?? 'var(--accent)';
+  const yFormat = options.yFormat ?? ((v) => num(v));
+  const xFormat = options.xFormat ?? ((v) => v);
+
+  const yTicks = scale.count;
+  const gridLines = [];
+  for (let i = 0; i <= yTicks; i++) {
+    const y = padding.top + (i / yTicks) * innerH;
+    gridLines.push(
+      '<line x1="' + padding.left + '" y1="' + y.toFixed(1) + '" x2="' + (padding.left + innerW) + '" y2="' + y.toFixed(1) + '" class="chart-grid"/>'
+    );
+  }
+
+  const yLabels = [];
+  for (let i = 0; i <= yTicks; i++) {
+    const val = scale.top - i * scale.step;
+    const y = padding.top + (i / yTicks) * innerH;
+    yLabels.push(
+      '<text x="' + (padding.left - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" class="chart-axis">' + esc(yFormat(val)) + '</text>'
+    );
+  }
+
+  const bars = items.map((item, i) => {
+    const x = padding.left + i * (barW + gap) + gap / 2;
+    const h = (Number(item.value) / scale.top) * innerH;
+    const y = padding.top + innerH - h;
+    const label = item.label;
+    const formatted = yFormat(item.value);
+    const bar =
+      '<g class="chart-bar" transform="translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ')">' +
+      '<rect x="0" y="0" width="' + barW.toFixed(1) + '" height="' + Math.max(h, 1).toFixed(1) + '" rx="3" fill="' + (item.color ?? color) + '">' +
+      '<title>' + esc(label + ': ' + formatted) + '</title>' +
+      '</rect>' +
+      '</g>';
+    return item.href ? '<a href="' + attr(item.href) + '">' + bar + '</a>' : bar;
+  }).join('');
+
+  const xLabels = items.map((item, i) => {
+    const x = padding.left + i * (barW + gap) + gap / 2 + barW / 2;
+    const y = height - padding.bottom + 14;
+    const transform = options.rotateLabels ? ' transform="rotate(-30 ' + x.toFixed(1) + ' ' + y + ')"' : '';
+    const anchor = options.rotateLabels ? 'end' : 'middle';
+    return (
+      '<text x="' + x.toFixed(1) + '" y="' + y + '" text-anchor="' + anchor + '"' + transform + ' class="chart-axis">' +
+      esc(xFormat(item.label)) +
+      '</text>'
+    );
+  });
+
+  return chartFrame(
+    '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + attr(options.label ?? 'chart') + '">' +
+    '<g class="chart-grid">' + gridLines.join('') + '</g>' +
+    bars +
+    '<g class="chart-axis">' + yLabels.join('') + xLabels.join('') + '</g>' +
+    '</svg>',
+    options,
+    width,
+    height
+  );
+}
+
+function donutChart(items, options = {}) {
+  if (!items || items.length === 0) return emptyState('No data', 'There is nothing to chart yet.');
+  const size = options.size ?? 160;
+  const strokeWidth = options.strokeWidth ?? 20;
+  const radius = (size - strokeWidth) / 2;
+  const cx = size / 2;
+  const cy = size / 2;
+  const total = items.reduce((sum, i) => sum + (Number(i.value) || 0), 0);
+  const colors = options.colors ?? ['var(--ok)', 'var(--warn)', 'var(--bad)', 'var(--info)', 'var(--accent)'];
+  const yFormat = options.yFormat ?? ((v) => num(v));
+
+  let currentAngle = -Math.PI / 2;
+  const segments = items.map((item, i) => {
+    const value = Number(item.value) || 0;
+    if (value <= 0 || total <= 0) return '';
+    const percent = value / total;
+    const stroke = item.color ?? colors[i % colors.length];
+    const tip = item.label + ': ' + yFormat(value) + ' (' + Math.round(percent * 100) + '%)';
+    if (percent >= 0.9999) {
+      return (
+        '<circle class="chart-segment" cx="' + cx + '" cy="' + cy + '" r="' + radius + '" stroke="' + stroke + '" stroke-width="' + strokeWidth + '" fill="none">' +
+        '<title>' + esc(tip) + '</title>' +
+        '</circle>'
+      );
+    }
+    const angle = percent * 2 * Math.PI;
+    const startAngle = currentAngle;
+    const endAngle = currentAngle + angle;
+    const largeArc = angle > Math.PI ? 1 : 0;
+    const x1 = cx + radius * Math.cos(startAngle);
+    const y1 = cy + radius * Math.sin(startAngle);
+    const x2 = cx + radius * Math.cos(endAngle);
+    const y2 = cy + radius * Math.sin(endAngle);
+    const path = 'M' + x1.toFixed(2) + ' ' + y1.toFixed(2) + ' A' + radius + ' ' + radius + ' 0 ' + largeArc + ' 1 ' + x2.toFixed(2) + ' ' + y2.toFixed(2);
+    currentAngle = endAngle;
+    const arc =
+      '<path class="chart-segment" d="' + path + '" stroke="' + stroke + '" stroke-width="' + strokeWidth + '" fill="none" stroke-linecap="butt">' +
+      '<title>' + esc(tip) + '</title>' +
+      '</path>';
+    return item.href ? '<a href="' + attr(item.href) + '">' + arc + '</a>' : arc;
+  }).join('');
+
+  const centerValue = options.centerValue ?? yFormat(total);
+  const centerLabel = options.centerLabel ?? 'Total';
+
+  return (
+    '<div class="chart donut-chart" style="width:100%;max-width:' + size + 'px;height:' + size + 'px;margin:0 auto">' +
+    '<svg viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + attr(options.label ?? 'donut chart') + '">' +
+    segments +
+    '</svg>' +
+    '<div class="donut-center" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center">' +
+    '<div style="font-size:' + Math.round(size / 6) + 'px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;font-family:var(--mono);line-height:1.1">' + esc(centerValue) + '</div>' +
+    '<div style="font-size:' + Math.round(size / 15) + 'px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-top:3px">' + esc(centerLabel) + '</div>' +
+    '</div>' +
+    '</div>'
+  );
+}
+
+function chartLegend(items, options = {}) {
+  const yFormat = options.yFormat ?? ((v) => num(v));
+  return (
+    '<div class="chart-legend">' +
+    items
+      .map(
+        (item) =>
+          '<span><i class="swatch" style="background:' + attr(item.color ?? 'var(--accent)') + '"></i>' +
+          esc(item.label) +
+          (item.value === undefined ? '' : ' <b style="color:var(--text-2);font-weight:600">' + esc(yFormat(item.value)) + '</b>') +
+          '</span>'
+      )
+      .join('') +
+    '</div>'
+  );
+}
+
 function kpi(label, value, sub, options = {}) {
   const trend = options.spark ? '<div class="kpi-spark">' + options.spark + '</div>' : '';
   const kind = options.tone ? ' kpi-' + options.tone : '';
@@ -618,6 +884,28 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .diff-line:last-child { border-bottom: 0; }
 .diff-add { background: var(--bad-soft); }
 .diff-same { color: var(--muted); }
+.grid-3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart-grid line { stroke: var(--surface-3); stroke-width: 1; shape-rendering: crispEdges; }
+.chart-axis text { fill: var(--muted); font-family: var(--sans); font-size: 10px; }
+.chart-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: drawLine 1.1s ease-out forwards; }
+@keyframes drawLine { to { stroke-dashoffset: 0; } }
+.chart-area { animation: fadeIn 0.9s ease-out both; }
+.chart-point { cursor: pointer; }
+.chart-point .dot { transition: r 0.15s ease, filter 0.15s ease; }
+.chart-point:hover .dot { r: 6; filter: drop-shadow(0 0 6px rgba(79, 70, 229, 0.45)); }
+.chart-bar { cursor: pointer; }
+.chart-bar rect { transition: filter 0.15s ease, opacity 0.15s ease; }
+.chart-bar:hover rect { filter: brightness(1.08) drop-shadow(0 3px 8px rgba(15, 23, 42, 0.18)); }
+.chart-segment { cursor: pointer; transition: stroke-width 0.15s ease, opacity 0.15s ease; }
+.chart-segment:hover { stroke-width: 26; }
+.donut-chart { position: relative; }
+.donut-center { pointer-events: none; }
+.chart-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend .swatch { width: 8px; height: 8px; border-radius: 2px; }
+.tooltip { cursor: help; border-bottom: 1px dotted var(--border-strong); }
 .footer { margin-top: 8px; padding: 18px 0 0; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; display: flex; gap: 16px; flex-wrap: wrap; }
 @media (max-width: 820px) {
   .sidebar { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -709,7 +997,7 @@ function demoBanner(config) {
   const openAuth = String(config?.writes ?? '') === 'open';
   if (profile !== 'demo' && !openAuth) return '';
   return (
-    '<div class="banner"><strong>Demo data.</strong>' +
+    '<div class="banner"><strong>Demo data.</strong> ' +
     'This instance runs the <span class="mono">demo</span> profile with open authentication. ' +
     'Figures are real reads of a seeded world, not live customer telemetry.</div>'
   );
@@ -738,10 +1026,19 @@ function pageOverview(db, config) {
     "SELECT COUNT(*) AS n FROM incidents WHERE next_step LIKE '%escalat%'"
   );
 
-  const perDay = rows(
+  const perDayRaw = rows(
     db,
     "SELECT substr(at, 1, 10) AS day, COUNT(*) AS n FROM ledger GROUP BY day ORDER BY day DESC LIMIT 14"
   ).reverse();
+  const perDayMap = new Map(perDayRaw.map((d) => [d.day, d.n]));
+  const now = new Date();
+  const perDay = [];
+  for (let i = 13; i >= 0; i--) {
+    const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i))
+      .toISOString()
+      .slice(0, 10);
+    perDay.push({ day, n: perDayMap.get(day) ?? 0 });
+  }
   const perTool = rows(
     db,
     'SELECT tool, COUNT(*) AS n FROM ledger GROUP BY tool ORDER BY n DESC LIMIT 8'
@@ -818,38 +1115,88 @@ function pageOverview(db, config) {
     when: relTime(event.at),
   }));
 
+  const stateColor = (state) =>
+    state === 'resolved' ? 'var(--ok)' : state === 'escalated' ? 'var(--bad)' : state === 'open' ? 'var(--warn)' : state === 'planned' ? 'var(--info)' : 'var(--accent)';
+
+  const incidentItems = incidentStates.map((s) => ({
+    label: s.state,
+    value: s.n,
+    color: stateColor(s.state),
+    href: '/console/incidents?state=' + encodeURIComponent(s.state),
+  }));
+  const incidentDonut = donutChart(incidentItems, {
+    size: 200,
+    centerLabel: 'Incidents',
+    centerValue: num(totalIncidents),
+  });
+
+  const writeVolumeChart = barChart(
+    perTool
+      .slice()
+      .reverse()
+      .map((t) => ({ label: t.tool, value: t.n, href: '/console/activity?q=' + encodeURIComponent(t.tool) })),
+    {
+      width: 480,
+      height: 240,
+      bottom: 62,
+      color: 'var(--accent)',
+      label: 'Ledger writes by tool',
+      rotateLabels: true,
+    }
+  );
+
+  const dailyWritesChart = lineChart(
+    perDay.map((d) => d.n),
+    {
+      width: 480,
+      height: 200,
+      color: 'var(--ok)',
+      fillColor: 'var(--ok)',
+      labels: perDay.map((d) => d.day),
+      yFormat: (v) => num(v),
+      xFormat: (v) => String(v).slice(5),
+      label: 'Ledger writes per day',
+    }
+  );
+
+  const invariantItems = [
+    { label: 'Passing', value: passing, color: 'var(--ok)' },
+    { label: 'Failing', value: failing.length, color: 'var(--bad)' },
+  ];
+  const invariantDonut = donutChart(invariantItems, {
+    size: 200,
+    centerLabel: 'Rules',
+    centerValue: num(passing + failing.length),
+  });
+
+  const toolItems = perTool.slice(0, 6).map((t, i) => ({
+    label: t.tool,
+    value: t.n,
+    color: ['var(--accent)', 'var(--ok)', 'var(--info)', 'var(--warn)', 'var(--bad)', 'var(--faint)'][i],
+    href: '/console/activity?q=' + encodeURIComponent(t.tool),
+  }));
+  const toolDonut = donutChart(toolItems, {
+    size: 200,
+    centerLabel: 'By Tool',
+    centerValue: num(perTool.reduce((s, t) => s + t.n, 0)),
+  });
+
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">' + kpis + '</div>',
-    '<div class="grid grid-2">',
+    '<div class="grid grid-3">',
     card('System status', '<ul class="status-list">' + statusRows + '</ul>', {
       subtitle: 'Three independent statuses; none of them can stand in for another.',
     }),
-    card(
-      'Incidents by state',
-      bars(
-        incidentStates.map((s) => ({
-          label: s.state,
-          value: s.n,
-          display: String(s.n),
-          kind: s.state === 'resolved' ? 'ok' : s.state === 'escalated' ? 'bad' : 'warn',
-        })),
-        { emptyTitle: 'No incidents', emptyDetail: 'The world is clean: no invariant has failed since the last scan.' }
-      ),
-      { subtitle: 'open → planned → reconciling → resolved' }
-    ),
+    card('Incidents by state', incidentDonut + chartLegend(incidentItems), {
+      subtitle: 'open → planned → reconciling → resolved · click a slice to filter',
+    }),
+    card('Invariants', invariantDonut + chartLegend(invariantItems), {
+      subtitle: passing + '/' + (passing + failing.length) + ' passing · evaluated on ' + (health.entity ?? '—'),
+    }),
     '</div>',
-    '<div class="grid grid-2">',
     card(
-      'Write volume',
-      bars(
-        perTool.map((t) => ({ label: t.tool, value: t.n, display: String(t.n) })),
-        { emptyTitle: 'No writes yet', emptyDetail: 'The ledger is empty. Seed the world or run a scenario via MCP.' }
-      ),
-      { subtitle: 'ledger rows by tool · ' + perDay.length + ' active day(s)' }
-    ),
-    card(
-      'Invariants',
+      'Invariant checks',
       table(
         [
           { label: 'Rule', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
@@ -859,29 +1206,44 @@ function pageOverview(db, config) {
         ruleRows,
         { emptyTitle: 'No rules evaluated', emptyDetail: 'The world has no invoice to check.' }
       ),
-      { subtitle: 'evaluated against ' + (health.entity ?? '—') }
+      { subtitle: 'every deterministic rule, evaluated against ' + (health.entity ?? '—') + ' · click a rule on the Policies page for its source' }
     ),
+    '<div class="grid grid-2">',
+    card('Daily write volume (14 days)', dailyWritesChart, {
+      subtitle:
+        'ledger rows per day · last 14 days · total ' +
+        num(perDay.reduce((s, d) => s + d.n, 0)) +
+        ' writes · hover a point for its day',
+    }),
+    card('Write volume by tool', writeVolumeChart, {
+      subtitle: 'ledger rows by tool · top ' + perTool.length + ' tools · click a bar to inspect',
+    }),
     '</div>',
+    '<div class="grid grid-2">',
+    card('Tool distribution', toolDonut + chartLegend(toolItems), {
+      subtitle: 'breakdown of writes by originating tool',
+    }),
     card(
       'Recent control-plane events',
       table(
         [
-          { label: 'When', key: 'when', render: (r) => '<span class="nowrap">' + esc(r.when) + '</span>' },
-          { label: 'Event', key: 'event_type', render: (r) => '<span class="mono">' + esc(r.event_type) + '</span>' },
-          { label: 'Actor', key: 'actor', render: (r) => esc(r.actor) + ' <span class="faint">(' + esc(r.actor_role) + ')</span>' },
-          { label: 'Ref', key: 'ref_id', render: (r) => '<span class="mono">' + esc(r.ref_type ?? '—') + '</span> ' + esc(r.ref_id ?? '') },
+          { label: 'When', key: 'when', render: (r) => '<span class="nowrap tooltip" title="' + attr(fmtTime(r.at)) + '">' + esc(r.when) + '</span>' },
+          { label: 'Event', key: 'event_type', render: (r) => '<span class="mono tooltip" title="Control-plane event type">' + esc(r.event_type) + '</span>' },
+          { label: 'Actor', key: 'actor', render: (r) => '<span class="tooltip" title="Role: ' + attr(r.actor_role ?? 'unknown') + '">' + esc(r.actor) + '</span>' },
+          { label: 'Ref', key: 'ref_id', render: (r) => '<span class="mono tooltip" title="' + attr(r.ref_type ?? 'reference') + '">' + esc(r.ref_id ?? '—') + '</span>' },
         ],
         eventRows,
         { emptyTitle: 'No control events', emptyDetail: 'Decisions appear here once a plan is proposed, approved or executed.' }
       ),
       { subtitle: 'second hash chain: every decision, not every write' }
     ),
+    '</div>',
     card(
       'Coverage warnings',
       coverageWarnings.length === 0
-        ? '<p class="muted">No coverage gaps detected for this instance.</p>'
+        ? '<p class="muted" style="margin:0">No coverage gaps detected for this instance.</p>'
         : '<ul class="chips">' +
-          coverageWarnings.map((w) => '<li class="chip">' + esc(w) + '</li>').join('') +
+          coverageWarnings.map((w) => '<li class="chip tooltip" title="' + attr(w) + '">' + esc(w) + '</li>').join('') +
           '</ul>',
       { subtitle: 'what this console cannot yet see, stated plainly' }
     ),
