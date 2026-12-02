@@ -138,7 +138,6 @@ function sendJson(res, status, body, protocol, extra = {}) {
     ...extra,
   });
   res.end(payload);
-  res.socket?.destroy();
 }
 
 function sendEmpty(res, status, protocol, extra = {}) {
@@ -148,7 +147,6 @@ function sendEmpty(res, status, protocol, extra = {}) {
     ...extra,
   });
   res.end();
-  res.socket?.destroy();
 }
 
 // Buffer the body up to `limit` bytes. `{ tooLarge: true }` is returned rather
@@ -223,7 +221,6 @@ async function pipeResponse(res, response, protocol, extra = {}) {
       ...extra,
     });
     res.end(payload);
-    res.socket?.destroy();
     return;
   }
 
@@ -237,10 +234,8 @@ async function pipeResponse(res, response, protocol, extra = {}) {
   res.writeHead(response.status, headers);
   if (response.body) {
     Readable.fromWeb(response.body).pipe(res);
-    res.socket?.destroy();
   } else {
     res.end();
-    res.socket?.destroy();
   }
 }
 
@@ -759,7 +754,6 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         'X-Request-Id': requestId,
       });
       res.end(JSON.stringify(parsed));
-      res.socket?.destroy();
     };
     if (isToolsCall && contentType.includes('application/json')) {
       // Additive _meta.request_id on tools/call results; echo the request id
