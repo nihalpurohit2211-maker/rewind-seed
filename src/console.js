@@ -1453,6 +1453,26 @@ function pageIncidents(db, config, query) {
   ).map((r) => r.state);
   const ruleIds = rows(db, 'SELECT DISTINCT rule_id FROM alerts ORDER BY 1').map((r) => r.rule_id);
 
+  const stateCounts = rows(
+    db,
+    "SELECT COALESCE(state, 'open') AS state, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY n DESC"
+  );
+  const ruleCounts = rows(
+    db,
+    'SELECT COALESCE(a.rule_id, \'unknown\') AS rule, COUNT(*) AS n FROM incidents i ' +
+      'LEFT JOIN alerts a ON a.id = i.alert_id GROUP BY 1 ORDER BY n DESC LIMIT 8'
+  );
+  const totalIncidents = stateCounts.reduce((sum, s) => sum + s.n, 0);
+  const countOf = (name) => stateCounts.find((s) => s.state === name)?.n ?? 0;
+  const stateColor = (state) =>
+    state === 'resolved' ? 'var(--ok)' : state === 'escalated' ? 'var(--bad)' : state === 'open' ? 'var(--warn)' : state === 'planned' ? 'var(--info)' : 'var(--accent)';
+  const incidentStateItems = stateCounts.map((s) => ({
+    label: s.state,
+    value: s.n,
+    color: stateColor(s.state),
+    href: '/console/incidents?state=' + encodeURIComponent(s.state),
+  }));
+
   const stateOptions = ['all', ...states]
     .map(
       (s) =>
@@ -1499,10 +1519,54 @@ function pageIncidents(db, config, query) {
 
   const body = [
     demoBanner(config),
+    '<div class="grid grid-kpi">',
+    kpi('Incidents', num(totalIncidents), num(countOf('open')) + ' open', { tone: countOf('open') ? 'warn' : 'ok' }),
+    kpi('Resolved', num(countOf('resolved')), totalIncidents ? Math.round((countOf('resolved') / totalIncidents) * 100) + '% of all incidents' : 'no incidents yet', { tone: 'ok' }),
+    kpi('Awaiting approval', num(countOf('awaiting_approval')), 'a human decision blocks execution', { tone: countOf('awaiting_approval') ? 'warn' : 'ok' }),
+    kpi('Escalated', num(countOf('escalated')), 'no permitted strategy', { tone: countOf('escalated') ? 'bad' : 'ok' }),
+    '</div>',
+    '<div class="grid grid-3">',
+    card('By state', donutChart(incidentStateItems, {
+      size: 180,
+      centerLabel: 'Incidents',
+      centerValue: num(totalIncidents),
+    }) + chartLegend(incidentStateItems), {
+      subtitle: 'click a slice to filter the table',
+    }),
+    card('By rule', barChart(ruleCounts.map((r) => ({
+      label: r.rule,
+      value: r.n,
+      href: '/console/incidents?rule=' + encodeURIComponent(r.rule),
+    })), {
+      width: 380,
+      height: 200,
+      bottom: 52,
+      rotateLabels: true,
+      label: 'Incidents by rule',
+    }), {
+      subtitle: 'which invariant caught the fault',
+    }),
+    card(
+      'Oldest open',
+      (() => {
+        const open = rows(
+          db,
+          "SELECT i.id, COALESCE(i.state, 'open') AS state, a.entity FROM incidents i LEFT JOIN alerts a ON a.id = i.alert_id WHERE COALESCE(i.state, 'open') NOT IN ('resolved', 'escalated') ORDER BY COALESCE(i.opened_seq, 0) ASC LIMIT 5"
+        );
+        if (!open.length) return '<p class="muted" style="margin:0">No open incident. Every fault has been resolved or escalated.</p>';
+        return '<ul class="bars">' + open.map((o) =>
+          '<li class="bar-row" style="grid-template-columns:minmax(0,1fr) auto auto">' +
+          '<a class="mono" href="/console/incidents/' + encodeURIComponent(o.id) + '">' + esc(o.id) + '</a>' +
+          '<span class="muted">' + esc(o.entity ?? '—') + '</span>' +
+          '<span>' + statusPill(o.state) + '</span></li>'
+        ).join('') + '</ul>';
+      })(),
+      { subtitle: 'the queue, oldest first' }
+    ),
+    '</div>',
     filters,
     card('Incidents', listTable, {
       subtitle: num(list.length) + ' shown · filters are server-side and shareable',
-      className: 'flush-body',
     }),
   ].join('');
 
