@@ -2147,6 +2147,18 @@ function pageRepairs(db, config) {
       )
     : '';
 
+  const planStatusCounts = new Map();
+  for (const plan of planRows) {
+    planStatusCounts.set(plan.status, (planStatusCounts.get(plan.status) ?? 0) + 1);
+  }
+  const planStatusColor = (status) =>
+    status === 'executed' ? 'var(--ok)' : status === 'approved' ? 'var(--info)' : status === 'rejected' ? 'var(--bad)' : status === 'expired' ? 'var(--faint)' : 'var(--warn)';
+  const planStatusItems = [...planStatusCounts].map(([label, value]) => ({
+    label,
+    value,
+    color: planStatusColor(label),
+  }));
+
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">',
@@ -2156,6 +2168,33 @@ function pageRepairs(db, config) {
     }),
     kpi('Expired', num(expiredCount), 'past their 24h TTL', { tone: expiredCount > 0 ? 'warn' : 'ok' }),
     kpi('Executed', num(planRows.filter((p) => p.status === 'executed').length), 'ledgered as new rows', { tone: 'ok' }),
+    '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Plan outcomes',
+      donutChart(planStatusItems, {
+        size: 190,
+        centerLabel: 'Plans',
+        centerValue: num(planRows.length),
+      }) + chartLegend(planStatusItems),
+      { subtitle: 'every plan ends in exactly one of these states' }
+    ),
+    card(
+      'Approval funnel',
+      bars(
+        planStatusItems
+          .slice()
+          .sort((a, b) => b.value - a.value)
+          .map((item) => ({
+            label: item.label,
+            value: item.value,
+            display: String(item.value),
+            kind: item.label === 'executed' ? 'ok' : item.label === 'rejected' ? 'bad' : 'warn',
+          })),
+        { emptyTitle: 'No plans yet', emptyDetail: 'Call propose_plan over MCP for an open incident.' }
+      ),
+      { subtitle: 'where plans stop, and why' }
+    ),
     '</div>',
     storedCard,
     card(
@@ -2481,8 +2520,11 @@ function runTwinComparison() {
   }
 }
 
-function runColumn(title, kind, run, diffKeys) {
-  const writes = run?.writes ?? [];
+function runColumn(title, kind, run, diffKeys, options = {}) {
+  const allWrites = run?.writes ?? [];
+  const writes = options.onlyDiff
+    ? allWrites.filter((w) => options.diffFields?.has(w.entity + ':' + w.field))
+    : allWrites;
   const lines = writes
     .map((write) => {
       const key = write.entity + ':' + write.field + ':' + write.new;
@@ -2524,6 +2566,8 @@ function pageCompare(db, config, query) {
   const diffKeys = new Set(
     (twin.diff?.writeDiff ?? []).map((w) => w.entity + ':' + w.field + ':' + w.new)
   );
+  const diffFields = new Set((twin.diff?.writeDiff ?? []).map((w) => w.entity + ':' + w.field));
+  const onlyDiff = String(query.only ?? '') === 'diff';
   const cleanAlerts = twin.clean?.alerts?.length ?? 0;
   const faultedAlerts = twin.faulted?.alerts?.length ?? 0;
   const differingWrites = twin.diff?.writeDiff?.length ?? 0;
@@ -2532,10 +2576,11 @@ function pageCompare(db, config, query) {
     ? '<p class="note note-bad">Twin run failed: ' + esc(twin.error) + '</p>'
     : twin.clean
       ? '<div class="compare">' +
-        runColumn('Clean run', 'clean', twin.clean, new Set()) +
-        runColumn('Faulted run', 'faulted', twin.faulted, diffKeys) +
+        runColumn('Clean run', 'clean', twin.clean, new Set(), { onlyDiff, diffFields }) +
+        runColumn('Faulted run', 'faulted', twin.faulted, diffKeys, { onlyDiff, diffFields }) +
         '</div>' +
-        '<div class="legend"><span><i class="swatch swatch-inferred"></i>highlighted = present only in the faulted run</span></div>'
+        '<div class="legend"><span><i class="swatch swatch-inferred"></i>highlighted = present only in the faulted run</span>' +
+        '<span>' + (onlyDiff ? 'showing differing fields only' : 'showing every write') + '</span></div>'
       : emptyState(
           'Comparison not run',
           'Run the twin comparison to produce the diff.',
@@ -2555,7 +2600,11 @@ function pageCompare(db, config, query) {
     '</div>',
     card('Clean vs faulted', comparison, {
       subtitle: 'identical seed, identical scenario, one corrupted price lookup',
-      actions: '<a class="btn btn-sm" href="/console/compare?run=1">Run again</a>',
+      actions:
+        '<a class="btn btn-sm" href="/console/compare?run=1">Run again</a>' +
+        (onlyDiff
+          ? '<a class="btn btn-sm" href="/console/compare?run=1">Show all writes</a>'
+          : '<a class="btn btn-sm" href="/console/compare?run=1&only=diff">Diff only</a>'),
     }),
     '<div class="grid grid-2">',
     card(
