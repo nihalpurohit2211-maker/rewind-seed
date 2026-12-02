@@ -2,7 +2,7 @@
 
 [![verify](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml/badge.svg)](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml)
 
-**Live:** https://rewind-q6zr.onrender.com · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
+**Live:** https://rewind-ledger.fly.dev/ (prod) · https://rewind-q6zr.onrender.com/ (demo) · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
 
 The write path proves **who** broke **what**, at **which write**, and repairs that one field while preserving the other fifteen writes in the window.
 
