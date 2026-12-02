@@ -2862,11 +2862,61 @@ function pageWorld(db, config) {
     kpi('Payments', num(payments.length), 'never rewritten by a repair', { tone: 'warn' }),
     kpi('Agents', num(agents.length), 'token holders, never tokens', { tone: 'info' }),
     '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Money flow',
+      (() => {
+        const approved = purchaseOrders.reduce((sum, po) => sum + Number(po.approved_total ?? 0), 0);
+        const net = invoices.reduce((sum, inv) => sum + Number(inv.net ?? 0), 0);
+        const payable = invoices.reduce((sum, inv) => sum + Number(inv.payable ?? 0), 0);
+        const paid = payments
+          .filter((p) => p.direction !== 'debit')
+          .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+        const items = [
+          { label: 'Approved on the PO', value: approved, display: inr(approved), kind: 'ok' },
+          { label: 'Invoiced net', value: net, display: inr(net), kind: net === approved ? 'ok' : 'warn' },
+          { label: 'Payable incl. tax', value: payable, display: inr(payable), kind: 'info' },
+          { label: 'Paid out', value: paid, display: inr(paid), kind: paid > payable ? 'bad' : 'warn' },
+        ];
+        const drift = net - approved;
+        return (
+          bars(items) +
+          '<p class="note ' + (drift === 0 ? 'note-info' : 'note-warn') + '">' +
+          (drift === 0
+            ? 'Invoice net equals the approved purchase-order total. The authority chain is consistent.'
+            : 'Invoice net differs from the approved total by ' + inr(Math.abs(drift)) + '. That difference is what a repair has to explain.') +
+          '</p>'
+        );
+      })(),
+      { subtitle: 'integer rupees, from purchase order to payment' }
+    ),
+    card(
+      'Invoices by status',
+      (() => {
+        const counts = new Map();
+        for (const inv of invoiceRows) {
+          const key = inv.status ?? 'unknown';
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        const items = [...counts].map(([label, value]) => ({
+          label,
+          value,
+          color: label === 'paid' ? 'var(--ok)' : label === 'open' ? 'var(--info)' : label === 'void' ? 'var(--faint)' : 'var(--warn)',
+          href: '/console/incidents?q=' + encodeURIComponent(label),
+        }));
+        return items.length
+          ? donutChart(items, { size: 170, centerLabel: 'Invoices', centerValue: num(invoices.length) }) +
+              chartLegend(items)
+          : emptyState('No invoices', 'Seed the world to create the invoice fixture.');
+      })(),
+      { subtitle: 'the lifecycle of the thing being repaired' }
+    ),
+    '</div>',
     card(
       'Invoices',
       table(
         [
-          { label: 'Invoice', key: 'id', render: (r) => '<span class="mono">' + esc(r.id) + '</span>' },
+          { label: 'Invoice', key: 'id', render: (r) => '<a class="mono" href="/console/activity?q=' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>' },
           { label: 'PO', key: 'po_id', render: (r) => '<span class="mono">' + esc(r.po_id) + '</span>' },
           { label: 'Qty', key: 'qty', align: 'right', render: (r) => num(r.qty) },
           { label: 'Unit price', key: 'unit_price', align: 'right', render: (r) => inr(r.unit_price) },
