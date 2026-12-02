@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 
 import { createHash } from 'node:crypto';
-import { open } from 'better-sqlite3';
+import Database from 'better-sqlite3';
 
 const ZERO_HASH = '0'.repeat(64);
 
@@ -55,7 +55,7 @@ function main() {
   if (!args.receiptId) fail('missing --receipt-id');
   if (!args.dbPath) fail('missing --db-path');
 
-  const db = new open(args.dbPath);
+  const db = new Database(args.dbPath);
   try {
     const row = db.prepare('SELECT * FROM recovery_receipts WHERE id = ?').get(args.receiptId);
     if (!row) fail(`receipt ${args.receiptId} not found`);
