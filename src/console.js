@@ -261,6 +261,9 @@ function sparkline(values, options = {}) {
   const min = Math.min(...points, 0);
   const span = max - min || 1;
   const step = width / (points.length - 1);
+  const labels = options.labels ?? points.map((_, i) => i + 1);
+  const yFormat = options.yFormat ?? ((v) => num(v));
+  const stroke = options.color ?? 'var(--accent)';
   const path = points
     .map((v, i) => {
       const x = (i * step).toFixed(1);
@@ -268,7 +271,17 @@ function sparkline(values, options = {}) {
       return (i === 0 ? 'M' : 'L') + x + ' ' + y;
     })
     .join(' ');
-  const stroke = options.color ?? 'var(--accent)';
+  const dots = points
+    .map((v, i) => {
+      const x = (i * step).toFixed(1);
+      const y = (height - ((v - min) / span) * (height - 4) - 2).toFixed(1);
+      return (
+        '<circle cx="' + x + '" cy="' + y + '" r="2" fill="transparent" stroke="transparent" stroke-width="10">' +
+        '<title>' + esc(labels[i] + ': ' + yFormat(v)) + '</title>' +
+        '</circle>'
+      );
+    })
+    .join('');
   return (
     '<svg class="spark" viewBox="0 0 ' +
     width +
@@ -284,7 +297,9 @@ function sparkline(values, options = {}) {
     path +
     '" fill="none" stroke="' +
     attr(stroke) +
-    '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    dots +
+    '</svg>'
   );
 }
 
@@ -914,6 +929,9 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .kpi-value { margin: 6px 0 2px; font-size: 27px; font-weight: 660; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .kpi-sub { margin: 0; font-size: 12px; color: var(--muted); }
 .kpi-spark { position: absolute; right: 12px; bottom: 10px; opacity: 0.9; }
+.spark { overflow: visible; }
+.spark circle { transition: r 0.1s ease, fill 0.1s ease; cursor: crosshair; }
+.spark circle:hover { r: 4; fill: var(--accent); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); margin-bottom: 16px; overflow: hidden; animation: fadeIn 0.3s ease-out both; transition: transform var(--transition), box-shadow var(--transition); }
 .card:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
 .card-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 10px; }
