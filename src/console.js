@@ -387,6 +387,16 @@ function lineChart(values, options = {}) {
     );
   }).join('');
 
+  let marker = '';
+  if (Number.isInteger(options.markerIndex) && options.markerIndex >= 0 && options.markerIndex < points.length) {
+    const mx = padding.left + options.markerIndex * xStep;
+    marker =
+      '<line class="chart-marker" x1="' + mx.toFixed(1) + '" y1="' + (padding.top - 4) + '" x2="' + mx.toFixed(1) + '" y2="' + (padding.top + innerH) + '"/>' +
+      '<text class="chart-marker-label" x="' + mx.toFixed(1) + '" y="' + (padding.top - 8) + '" text-anchor="middle">' +
+      esc(options.markerLabel ?? 'first bad') +
+      '</text>';
+  }
+
   const gradientId = 'area-grad-' + (chartSeq + 1);
   return chartFrame(
     '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + attr(options.label ?? 'chart') + '">' +
@@ -399,6 +409,7 @@ function lineChart(values, options = {}) {
     '<g class="chart-grid">' + gridLines.join('') + '</g>' +
     '<path class="chart-area" d="' + areaPath + '" fill="url(#' + gradientId + ')"/>' +
     '<path class="chart-line" pathLength="1" d="' + path + '" stroke="' + color + '" stroke-width="2.5" fill="none"/>' +
+    marker +
     pointsSVG +
     '<g class="chart-axis">' + yLabels.join('') + xLabels.join('') + '</g>' +
     '</svg>',
@@ -533,6 +544,46 @@ function donutChart(items, options = {}) {
     '<div style="font-size:' + Math.round(size / 6) + 'px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;font-family:var(--mono);line-height:1.1">' + esc(centerValue) + '</div>' +
     '<div style="font-size:' + Math.round(size / 15) + 'px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-top:3px">' + esc(centerLabel) + '</div>' +
     '</div>' +
+    '</div>'
+  );
+}
+
+const INCIDENT_CHAIN = [
+  ['open', 'Open'],
+  ['investigating', 'Investigate'],
+  ['planned', 'Planned'],
+  ['awaiting_approval', 'Approval'],
+  ['approved', 'Approved'],
+  ['executing', 'Execute'],
+  ['verifying', 'Verify'],
+  ['reconciling', 'Reconcile'],
+  ['resolved', 'Resolved'],
+];
+
+function stateStepper(current) {
+  const state = String(current ?? 'open');
+  const idx = INCIDENT_CHAIN.findIndex(([key]) => key === state);
+  const escalated = state === 'escalated';
+  return (
+    '<div class="stepper" role="list" aria-label="Incident state machine, current: ' + attr(state) + '">' +
+    INCIDENT_CHAIN.map(([key, label], i) => {
+      const done = idx >= 0 && i < idx;
+      const isCurrent = idx >= 0 && i === idx;
+      const cls = isCurrent ? ' current' : done ? ' done' : '';
+      const conn =
+        i > 0
+          ? '<span class="step-conn' + (done || isCurrent ? ' done' : '') + '" aria-hidden="true"></span>'
+          : '';
+      return (
+        conn +
+        '<span class="step' + cls + '" role="listitem" title="' + attr(key) + '">' +
+        '<i class="step-dot" aria-hidden="true"></i>' + esc(label) +
+        '</span>'
+      );
+    }).join('') +
+    (escalated
+      ? '<span class="step-conn" aria-hidden="true"></span><span class="step bad" role="listitem"><i class="step-dot" aria-hidden="true"></i>Escalated</span>'
+      : '') +
     '</div>'
   );
 }
@@ -906,6 +957,24 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend .swatch { width: 8px; height: 8px; border-radius: 2px; }
 .tooltip { cursor: help; border-bottom: 1px dotted var(--border-strong); }
+.chart-marker { stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.chart-marker-label { fill: var(--bad); font-family: var(--sans); font-size: 10px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+.stepper { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.step {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface-2);
+  border: 1px solid var(--border); white-space: nowrap;
+}
+.step .step-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.step.done { background: var(--ok-soft); color: var(--ok); border-color: #a7f3d0; }
+.step.done .step-dot { background: var(--ok); }
+.step.current { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 2px 10px rgba(79, 70, 229, 0.28); }
+.step.current .step-dot { background: #fff; }
+.step.bad { background: var(--bad-soft); color: var(--bad); border-color: #fecaca; }
+.step.bad .step-dot { background: var(--bad); }
+.step-conn { width: 14px; height: 2px; background: var(--border-strong); flex: 0 0 auto; }
+.step-conn.done { background: #a7f3d0; }
+.quick-links { display: flex; gap: 8px; flex-wrap: wrap; }
 .footer { margin-top: 8px; padding: 18px 0 0; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; display: flex; gap: 16px; flex-wrap: wrap; }
 @media (max-width: 820px) {
   .sidebar { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -1384,7 +1453,7 @@ function pageIncidents(db, config, query) {
 
 function timelineItem(kind, head, detail) {
   return (
-    '<li class="tl-item tl-' + kind + '"><div class="tl-head">' + head + '</div>' +
+    '<li class="tl-item' + (kind ? ' tl-' + kind : '') + '"><div class="tl-head">' + head + '</div>' +
     (detail ? '<p class="tl-detail">' + detail + '</p>' : '') +
     '</li>'
   );
@@ -1499,6 +1568,39 @@ function pageIncidentDetail(db, config, incidentId) {
   const gaps = investigation?.gaps ?? [];
   const contradictions = investigation?.contradictions ?? [];
 
+  const fieldRows = alert?.field ? ledgerRows.filter((r) => r.field === alert.field) : [];
+  const trajectory = [];
+  for (const r of fieldRows) {
+    const value = Number(r.new);
+    if (Number.isFinite(value)) trajectory.push({ seq: r.seq, value });
+  }
+  const faultIndex = trajectory.findIndex((p) => p.seq === firstBad);
+  const trajectoryChart =
+    trajectory.length >= 2
+      ? lineChart(
+          trajectory.map((p) => p.value),
+          {
+            width: 560,
+            height: 200,
+            color: 'var(--accent)',
+            fillColor: 'var(--accent)',
+            labels: trajectory.map((p) => '#' + p.seq),
+            yFormat: (v) => num(v),
+            xFormat: (v) => v,
+            markerIndex: faultIndex,
+            markerLabel: 'first bad #' + firstBad,
+            label: alert.field + ' values by ledger sequence',
+          }
+        )
+      : emptyState(
+          trajectory.length === 1 ? 'One write so far' : 'No numeric trajectory',
+          trajectory.length === 1
+            ? alert.field + ' was written once, at seq #' + trajectory[0].seq + ' with value ' + num(trajectory[0].value) + '. A line needs two points; the ledger timeline below has the rest.'
+            : alert?.field
+              ? 'The ' + alert.field + ' writes on ' + (entity ?? 'this entity') + ' are not numeric, so there is no line to draw.'
+              : 'This incident has no alert field to plot.'
+        );
+
   const aside = [
     card(
       'Attribution',
@@ -1542,6 +1644,18 @@ function pageIncidentDetail(db, config, incidentId) {
           '<p style="margin:10px 0 0"><a class="btn btn-sm" href="/console/blast?incident=' + encodeURIComponent(incident.id) + '">Open blast radius</a></p>'
         : '<p class="muted" style="margin:0">Impact could not be computed for this incident.</p>'
     ),
+    card(
+      'Linked views',
+      '<div class="quick-links">' +
+        '<a class="btn btn-sm" href="/console/activity?q=' + encodeURIComponent(entity ?? incident.id) + '">Ledger activity</a>' +
+        '<a class="btn btn-sm" href="/console/incidents?q=' + encodeURIComponent(entity ?? incident.id) + '">Incidents on entity</a>' +
+        '<a class="btn btn-sm" href="/console/blast?incident=' + encodeURIComponent(incident.id) + '">Blast radius</a>' +
+        '<a class="btn btn-sm" href="/console/receipts">Receipts</a>' +
+        '<a class="btn btn-sm" href="/console/compare">Clean vs faulted</a>' +
+        '</div>' +
+        '<p class="note note-info">Every view reads the same rows. Nothing on this page is a cached copy.</p>',
+      { subtitle: 'the same incident, from every angle' }
+    ),
   ].join('');
 
   const planRow = latestPlanFor(db, incident.id);
@@ -1578,8 +1692,19 @@ function pageIncidentDetail(db, config, incidentId) {
 
   const body = [
     demoBanner(config),
+    card(
+      'Recovery state',
+      stateStepper(incident.state) +
+        '<p class="note note-info">State is derived from control events. A plan cannot skip approval when the policy requires it, and verification is recorded before an incident is called resolved.</p>',
+      { subtitle: 'where this incident sits in the state machine, not where someone says it is' }
+    ),
     '<div class="grid grid-main">',
     '<div>',
+    card('Value trajectory · ' + (alert?.field ?? 'field'), trajectoryChart, {
+      subtitle:
+        'every numeric write to ' + (entity ?? 'the entity') + '.' + (alert?.field ?? '') +
+        ' · the dashed line is the first bad sequence',
+    }),
     card('Ledger timeline', timeline || emptyState('No ledger rows', 'This incident has no writes to its entity.'), {
       subtitle: 'every write to ' + (entity ?? 'the entity') + ', in sequence order',
     }),
