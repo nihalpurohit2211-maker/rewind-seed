@@ -22,13 +22,13 @@ npm start
 
 ## Connect to OpenCode
 
-Add the live server to OpenCode with full access (all nine tools, including writes):
+Add the live server to OpenCode with full access (all 25 tools, including writes):
 
 ```bash
 opencode mcp add rewind --url https://rewind-q6zr.onrender.com/mcp --header "Authorization=Bearer <ADMIN_TOKEN>"
 ```
 
-Replace `<ADMIN_TOKEN>` with your admin token (16+ chars of `[A-Za-z0-9_-]`). Read-only tools (`list_agents`, `get_system_health`, `get_alerts`, `get_action_log`) work without it; the five write tools (`run_scenario`, `quarantine_agent`, `rollback_agent`, `release_agent`, `reset_demo_data`) require it.
+Replace `<ADMIN_TOKEN>` with your admin token (16+ chars of `[A-Za-z0-9_-]`). Read tools work without it; write tools require it.
 
 Or edit `opencode.json`:
 
@@ -58,7 +58,7 @@ Then run `opencode mcp list` (or `/mcps` inside OpenCode) to confirm it's connec
 
 ## Tools
 
-The nine MCP tools, defined once in `src/tools.js` (spec §15):
+The MCP surface is 25 tools, defined once in `src/tools.js` (spec §15). Nine legacy tools are frozen and listed below; the remaining tools cover incidents, plans, simulation, effects, escalation, blocking and consulting.
 
 | Tool | What it does |
 |---|---|
@@ -72,7 +72,7 @@ The nine MCP tools, defined once in `src/tools.js` (spec §15):
 | `release_agent` | Set an agent status back to active. |
 | `reset_demo_data` | Rebuild and seed the demo world from scratch. |
 
-Reads carry `readOnlyHint: true`; `destructiveHint: true` is set only on `quarantine_agent`, `release_agent` and `reset_demo_data`. Bad input returns `isError: true` plus a sentence; a stack trace is a bug.
+Reads carry `readOnlyHint: true`; `destructiveHint: true` is set on the write tools (quarantine, release, reset, plan, execute, effect, escalate and block tools). Bad input returns `isError: true` plus a sentence; a stack trace is a bug.
 
 Writes may target only the columns in `src/gateway.js`: `invoices.po_id`, `purchase_orders.discount_rate` and `purchase_orders.tax_rate` are rejected as not writable, while `approved_total` remains writable because f1 seq 16 and the seed need it (see Limits). `run_scenario` and `reset_demo_data` are refused with `reset disabled (ALLOW_RESET=false)` unless `ALLOW_RESET=true`.
 
@@ -110,9 +110,9 @@ npm run verify:all
 npm run test:seam:container
 ```
 
-`npm run verify:all` is `npm test` (109 in-process tests — 89 original plus 20 Wave-1/2 regression tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S5 acceptance tests against a real server process.
+`npm run verify:all` is `npm test` (in-process tests), `npm run mcp-smoke` (4/4), `npm run golden-check` (the transcript matches `GOLDEN/demo.txt`), then `npm run test:seam` — the S1–S7 acceptance tests against a real server process.
 
-Local: `npm run verify:all` runs 109 in-process tests (89 original plus 20 Wave-1/2 regression tests) plus 10 process seam tests. Container: `npm run test:seam:container` runs 10/10 in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
+Local: `npm run verify:all` runs the in-process suite plus 13 process seam tests. Container: `npm run test:seam:container` runs the seam suite in CI (GitHub Actions), because this dev host has no Docker. `.github/workflows/verify.yml` runs `verify:all` and the container seam on GitHub's runners.
 
 ## Evidence
 

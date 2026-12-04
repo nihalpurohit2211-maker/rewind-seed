@@ -31,12 +31,14 @@ export function runScenario({ dbPath, scenario, injectables = {} }) {
   const writes = [];
 
   for (const input of scenario) {
+    if (!input || input.value === undefined) continue;
     try {
       const at = new Date(clock()).toISOString();
       const result = write(db, {
         ...input,
         source_doc: input.source_doc || null,
       }, {
+        at,
         evaluate: (db2, { seq, entity, field, agent_id }) => {
           evaluateWrite(db2, { seq, entity, field, agent_id });
         },
@@ -66,24 +68,58 @@ export function runScenario({ dbPath, scenario, injectables = {} }) {
   };
 }
 
+function alertKey(alert) {
+  if (alert.error) return `error:${alert.error}`;
+  return `${alert.rule_id ?? ''}:${alert.entity ?? ''}:${alert.field ?? ''}:${alert.status ?? ''}`;
+}
+
+function writeKey(w) {
+  return `${w.entity}:${w.field}:${w.new}`;
+}
+
+function multisetDiff(primary, secondary, keyFn, projectFn) {
+  const counts = new Map();
+  for (const item of secondary) {
+    const key = keyFn(item);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const diff = [];
+  for (const item of primary) {
+    const key = keyFn(item);
+    const remaining = counts.get(key) || 0;
+    if (remaining > 0) {
+      counts.set(key, remaining - 1);
+    } else {
+      diff.push(projectFn(item, key));
+    }
+  }
+  return diff;
+}
+
 /**
  * compare_runs: compare two run results and return the differences.
+ * Compares alerts by `(rule_id, entity, field, status)` or `error`, and writes
+ * by `(entity, field, new)` with multiplicity in both directions.
  *
  * @param {object} cleanRun - result from a clean run
  * @param {object} faultedRun - result from a faulted run
  * @returns {{ alertDiff: any[], writeDiff: object[] }}
  */
 export function compareRuns(cleanRun, faultedRun) {
-  const cleanAlertIds = cleanRun.alerts.map((a) => a.id || a.error);
-  const faultedAlertIds = faultedRun.alerts.map((a) => a.id || a.error);
-  const alertDiff = faultedAlertIds.filter((id) => !cleanAlertIds.includes(id));
+  const cleanAlerts = cleanRun?.alerts ?? [];
+  const faultedAlerts = faultedRun?.alerts ?? [];
+  const projectAlert = (a, key) => a.id ?? a.error ?? key;
+  const alertDiff = [
+    ...multisetDiff(faultedAlerts, cleanAlerts, alertKey, projectAlert),
+    ...multisetDiff(cleanAlerts, faultedAlerts, alertKey, projectAlert),
+  ];
 
-  const cleanWriteKeys = cleanRun.writes.map(
-    (w) => `${w.entity}:${w.field}:${w.new}`
-  );
-  const writeDiff = faultedRun.writes.filter(
-    (w) => !cleanWriteKeys.includes(`${w.entity}:${w.field}:${w.new}`)
-  );
+  const cleanWrites = cleanRun?.writes ?? [];
+  const faultedWrites = faultedRun?.writes ?? [];
+  const writeDiff = [
+    ...multisetDiff(faultedWrites, cleanWrites, writeKey, (w) => w),
+    ...multisetDiff(cleanWrites, faultedWrites, writeKey, (w) => w),
+  ];
 
   return { alertDiff, writeDiff };
 }

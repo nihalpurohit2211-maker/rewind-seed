@@ -24,11 +24,12 @@ function canonical(value) {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return '[' + value.map(canonical).join(',') + ']';
+    return '[' + value.map((item) => (item === undefined ? 'null' : canonical(item))).join(',') + ']';
   }
   return (
     '{' +
     Object.keys(value)
+      .filter((key) => value[key] !== undefined)
       .sort()
       .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
       .join(',') +
@@ -80,6 +81,11 @@ export function ledgerToEnvelope(row) {
  * @returns {{ evidence_id: string, source_system: string, source_event_id: string, envelope: object, state: string, inserted: boolean }}
  */
 export function ingestEvidence(db, { source_system, source_event_id, envelope, state }) {
+  if (state !== undefined && !isValidState(state)) {
+    const error = new Error(`evidence: invalid state "${state}"`);
+    error.code = 'INVALID_EVIDENCE_STATE';
+    throw error;
+  }
   const evidence_id = evidenceId(source_system, source_event_id);
   const existing = db
     .prepare('SELECT state FROM evidence_items WHERE id = ?')
@@ -93,7 +99,7 @@ export function ingestEvidence(db, { source_system, source_event_id, envelope, s
     return { evidence_id, source_system, source_event_id, envelope: env, state: existing.state, inserted: false };
   }
 
-  const finalState = state && isValidState(state) ? state : 'observed';
+  const finalState = state ?? 'observed';
   const now = new Date().toISOString();
   db.prepare(
     `INSERT INTO evidence_items (id, source_system, source_event_id, envelope, state, received_at)

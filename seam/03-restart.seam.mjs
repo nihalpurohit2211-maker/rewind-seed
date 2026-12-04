@@ -18,6 +18,9 @@ import {
   cleanup,
   ADMIN,
 } from './harness.mjs';
+import { migrations } from '../migrations/index.js';
+
+const expectedSchema = migrations.at(-1).id;
 
 async function call(h, name, args = {}) {
   const res = await tool(h, name, args, { bearer: ADMIN });
@@ -50,7 +53,7 @@ test('S3.1: graceful restart preserves the whole world', async () => {
     assert.equal(healthBefore.ledger.head_hash.length, 64);
     assert.equal(healthBefore.ledger.intact, true);
     assert.equal(healthBefore.db.journal_mode, 'wal');
-    assert.equal(healthBefore.schema_version, 5);
+    assert.equal(healthBefore.schema_version, expectedSchema);
 
     const logBefore = (await call(h, 'get_action_log')).entries;
     assert.equal(logBefore.length, 32);

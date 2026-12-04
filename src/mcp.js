@@ -35,6 +35,7 @@ import {
 import pkg from '../package.json' with { type: 'json' };
 import { ALLOWED_HOSTS, ALLOWED_ORIGINS } from './config.js';
 import { tools, WRITE_TOOLS } from './tools.js';
+import { simulationContext } from './engine/simulate.js';
 import { toZod } from './schema-bridge.js';
 import { log } from './log.js';
 import { authenticatePrincipal } from './principals.js';
@@ -44,6 +45,7 @@ import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
 import { renderConsole, renderApi, CONSOLE_HEADERS } from './console.js';
+import { FIXTURE_TOKENS } from './seed.js';
 import { generateCheckpoints } from '../scripts/integrity-checkpoints.mjs';
 
 export const DEFAULT_PROTOCOL = '2026-07-28';
@@ -208,6 +210,17 @@ function lastDataFrame(text) {
   return '';
 }
 
+function allDataFrames(text) {
+  const frames = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('data:')) {
+      const data = line.slice('data:'.length).replace(/^ /, '');
+      if (data) frames.push(data);
+    }
+  }
+  return frames;
+}
+
 async function pipeResponse(res, response, protocol, extra = {}) {
   const contentType = response.headers.get('content-type') || '';
 
@@ -268,6 +281,7 @@ const TOOL_ROLES = new Map([
   ['mark_effect_resolved', new Set(['operator', 'admin'])],
   ['escalate_incident', new Set(['operator', 'admin'])],
   ['block_action_class', new Set(['operator', 'admin'])],
+  ['simulate_plan', new Set(['operator', 'approver', 'admin'])],
 ]);
 
 // Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).
@@ -302,6 +316,8 @@ const DEMO_OPERATOR_TOOLS = new Set([
   'rollback_agent',
   'run_scenario',
   'reset_demo_data',
+  'simulate_plan',
+  'reconcile_world',
 ]);
 
 // Tools that map to demo-approver in open mode.
@@ -336,7 +352,7 @@ function authorize(req, pathSecret, config, db, messages) {
       if (message.method !== 'tools/call') continue;
 
       const toolName = message.params?.name;
-      if (!WRITE_TOOLS.has(toolName)) continue;
+      if (!WRITE_TOOLS.has(toolName) && toolName !== 'simulate_plan') continue;
 
       const principal = demoPrincipalForTool(toolName);
       if (principal) {
@@ -473,6 +489,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       const html = renderLanding(db, config);
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
+        ...CONSOLE_HEADERS,
         'MCP-Protocol-Version': protocol,
       });
       res.end(html);
@@ -489,6 +506,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       const html = renderProof(db, config);
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
+        ...CONSOLE_HEADERS,
         'MCP-Protocol-Version': protocol,
       });
       res.end(html);
@@ -509,7 +527,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         res.end(JSON.stringify({ status: 'error', error: 'CHECKPOINT_KEY not set' }));
         return;
       }
-      const result = await generateCheckpoints(dbPath, key);
+      const result = await generateCheckpoints(config.dbPath, key);
       res.writeHead(200, {
         'content-type': 'application/json',
         'MCP-Protocol-Version': protocol,
@@ -526,14 +544,19 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   // Read-only JSON API (DSH-01): same read model as the console pages, same
   // auth as MCP (open in the demo profile, bearer tokens in prod/lab).
   if (req.method === 'GET' && (pathname === '/api' || pathname.startsWith('/api/'))) {
-    const query = Object.fromEntries(url.searchParams);
-    const page = renderApi(pathname, db, config, query, req.headers.authorization);
-    res.writeHead(page.status, {
-      'content-type': page.contentType,
-      ...CONSOLE_HEADERS,
-      'MCP-Protocol-Version': protocol,
-    });
-    res.end(page.body);
+    try {
+      const query = Object.fromEntries(url.searchParams);
+      const page = renderApi(pathname, db, config, query, req.headers.authorization);
+      res.writeHead(page.status, {
+        'content-type': page.contentType,
+        ...CONSOLE_HEADERS,
+        'MCP-Protocol-Version': protocol,
+      });
+      res.end(page.body);
+    } catch (err) {
+      log('error', 'api.error', { message: err.message });
+      sendJson(res, 500, { status: 'error', error: 'internal_error' }, protocol);
+    }
     return;
   }
 
@@ -694,22 +717,42 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
 
   const started = Date.now();
   const logPath = secret ? '/mcp/[redacted]' : pathname;
-  const isToolsCall = method === 'tools/call' && toolName !== undefined;
-  const isToolCall = isToolsCall && WRITE_TOOLS.has(toolName);
+  const items = batch ? message : [message];
+  const toolCalls = items.filter(
+    (m) => m && typeof m === 'object' && !Array.isArray(m) && m.method === 'tools/call' && m.params?.name !== undefined
+  );
+  const writeToolCalls = toolCalls.filter((m) => WRITE_TOOLS.has(m.params.name));
+  const isToolsCall = toolCalls.length > 0;
+  const isToolCall = writeToolCalls.length > 0;
   const firstSeq = isToolCall ? headSeq(db) : null;
 
+  const hasPath = typeof secret === 'string' && secret.length > 0 && pathTokenAllowed();
+  const simToken =
+    bearer !== undefined
+      ? bearer
+      : hasPath
+      ? secret
+      : config.authMode === 'open'
+      ? FIXTURE_TOKENS['AG-SEED']
+      : undefined;
+
   try {
-    const response = await handler.fetch(
-      new Request(`http://127.0.0.1${pathname}`, {
-        method: 'POST',
-        headers: forwardHeaders(req, method),
-        body: raw,
-      })
+    // Bind the resolved actor token (bearer, capability URL pathSecret, or
+    // open-mode demo token) into the request-scoped simulation context so
+    // simulate_plan runs the preview as the caller.
+    const response = await simulationContext.run(simToken, () =>
+      handler.fetch(
+        new Request(`http://127.0.0.1${pathname}`, {
+          method: 'POST',
+          headers: forwardHeaders(req, method),
+          body: raw,
+        })
+      )
     );
 
     log('info', 'mcp.call', {
-      method,
-      tool: toolName,
+      method: batch ? 'batch' : method,
+      tool: batch ? toolCalls.map((m) => m.params.name).join(',') || undefined : toolName,
       ms: Date.now() - started,
       ok: response.ok,
       path: logPath,
@@ -718,17 +761,22 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
 
     if (isToolCall) {
       const lastSeq = headSeq(db);
-      db.prepare(
+      const ts = new Date().toISOString();
+      const insertReqLog = db.prepare(
         `INSERT INTO request_log (request_id, principal_id, tool, first_seq, last_seq, ts)
          VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(
-        requestId,
-        principal ? principal.id : null,
-        toolName,
-        firstSeq,
-        lastSeq,
-        new Date().toISOString()
       );
+      for (let i = 0; i < writeToolCalls.length; i += 1) {
+        const entryId = i === 0 ? requestId : `${requestId}:${i}`;
+        insertReqLog.run(
+          entryId,
+          principal ? principal.id : null,
+          writeToolCalls[i].params.name,
+          firstSeq,
+          lastSeq,
+          ts
+        );
+      }
     }
     const contentType = response.headers.get('content-type') || '';
     const jsonResult = (body) => {
@@ -738,14 +786,21 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         return null;
       }
     };
-    const emit = (parsed) => {
-      if (parsed && parsed.result && !parsed.error) {
-        parsed.result._meta = { request_id: requestId };
+    const attachMeta = (item) => {
+      if (item && item.result && !item.error) {
+        item.result._meta = { request_id: requestId };
         // Open hackathon mode warning (SEED Rules 1-6): record that this
         // response was generated without caller authentication.
         if (auth.openHackathonMode) {
-          parsed.result.warnings = ['open_hackathon_mode'];
+          item.result.warnings = ['open_hackathon_mode'];
         }
+      }
+    };
+    const emit = (parsed) => {
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) attachMeta(item);
+      } else {
+        attachMeta(parsed);
       }
       res.writeHead(response.status, {
         'content-type': 'application/json',
@@ -763,11 +818,16 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       return;
     }
     if (isToolsCall && contentType.includes('event-stream')) {
-      // The SDK legacy leg answers SSE; unwrap the data frame, inject _meta,
+      // The SDK legacy leg answers SSE; unwrap the data frame(s), inject _meta,
       // and respond as plain JSON.
       const text = await response.text();
-      const frame = lastDataFrame(text);
-      emit(jsonResult(frame));
+      if (batch) {
+        const frames = allDataFrames(text).map(jsonResult).filter(Boolean);
+        emit(frames.length === 1 && !Array.isArray(frames[0]) ? frames : frames);
+      } else {
+        const frame = lastDataFrame(text);
+        emit(jsonResult(frame));
+      }
       return;
     }
 

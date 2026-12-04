@@ -149,16 +149,22 @@ export function evaluateWrite(db, { seq, entity, field, agent_id }) {
 
     if (!outcome.pass) {
       let alertId;
+      let firstBadSeq = seq;
       if (existing) {
-        // The pair already has a row (open or previously closed): reopen and
-        // refresh it in place. Never insert a second row for the same pair.
         alertId = existing.id;
-        db.prepare(
-          `UPDATE alerts
-              SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
-            WHERE id = ?`
-        ).run(seq, openedAt, rule.field, alertId);
-        changes.push({ action: 'reopened', id: alertId, rule_id: rule.id });
+        if (existing.status === 'open') {
+          // Preserve the original first_bad_seq while the alert stays open (F5).
+          firstBadSeq = existing.first_bad_seq;
+        } else {
+          // The pair already has a previously closed row: reopen and refresh it
+          // in place. Never insert a second row for the same pair.
+          db.prepare(
+            `UPDATE alerts
+                SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
+              WHERE id = ?`
+          ).run(seq, openedAt, rule.field, alertId);
+          changes.push({ action: 'reopened', id: alertId, rule_id: rule.id });
+        }
       } else {
         alertId = nextAlertId(db);
         db.prepare(
@@ -171,7 +177,7 @@ export function evaluateWrite(db, { seq, entity, field, agent_id }) {
       // Every open alert has an incident (INC-01). The helper is idempotent, so
       // this is a no-op while the alert stays open and creates a linked child
       // when a resolved alert fails again.
-      ensureIncidentForAlert(db, { alertId, firstBadSeq: seq, at: openedAt });
+      ensureIncidentForAlert(db, { alertId, firstBadSeq, at: openedAt });
       continue;
     }
 
@@ -220,15 +226,19 @@ export function reconcileWorld(db, { actor, at } = {}) {
       // (INC-01), so a scan can never leave an open alert with no incident.
       const existing = findAlert(db, rule.id, entity);
       if (!outcome.pass) {
-        const firstBadSeq = seqFor(db, entity, rule.field);
+        let firstBadSeq = seqFor(db, entity, rule.field);
         let alertId;
         if (existing) {
           alertId = existing.id;
-          db.prepare(
-            `UPDATE alerts
-                SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
-              WHERE id = ?`
-          ).run(firstBadSeq, now, rule.field, alertId);
+          if (existing.status === 'open') {
+            firstBadSeq = existing.first_bad_seq;
+          } else {
+            db.prepare(
+              `UPDATE alerts
+                  SET status = 'open', first_bad_seq = ?, opened_at = ?, field = ?
+                WHERE id = ?`
+            ).run(firstBadSeq, now, rule.field, alertId);
+          }
         } else {
           alertId = nextAlertId(db);
           db.prepare(

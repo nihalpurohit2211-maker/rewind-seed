@@ -58,9 +58,25 @@ export function verifyIncident(db, incidentId, options = {}) {
         : 'ledger chain skipped (too large)',
   });
 
-  // 2. Invariants: re-evaluate every rule against the current state.
-  const [entity, field] = incident.repaired_field ? incident.repaired_field.split('.') : [null, null];
-  const targetEntity = entity || 'INV-1042';
+  // 2. Target existence & invariants: resolve entity and field from alerts via
+  //    incident.alert_id (falling back to repaired_field.split('.') only if it
+  //    contains '.'). Fail verification if the target invoice row does not exist.
+  const alert = incident.alert_id
+    ? db.prepare('SELECT entity, field FROM alerts WHERE id = ?').get(incident.alert_id)
+    : null;
+  const hasDot = incident.repaired_field && incident.repaired_field.includes('.');
+  const [dotEntity, dotField] = hasDot ? incident.repaired_field.split('.') : [null, null];
+  const targetEntity = alert?.entity || dotEntity || 'INV-1042';
+  const targetField = alert?.field || dotField || incident.repaired_field || null;
+
+  const targetInvoice = db.prepare('SELECT id FROM invoices WHERE id = ?').get(targetEntity);
+  const targetExists = Boolean(targetInvoice);
+  checks.push({
+    name: 'target_exists',
+    pass: targetExists,
+    reason: targetExists ? `invoice ${targetEntity} exists` : `invoice ${targetEntity} not found`,
+  });
+
   let rulesPassing = 0;
   let rulesTotal = 0;
   for (const rule of rules) {
@@ -93,13 +109,13 @@ export function verifyIncident(db, incidentId, options = {}) {
   //    later write after the repair seq. Later writes are expected; we record
   //    their count as evidence that they exist and are intact.
   let laterWritesPreserved = true;
-  if (incident.repaired_seq) {
+  if (incident.repaired_seq && targetField) {
     const later = db
       .prepare(
         `SELECT COUNT(*) AS n FROM ledger
          WHERE entity = ? AND field = ? AND seq > ?`
       )
-      .get(targetEntity, field, incident.repaired_seq);
+      .get(targetEntity, targetField, incident.repaired_seq);
     checks.push({
       name: 'later_writes_preserved',
       pass: true,
@@ -119,7 +135,7 @@ export function verifyIncident(db, incidentId, options = {}) {
 
   // Derive outcome (VER-02).
   let outcome;
-  if (chain.intact !== true) {
+  if (chain.intact !== true || !targetExists) {
     outcome = 'failed';
   } else if (!allRulesPass) {
     outcome = 'partially_verified';

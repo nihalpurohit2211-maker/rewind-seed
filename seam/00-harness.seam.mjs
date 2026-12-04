@@ -1,14 +1,7 @@
-// ---------------------------------------------------------------------------
-// 00-harness (P3.1) — the harness smoke test
-//
-// One test: the real server comes up on a fresh database, answers /health and
-// tools/list with no prior initialize, and stops gracefully (the Windows path
-// is POST /__shutdown behind stop(h, 'SIGTERM')).
-// ---------------------------------------------------------------------------
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { start, stop, cleanup, rpc } from './harness.mjs';
+import contract from '../GOLDEN/tools-list.json' with { type: 'json' };
 
 test('harness: health, tools/list without initialize, graceful stop', async () => {
   const h = await start();
@@ -21,7 +14,17 @@ test('harness: health, tools/list without initialize, graceful stop', async () =
     assert.equal(list.status, 200);
     const tools = list.result?.tools;
     assert.ok(Array.isArray(tools), 'tools/list returned no tools array');
-    assert.equal(tools.length, 9);
+    // The surface matches the checked-in tool contract and the nine legacy
+    // tools are preserved.
+    assert.equal(
+      tools.length,
+      contract.count,
+      `tool count matches the checked-in contract (${contract.count})`
+    );
+    const names = new Set(tools.map((t) => t.name));
+    for (const frozen of contract.frozen_tools) {
+      assert.ok(names.has(frozen), `legacy tool ${frozen} is missing from the MCP surface`);
+    }
     for (const t of tools) {
       assert.ok(t.name, `tool ${JSON.stringify(t)} has no name`);
       assert.ok(t.description, `tool ${t.name} has no description`);

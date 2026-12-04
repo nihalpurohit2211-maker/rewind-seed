@@ -65,6 +65,17 @@ export function blockActionClass(db, {
 // isBlocked
 // ---------------------------------------------------------------------------
 
+function findActiveBlock(db, whereClause, params, now) {
+  return db
+    .prepare(
+      `SELECT * FROM block_action_classes
+       WHERE ${whereClause}
+       AND (expires_at IS NULL OR expires_at > ?)
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get(...params, now);
+}
+
 /**
  * Check whether a write is blocked by an active block_action_class.
  *
@@ -73,31 +84,15 @@ export function blockActionClass(db, {
  * @returns {{ blocked: boolean, block?: { id, mode, reason } }}
  */
 export function isBlocked(db, { action_class, entity, field }) {
-  // Most specific match first: exact entity+field+class, then class-only.
-  const row = db
-    .prepare(
-      `SELECT * FROM block_action_classes
-       WHERE action_class = ? AND entity = ? AND field = ?
-       AND (expires_at IS NULL OR expires_at > ?)
-       ORDER BY created_at DESC LIMIT 1`
-    )
-    .get(action_class, entity, field, new Date().toISOString());
+  const now = new Date().toISOString();
+  // Most specific match first: exact entity+field+class, then entity-only, then class-only.
+  const row =
+    findActiveBlock(db, 'action_class = ? AND entity = ? AND field = ?', [action_class, entity, field], now) ||
+    findActiveBlock(db, 'action_class = ? AND entity = ? AND field IS NULL', [action_class, entity], now) ||
+    findActiveBlock(db, 'action_class = ? AND entity IS NULL AND field IS NULL', [action_class], now);
 
   if (row) {
     return { blocked: true, block: { id: row.id, mode: row.mode, reason: row.reason } };
-  }
-
-  const classRow = db
-    .prepare(
-      `SELECT * FROM block_action_classes
-       WHERE action_class = ? AND entity IS NULL AND field IS NULL
-       AND (expires_at IS NULL OR expires_at > ?)
-       ORDER BY created_at DESC LIMIT 1`
-    )
-    .get(action_class, new Date().toISOString());
-
-  if (classRow) {
-    return { blocked: true, block: { id: classRow.id, mode: classRow.mode, reason: classRow.reason } };
   }
 
   return { blocked: false };

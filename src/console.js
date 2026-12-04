@@ -1162,9 +1162,10 @@ function sidebar(activePage, config, health) {
 }
 
 function layout(options) {
-  const { page, activePage, title, subtitle, body, config, health, actions } = options;
+  const { page, activePage, title, subtitle, body, config, health, actions, refreshHref } = options;
   const headActions = actions ? '<div class="page-actions">' + actions + '</div>' : '';
   const sub = subtitle ? '<p>' + esc(subtitle) + '</p>' : '';
+  const refreshUrl = refreshHref || '/console';
   return [
     '<!doctype html>',
     '<html lang="en">',
@@ -1183,7 +1184,7 @@ function layout(options) {
     '<div class="topbar-right">',
     '<span class="topbar-profile">' + esc(config?.profile ?? 'dev') + '</span>',
     '<span class="mono topbar-time" title="Rendered on the server at this instant; reload for a fresh read">read ' + esc(fmtTime(new Date().toISOString())) + '</span>',
-    '<a class="btn btn-sm" href="/console">Refresh</a>',
+    '<a class="btn btn-sm" href="' + attr(refreshUrl) + '">Refresh</a>',
     '</div>',
     '</header>',
     '<main class="content" id="main">',
@@ -1212,8 +1213,48 @@ function demoBanner(config) {
 // Overview
 // ---------------------------------------------------------------------------
 
+function kvList(items) {
+  return '<dl class="kv">' + items.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>';
+}
+
+function safetyTelemetry(db) {
+  let controlChain = { ok: true, count: 0, head_id: null, head_hash: null, first_bad_seq: null };
+  if (tableExists(db, 'control_events')) {
+    try {
+      const vc = verifyControlChain(db);
+      const head = rows(db, 'SELECT id, hash FROM control_events ORDER BY id DESC LIMIT 1')[0];
+      controlChain = {
+        ok: Boolean(vc.ok),
+        count: vc.count ?? 0,
+        head_id: head?.id ?? null,
+        head_hash: head?.hash ?? null,
+        first_bad_seq: vc.first_bad_seq ?? null,
+      };
+    } catch {
+      controlChain = { ok: false, count: 0, head_id: null, head_hash: null, first_bad_seq: null };
+    }
+  }
+  const blocks = tableExists(db, 'block_action_classes')
+    ? rows(db, 'SELECT id, action_class, entity, field, mode, reason, owner, created_at, expires_at FROM block_action_classes ORDER BY id DESC LIMIT 20')
+    : [];
+  const quarantinedAgents = tableExists(db, 'agents')
+    ? rows(db, "SELECT id, name, status FROM agents WHERE status != 'active' ORDER BY id")
+    : [];
+  const externalEffects = tableExists(db, 'external_effects')
+    ? rows(db, 'SELECT state, COUNT(*) AS n FROM external_effects GROUP BY state ORDER BY n DESC')
+    : [];
+  const commsQueue = tableExists(db, 'c_communications')
+    ? rows(db, 'SELECT status, kill_switch, COUNT(*) AS n FROM c_communications GROUP BY status, kill_switch ORDER BY n DESC')
+    : [];
+  const shipsQueue = tableExists(db, 'c_shipments')
+    ? rows(db, 'SELECT status, kill_switch, COUNT(*) AS n FROM c_shipments GROUP BY status, kill_switch ORDER BY n DESC')
+    : [];
+  return { controlChain, blocks, quarantinedAgents, externalEffects, commsQueue, shipsQueue };
+}
+
 function pageOverview(db, config) {
   const health = systemHealth(db, config, { deep: true });
+  const tech = safetyTelemetry(db);
   const incidentStates = rows(
     db,
     "SELECT COALESCE(state, 'open') AS state, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY 2 DESC"
@@ -1400,6 +1441,30 @@ function pageOverview(db, config) {
     card('Invariants', invariantDonut + chartLegend(invariantItems), {
       subtitle: passing + '/' + (passing + failing.length) + ' passing · evaluated on ' + (health.entity ?? '—'),
     }),
+    '</div>',
+    '<div class="grid grid-2">',
+    card(
+      'Dual chain & engine telemetry',
+      kvList([
+        ['Ledger chain head', 'seq #' + health.ledger.head_seq + ' · ' + shortHash(health.ledger.head_hash) + ' (' + (health.ledger.intact === true ? 'intact' : health.ledger.intact === false ? 'broken' : 'unchecked') + ')'],
+        ['Control chain head', (tech.controlChain.head_id ? '#' + tech.controlChain.head_id + ' · ' : '') + shortHash(tech.controlChain.head_hash) + ' (' + num(tech.controlChain.count) + ' events · ' + (tech.controlChain.ok ? 'intact' : 'broken @' + tech.controlChain.first_bad_seq) + ')'],
+        ['Process counters', 'writes_ok=' + num(health.counters?.writes_ok ?? 0) + ' · rejected=' + num(health.counters?.writes_rejected ?? 0) + ' · mcp_denied=' + num(health.counters?.mcp_denied ?? 0)],
+        ['Storage & runtime', 'schema v' + num(health.schema_version ?? 0) + ' · SQLite ' + (health.db?.journal_mode ?? 'unknown') + ' · auth=' + (health.auth?.writes ?? 'open') + ' · up ' + num(health.uptime_s ?? 0) + 's'],
+      ]),
+      { subtitle: 'cryptographic chain heads, gateway counters and runtime posture' }
+    ),
+    card(
+      'Kill-switches, blocks & external effects',
+      kvList([
+        ['Policy blocks', tech.blocks.length ? tech.blocks.map((b) => b.action_class + ':' + (b.entity ?? '*') + (b.field ? '.' + b.field : '') + ' (' + b.mode + ')').slice(0, 4).join(', ') : 'none active'],
+        ['Quarantined agents', tech.quarantinedAgents.length ? tech.quarantinedAgents.map((a) => a.id + ' [' + a.status + ']').join(', ') : 'none'],
+        ['External effects', tech.externalEffects.length ? tech.externalEffects.map((e) => e.state + '=' + num(e.n)).join(' · ') : 'none recorded'],
+        ['Commerce queues', (tech.commsQueue.length || tech.shipsQueue.length)
+          ? 'comms(' + (tech.commsQueue.map((r) => r.status + '/ks:' + r.kill_switch + '=' + r.n).join(', ') || '0') + ') · ships(' + (tech.shipsQueue.map((r) => r.status + '/ks:' + r.kill_switch + '=' + r.n).join(', ') || '0') + ')'
+          : 'no queued dispatches'],
+      ]),
+      { subtitle: 'pre-dispatch kill switches, agent containment and external-effect state' }
+    ),
     '</div>',
     card(
       'Invariant checks',
@@ -3156,6 +3221,16 @@ function pageActivity(db, config, query) {
       )
     : rows(db, 'SELECT * FROM control_events ORDER BY id DESC LIMIT 100');
 
+  const requestLogList = tableExists(db, 'request_log')
+    ? (q
+        ? rows(
+            db,
+            'SELECT * FROM request_log WHERE request_id LIKE ? OR principal_id LIKE ? OR tool LIKE ? ORDER BY id DESC LIMIT 50',
+            [like, like, like]
+          )
+        : rows(db, 'SELECT * FROM request_log ORDER BY id DESC LIMIT 50'))
+    : [];
+
   const filters =
     '<form class="filters" method="get" action="/console/activity">' +
     '<div class="field"><label for="a-q">Search</label><input class="input" id="a-q" name="q" value="' + attr(q) + '" placeholder="entity, agent, tool, event"></div>' +
@@ -3229,8 +3304,8 @@ function pageActivity(db, config, query) {
     kpi('Ledger rows', num(health.ledger.rows), 'append-only, chained', { tone: 'info' }),
     kpi('Control events', num(controlList.length), 'decisions and plans', { tone: 'info' }),
     kpi('Agents writing', num(agentCounts.length), agentCounts[0] ? agentCounts[0].label + ' writes most' : 'none yet', { tone: 'ok' }),
-    kpi('Chain', health.ledger.intact === false ? 'broken' : 'intact', 'head #' + health.ledger.head_seq, {
-      tone: health.ledger.intact === false ? 'bad' : 'ok',
+    kpi('Chain', health.ledger.intact === true ? 'intact' : health.ledger.intact === false ? 'broken' : 'unchecked', 'head #' + health.ledger.head_seq, {
+      tone: health.ledger.intact === true ? 'ok' : health.ledger.intact === false ? 'bad' : 'warn',
     }),
     '</div>',
     '<div class="grid grid-2">',
@@ -3263,8 +3338,30 @@ function pageActivity(db, config, query) {
     filters,
     card('Ledger', ledgerTable, {
       subtitle: 'append-only · ' + num(health.ledger.rows) + ' rows · head #' + health.ledger.head_seq,
-      actions: '<a class="btn btn-sm" href="/console/activity?format=json">Export JSON</a>',
+      actions: '<a class="btn btn-sm" href="/console/activity?format=json' + (q ? '&amp;q=' + encodeURIComponent(q) : '') + '">Export JSON</a>',
     }),
+    card(
+      'Request & correlation log',
+      table(
+        [
+          { label: 'When', key: 'ts', render: (r) => '<span class="nowrap">' + esc(fmtTime(r.ts)) + '</span>' },
+          { label: 'Request ID', key: 'request_id', render: (r) => '<span class="mono">' + esc(r.request_id) + '</span>' },
+          { label: 'Principal', key: 'principal_id', render: (r) => '<span class="mono">' + esc(r.principal_id ?? '—') + '</span>' },
+          { label: 'Tool', key: 'tool', render: (r) => '<span class="mono">' + esc(r.tool) + '</span>' },
+          {
+            label: 'Seq range',
+            key: 'first_seq',
+            render: (r) =>
+              r.first_seq != null
+                ? '<span class="mono">#' + esc(r.first_seq) + (r.last_seq != null && r.last_seq !== r.first_seq ? '–#' + esc(r.last_seq) : '') + '</span>'
+                : '—',
+          },
+        ],
+        requestLogList,
+        { emptyTitle: 'No correlated requests', emptyDetail: q ? 'Nothing matches "' + q + '".' : 'Write tool calls appear here with their request_id and seq range.' }
+      ),
+      { subtitle: 'maps each MCP write call and principal to its ledger seq range' }
+    ),
     card(
       'Control plane',
       table(
@@ -3710,16 +3807,57 @@ function apiIncident(db, incidentId) {
  * @returns {{ status: number, contentType: string, body: string }}
  */
 export function renderApi(pathname, db, config, query = {}, authorization = undefined) {
-  const auth = apiPrincipal(db, config, authorization);
-  if (!auth.ok) return jsonPage(401, { ok: false, error: auth.error });
-
-  const rest = pathname.replace(/^\/api/, '').replace(/^\/+|\/+$/g, '');
-  const segments = rest ? rest.split('/') : [];
-  const head = segments[0] ?? '';
-
   try {
+    const auth = apiPrincipal(db, config, authorization);
+    if (!auth.ok) return jsonPage(401, { ok: false, error: auth.error });
+
+    const rest = pathname.replace(/^\/api/, '').replace(/^\/+|\/+$/g, '');
+    const segments = rest ? rest.split('/') : [];
+    const head = segments[0] ?? '';
+
     if (head === '' || head === 'overview') {
       return jsonPage(200, { ok: true, data: apiOverview(db, config) });
+    }
+    if (head === 'safety') {
+      const health = systemHealth(db, config, { deep: true });
+      const tech = safetyTelemetry(db);
+      return jsonPage(200, {
+        ok: true,
+        data: {
+          ledger: health.ledger,
+          control_chain: tech.controlChain,
+          counters: health.counters,
+          schema_version: health.schema_version,
+          journal_mode: health.db?.journal_mode ?? null,
+          blocks: tech.blocks,
+          quarantined_agents: tech.quarantinedAgents,
+          external_effects: tech.externalEffects,
+          commerce_queues: {
+            communications: tech.commsQueue,
+            shipments: tech.shipsQueue,
+          },
+        },
+      });
+    }
+    if (head === 'activity') {
+      const q = String(query.q ?? '').trim();
+      const like = '%' + q + '%';
+      const limit = Math.min(Math.max(Number(query.limit ?? 100) || 100, 1), 500);
+      const ledgerRows = q
+        ? rows(db, 'SELECT * FROM ledger WHERE entity LIKE ? OR field LIKE ? OR agent_id LIKE ? OR tool LIKE ? ORDER BY seq DESC LIMIT ?', [like, like, like, like, limit])
+        : rows(db, 'SELECT * FROM ledger ORDER BY seq DESC LIMIT ?', [limit]);
+      const controlRows = q
+        ? rows(db, 'SELECT * FROM control_events WHERE event_type LIKE ? OR actor LIKE ? OR ref_id LIKE ? OR payload LIKE ? ORDER BY id DESC LIMIT ?', [like, like, like, like, limit])
+        : rows(db, 'SELECT * FROM control_events ORDER BY id DESC LIMIT ?', [limit]);
+      const reqRows = tableExists(db, 'request_log')
+        ? (q
+            ? rows(db, 'SELECT * FROM request_log WHERE request_id LIKE ? OR principal_id LIKE ? OR tool LIKE ? ORDER BY id DESC LIMIT ?', [like, like, like, limit])
+            : rows(db, 'SELECT * FROM request_log ORDER BY id DESC LIMIT ?', [limit]))
+        : [];
+      return jsonPage(200, {
+        ok: true,
+        data: { ledger: ledgerRows, control_events: controlRows, request_log: reqRows },
+      });
     }
     if (head === 'incidents' && segments[1]) {
       const data = apiIncident(db, decodeURIComponent(segments[1]));
@@ -3794,7 +3932,7 @@ export function renderConsole(pathname, db, config, query = {}) {
       page: 'Not found',
       activePage: '',
       title: 'Page not found',
-      subtitle: 'No console page matches /console/' + esc(segments.join('/')) + '.',
+      subtitle: 'No console page matches /console/' + segments.join('/') + '.',
       body:
         '<div class="card"><div class="card-body">' +
         emptyState('Nothing at this address', 'The console has a fixed set of read-only pages.', '<a class="btn" href="/console">Back to overview</a>') +

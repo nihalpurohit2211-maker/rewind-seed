@@ -68,4 +68,4 @@ Tool call:
 tools/list {}
 ```
 
-Say: "Three limits to remember: the payment is never rewritten; attribution names the first bad write, not intent; the ledger is tamper-evident, not tamper-proof. Nine tools, one URL."
+Say: "Three limits to remember: the payment is never rewritten; attribution names the first bad write, not intent; the ledger is tamper-evident, not tamper-proof. 25 tools, one URL."

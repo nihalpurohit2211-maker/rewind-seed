@@ -116,11 +116,19 @@ function faultKey(alertId, firstBadSeq) {
   return `${alertId}:${firstBadSeq}`;
 }
 
-let reopenCounter = 0;
-
-function nextReopenId(alertId) {
-  reopenCounter += 1;
-  return `INC-${alertId}-reopen-${reopenCounter}`;
+function nextReopenId(db, alertId) {
+  const prefix = `INC-${alertId}-reopen-`;
+  const rows = db
+    .prepare('SELECT id FROM incidents WHERE id LIKE ?')
+    .all(`${prefix}%`);
+  let max = 0;
+  for (const row of rows) {
+    const suffix = Number.parseInt(row.id.slice(prefix.length), 10);
+    if (Number.isInteger(suffix) && suffix > max) {
+      max = suffix;
+    }
+  }
+  return `${prefix}${max + 1}`;
 }
 
 function insertIncident(db, {
@@ -285,7 +293,7 @@ export function transitionIncident(db, incidentId, event, options = {}) {
       actorRole: options.actorRole || 'system',
       at: now,
       parentIncidentId: incidentId,
-      id: nextReopenId(incident.alert_id),
+      id: nextReopenId(db, incident.alert_id),
     });
     db.prepare(
       'UPDATE incidents SET state = ?, closed_at = ? WHERE id = ?'

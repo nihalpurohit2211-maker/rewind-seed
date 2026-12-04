@@ -20,8 +20,8 @@ function now(at) {
   return at || new Date().toISOString();
 }
 
-function expiresAt(at) {
-  return new Date(Date.parse(now(at)) + TTL_MS).toISOString();
+function expiresAt(at, ttlMs = TTL_MS) {
+  return new Date(Date.parse(now(at)) + ttlMs).toISOString();
 }
 
 function planIdFor(incidentId) {
@@ -53,7 +53,7 @@ export function storePlan(db, { plan, proposer, at, ttlMs = TTL_MS }) {
   const planWithHash = { ...base, plan_hash: planHashValue };
   const planJson = JSON.stringify(planWithHash);
   const createdAt = now(at);
-  const expires = expiresAt(at);
+  const expires = expiresAt(at, ttlMs);
 
   db.prepare(
     `INSERT INTO repair_plans
@@ -116,51 +116,55 @@ export function getPlan(db, planId) {
  * @returns {{ planId: string, plan_hash: string, decision: string, approver: string, at: string }}
  */
 export function approvePlan(db, { planId, plan_hash: planHash, approver, approverRole, at }) {
-  const plan = getPlan(db, planId);
-  if (!plan) {
-    const error = new Error(`approve_plan: unknown plan "${planId}"`);
-    error.code = 'UNKNOWN_PLAN';
-    throw error;
-  }
-  if (plan.status !== 'proposed') {
-    const error = new Error(
-      `approve_plan: plan "${planId}" is ${plan.status}, not proposed`
-    );
-    error.code = 'PLAN_NOT_PROPOSED';
-    throw error;
-  }
-  if (planHash !== undefined && planHash !== plan.plan_hash) {
-    const error = new Error(
-      `approve_plan: plan hash does not match stored plan "${planId}"`
-    );
-    error.code = 'PLAN_HASH_MISMATCH';
-    throw error;
-  }
-  if (approver === plan.proposer) {
-    const error = new Error(
-      `approve_plan: approver "${approver}" is the proposer; approver must be distinct`
-    );
-    error.code = 'APPROVER_IS_PROPOSER';
-    throw error;
-  }
-  const nowMs = Date.parse(now(at));
-  if (nowMs > Date.parse(plan.expires_at)) {
-    const error = new Error(
-      `approve_plan: plan "${planId}" is stale (expired at ${plan.expires_at})`
-    );
-    error.code = 'STALE_PLAN';
-    throw error;
-  }
-
-  const id = nextApprovalId();
-  const decidedAt = now(at);
-
-  // Approval writes the approval row, the control event and the incident
-  // transition. They must commit together: a rejected transition (for example
-  // an incident that is not awaiting_approval) used to leave the plan marked
-  // approved with no state change, which then made propose_plan collide on the
-  // primary key and the whole recovery flow unrecoverable.
+  // Approval reads, validates, resets any stale incident approval state, and
+  // writes the approval row, control event, and incident transition in one
+  // immediate transaction so concurrent calls cannot race.
   return db.transaction(() => {
+    const plan = getPlan(db, planId);
+    if (!plan) {
+      const error = new Error(`approve_plan: unknown plan "${planId}"`);
+      error.code = 'UNKNOWN_PLAN';
+      throw error;
+    }
+    if (plan.status !== 'proposed') {
+      const error = new Error(
+        `approve_plan: plan "${planId}" is ${plan.status}, not proposed`
+      );
+      error.code = 'PLAN_NOT_PROPOSED';
+      throw error;
+    }
+    if (planHash !== undefined && planHash !== plan.plan_hash) {
+      const error = new Error(
+        `approve_plan: plan hash does not match stored plan "${planId}"`
+      );
+      error.code = 'PLAN_HASH_MISMATCH';
+      throw error;
+    }
+    if (approver === plan.proposer) {
+      const error = new Error(
+        `approve_plan: approver "${approver}" is the proposer; approver must be distinct`
+      );
+      error.code = 'APPROVER_IS_PROPOSER';
+      throw error;
+    }
+    const decidedAt = now(at);
+    const nowMs = Date.parse(decidedAt);
+    if (nowMs > Date.parse(plan.expires_at)) {
+      const error = new Error(
+        `approve_plan: plan "${planId}" is stale (expired at ${plan.expires_at})`
+      );
+      error.code = 'STALE_PLAN';
+      throw error;
+    }
+
+    // Validation has passed, so it is now safe to reset incident state for the
+    // "left behind" case (an approved incident whose plan was never approved).
+    // A rejected approval never reaches this point, so it cannot change incident
+    // state or invalidate an existing approval.
+    resetIncidentApprovalIfNeeded(db, planId);
+
+    const id = nextApprovalId();
+
     db.prepare(
       `INSERT INTO approvals
          (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
@@ -206,7 +210,7 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
       approver,
       at: decidedAt,
     };
-  })();
+  }).immediate();
 }
 
 // ---------------------------------------------------------------------------
@@ -311,30 +315,52 @@ export function rejectPlan(db, { planId, approver, approverRole, comment, at }) 
  * @returns {{ planId: string, plan_hash: string, expiresAt: string }}
  */
 export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
-  const plan = getPlan(db, planId);
-  if (!plan) {
-    const error = new Error(`revise_plan: unknown plan "${planId}"`);
-    error.code = 'UNKNOWN_PLAN';
-    throw error;
-  }
-  supersedePlan(db, planId);
-  // Drop the old plan_id so storePlan mints a fresh id for the revision.
-  const revised = { ...revisedPlan };
-  delete revised.plan_id;
-  return storePlan(db, { plan: revised, proposer, at });
+  return db.transaction(() => {
+    const plan = getPlan(db, planId);
+    if (!plan) {
+      const error = new Error(`revise_plan: unknown plan "${planId}"`);
+      error.code = 'UNKNOWN_PLAN';
+      throw error;
+    }
+    if (!['proposed', 'approved'].includes(plan.status)) {
+      const error = new Error(
+        `revise_plan: plan "${planId}" is ${plan.status}, cannot be revised`
+      );
+      error.code = 'PLAN_NOT_REVISABLE';
+      throw error;
+    }
+    if (!revisedPlan || revisedPlan.incident_id !== plan.incident_id) {
+      const error = new Error(
+        `revise_plan: revisedPlan.incident_id "${revisedPlan?.incident_id}" does not match plan.incident_id "${plan.incident_id}"`
+      );
+      error.code = 'INCIDENT_MISMATCH';
+      throw error;
+    }
+    supersedePlan(db, planId);
+    // Drop the old plan_id so storePlan mints a fresh id for the revision.
+    const revised = { ...revisedPlan };
+    delete revised.plan_id;
+    return storePlan(db, { plan: revised, proposer, at });
+  }).immediate();
 }
 
 // Mark a plan superseded, e.g. when it is re-planned against a newer world.
-// If the incident was left in an advanced state (approved or later) by a
-// partial approval of the old plan, reset it to 'planned' so a new
-// approval cycle can run for the fresh plan.
+// If the incident was left in an advanced state (awaiting_approval, approved,
+// executing, verifying), return it to 'planned' so a new approval cycle can
+// run for the fresh plan.
 export function supersedePlan(db, planId) {
   const plan = getPlan(db, planId);
   if (plan) {
     const incident = db
       .prepare('SELECT id, state FROM incidents WHERE id = ?')
       .get(plan.incident_id);
-    if (incident && ['approved', 'executing', 'verifying'].includes(incident.state)) {
+    if (incident && incident.state === 'awaiting_approval') {
+      transitionIncident(db, incident.id, 'revise', {
+        actor: 'system',
+        actorRole: 'system',
+        nextStep: 're-propose',
+      });
+    } else if (incident && ['approved', 'executing', 'verifying'].includes(incident.state)) {
       db.prepare('UPDATE incidents SET state = ? WHERE id = ?').run(
         'planned',
         incident.id
@@ -363,6 +389,19 @@ export function resetIncidentApprovalIfNeeded(db, planId) {
     'awaiting_approval',
     plan.incident_id
   );
+  appendControlEvent(db, {
+    event_type: 'incident_approval_reset',
+    actor: 'system',
+    actor_role: 'system',
+    ref_type: 'incident',
+    ref_id: plan.incident_id,
+    payload: {
+      incident_id: plan.incident_id,
+      plan_id: planId,
+      from: 'approved',
+      to: 'awaiting_approval',
+    },
+  });
   return true;
 }
 

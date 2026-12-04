@@ -7,8 +7,27 @@
 
 import { write } from '../gateway.js';
 import { appendControlEvent } from '../control.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const GENESIS_HASH = '0'.repeat(64);
+
+// Request-scoped simulation actor token. The MCP transport binds the caller's
+// bearer token here for the duration of a tools/call so simulate_plan runs the
+// preview as the authenticated principal; gateway still validates permission
+// and never sees a credential from a public argument.
+const simulationContext = new AsyncLocalStorage();
+
+/**
+ * Return the bearer token bound to the current request, or undefined when no
+ * authenticated actor is in scope (for example MCP_AUTH_MODE=open with no
+ * bearer, or a direct engine call outside a request).
+ * @returns {string|undefined}
+ */
+export function getSimulationToken() {
+  return simulationContext.getStore();
+}
+
+export { simulationContext };
 
 /**
  * Simulate a write inside a transaction that always rolls back.
@@ -82,10 +101,11 @@ export function simulateWrite(db, input) {
     event_type: 'simulate_plan',
     actor: 'system',
     actor_role: 'system',
-    ref_type: 'simulation',
-    ref_id: input.tool,
+    ref_type: input.incident_id ? 'incident' : 'simulation',
+    ref_id: input.incident_id || input.tool,
     payload: {
       ok,
+      tool: input.tool,
       head_seq_unchanged: invariants.head_seq_unchanged,
       head_hash_unchanged: invariants.head_hash_unchanged,
     },

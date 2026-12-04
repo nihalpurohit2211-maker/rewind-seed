@@ -15,6 +15,9 @@ import {
   rejectPlan,
   revisePlan,
 } from '../src/engine/approvals.js';
+import tools from '../src/tools.js';
+
+const handler = (name) => tools.find((tool) => tool.name === name).handler;
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -172,4 +175,72 @@ test('approvals: revisePlan supersedes the old plan and stores a new one', async
   const current = getPlan(db, result.planId);
   assert.equal(current.status, 'proposed');
   assert.equal(current.proposer, 'AG-OPERATOR');
+});
+
+test('approvals: approve_plan through MCP approves with a matching hash [SAF-03 EXE-01]', async (t) => {
+  const { db, dir } = await fresh();
+  t.after(async () => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const ref = await storedPlan(db);
+
+  const result = handler('approve_plan')(db, {
+    plan_id: ref.planId,
+    approver: 'AG-APPROVER',
+    approver_role: 'approver',
+    plan_hash: ref.plan_hash,
+  });
+  assert.equal(result.isError, false, result.content[0].text);
+  assert.equal(result.structuredContent.decision, 'approved');
+  assert.equal(result.structuredContent.approver, 'AG-APPROVER');
+  assert.equal(result.structuredContent.plan_hash, ref.plan_hash);
+
+  assert.equal(
+    db.prepare('SELECT status FROM repair_plans WHERE plan_id = ?').get(ref.planId).status,
+    'approved'
+  );
+  assert.equal(
+    db.prepare('SELECT state FROM incidents WHERE id = ?').get('INC-A-1').state,
+    'approved'
+  );
+  const approval = db.prepare('SELECT * FROM approvals WHERE plan_id = ?').get(ref.planId);
+  assert.ok(approval);
+  assert.equal(approval.decision, 'approved');
+  assert.equal(approval.plan_hash, ref.plan_hash);
+});
+
+test('approvals: approve_plan through MCP rejects a mismatched hash and changes nothing [SAF-03 EXE-01]', async (t) => {
+  const { db, dir } = await fresh();
+  t.after(async () => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const ref = await storedPlan(db);
+
+  const planBefore = db.prepare('SELECT status FROM repair_plans WHERE plan_id = ?').get(ref.planId);
+  const incidentBefore = db.prepare('SELECT state FROM incidents WHERE id = ?').get('INC-A-1');
+  const approvalsBefore = db.prepare('SELECT COUNT(*) AS n FROM approvals WHERE plan_id = ?').get(ref.planId).n;
+  const controlBefore = db.prepare("SELECT COUNT(*) AS n FROM control_events WHERE event_type = 'approve_plan'").get().n;
+
+  const result = handler('approve_plan')(db, {
+    plan_id: ref.planId,
+    approver: 'AG-APPROVER',
+    approver_role: 'approver',
+    plan_hash: '0'.repeat(64),
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /hash does not match/);
+
+  // Everything unchanged by the rejected approval.
+  assert.equal(
+    db.prepare('SELECT status FROM repair_plans WHERE plan_id = ?').get(ref.planId).status,
+    planBefore.status
+  );
+  assert.equal(
+    db.prepare('SELECT state FROM incidents WHERE id = ?').get('INC-A-1').state,
+    incidentBefore.state
+  );
+  assert.equal(
+    db.prepare('SELECT COUNT(*) AS n FROM approvals WHERE plan_id = ?').get(ref.planId).n,
+    approvalsBefore
+  );
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS n FROM control_events WHERE event_type = 'approve_plan'").get().n,
+    controlBefore
+  );
 });

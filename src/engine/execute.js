@@ -21,7 +21,7 @@ import { appendControlEvent } from '../control.js';
 
 // Executors allowed to run plans. Tests and the demo wire an allowed actor.
 // PRD EXE-01: allowlisted executors only.
-export const EXECUTE_ALLOWLIST = Object.freeze(['AG-EXECUTE', 'AG-REPAIR', 'AG-SEED']);
+export const EXECUTE_ALLOWLIST = Object.freeze(['AG-EXECUTE', 'AG-REPAIR', 'AG-SEED', 'demo-operator']);
 
 function nowTs(at) {
   return at || new Date().toISOString();
@@ -35,6 +35,12 @@ function nowTs(at) {
  * @returns {{ planId: string, plan_hash: string, executor: string, at: string, replayed: boolean, ...repairResult }}
  */
 export function executePlan(db, { planId, executor, idempotencyKey, planHash, at }) {
+  if (!EXECUTE_ALLOWLIST.includes(executor)) {
+    const error = new Error(`execute_plan: unauthorized executor "${executor}"`);
+    error.code = 'UNAUTHORIZED_EXECUTOR';
+    throw error;
+  }
+
   const now = nowTs(at);
 
   // 1. Load the stored plan.
@@ -46,7 +52,9 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
   }
   // Plans with approval_requirement: false are implicitly approved when proposed.
   // They may have status 'proposed' in the database but are considered approved.
-  const implicitlyApproved = plan.plan && plan.plan.approval_requirement === false;
+  const implicitlyApproved =
+    plan.status === 'proposed' &&
+    Boolean(plan.plan && plan.plan.approval_requirement === false);
   if (plan.status !== 'approved' && !implicitlyApproved) {
     const error = new Error(
       `execute_plan: plan "${planId}" is ${plan.status}, not approved`
@@ -83,10 +91,18 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
       .prepare('SELECT state, result FROM idempotency_keys WHERE key = ?')
       .get(idempotencyKey);
     if (existing) {
-      // Duplicate key: return the original result, replayed, no writes.
+      if (existing.state === 'done') {
+        // Duplicate key: return the original result, replayed, no writes.
+        db.prepare('COMMIT').run();
+        replayed = true;
+        return { ...JSON.parse(existing.result), replayed: true };
+      }
       db.prepare('COMMIT').run();
-      replayed = true;
-      return { ...JSON.parse(existing.result), replayed: true };
+      const error = new Error(
+        `execute_plan: execution already in progress for idempotency key "${idempotencyKey}"`
+      );
+      error.code = 'IN_PROGRESS';
+      throw error;
     }
 
     db.prepare(
@@ -133,39 +149,60 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
   }
 
   // EXE-02: incident enters executing before changes are applied.
-  transitionIncident(db, plan.incident_id, 'execute', {
-    actor: executor,
-    at: now,
-    nextStep: 'verify',
-  });
-
-  let repairResult;
   try {
-    repairResult = repair(db, incident.alert_id, { at: now });
+    transitionIncident(db, plan.incident_id, 'execute', {
+      actor: executor,
+      at: now,
+      nextStep: 'verify',
+    });
   } catch (err) {
-    // EXE-08 (failure path): release the key so it can be retried after re-plan.
     db.prepare('DELETE FROM idempotency_keys WHERE key = ?').run(idempotencyKey);
     throw err;
   }
 
-  // EXE-02: execution succeeded; move to verifying.
-  transitionIncident(db, plan.incident_id, 'action_receipt', {
-    actor: executor,
-    at: now,
-    nextStep: 'verify',
-  });
+  let repairResult;
+  let verification;
+  try {
+    repairResult = repair(db, incident.alert_id, { at: now });
 
-  // VER-01: verify independently of the executor's return value, then close the
-  // loop. Without this the incident sits in `verifying` forever: no MCP tool
-  // exposes verification, so execute_plan is the only place the workflow can
-  // reach a terminal state.
-  const verification = verifyIncident(db, plan.incident_id, { at: now });
-  transitionIncident(
-    db,
-    plan.incident_id,
-    verification.outcome === 'verified' ? 'verified' : 'failed',
-    { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
-  );
+    // EXE-02: execution succeeded; move to verifying.
+    transitionIncident(db, plan.incident_id, 'action_receipt', {
+      actor: executor,
+      at: now,
+      nextStep: 'verify',
+    });
+
+    // VER-01: verify independently of the executor's return value, then close the
+    // loop. Without this the incident sits in `verifying` forever: no MCP tool
+    // exposes verification, so execute_plan is the only place the workflow can
+    // reach a terminal state.
+    verification = verifyIncident(db, plan.incident_id, { at: now });
+    transitionIncident(
+      db,
+      plan.incident_id,
+      verification.outcome === 'verified' ? 'verified' : 'failed',
+      { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
+    );
+  } catch (err) {
+    // EXE-08 (failure path): transition out of executing/verifying to reconciling
+    // and release the key so it can be retried after re-plan.
+    const current = db.prepare('SELECT state FROM incidents WHERE id = ?').get(plan.incident_id);
+    if (current && current.state === 'executing') {
+      transitionIncident(db, plan.incident_id, 'failure', {
+        actor: executor,
+        at: now,
+        nextStep: 're-plan',
+      });
+    } else if (current && current.state === 'verifying') {
+      transitionIncident(db, plan.incident_id, 'failed', {
+        actor: executor,
+        at: now,
+        nextStep: 're-plan',
+      });
+    }
+    db.prepare('DELETE FROM idempotency_keys WHERE key = ?').run(idempotencyKey);
+    throw err;
+  }
 
   // 3. Record the outcome against the idempotency key.
   const resultJson = JSON.stringify({

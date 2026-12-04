@@ -17,6 +17,7 @@ import {
   reconcileWorldTool,
   compareRunsTool,
 } from '../src/tools.js';
+import { simulationContext } from '../src/engine/simulate.js';
 
 async function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'rewind-p313-'));
@@ -175,13 +176,14 @@ test('propose_plan returns a deterministic plan', async (t) => {
   assert.equal(result.structuredContent.plan_hash.length, 64);
 });
 
-test('simulate_plan returns diff and invariants', async (t) => {
+test('simulate_plan requires an authenticated actor', async (t) => {
   const { db, dir } = await fresh();
   t.after(async () => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
+  // No request-scoped bearer token is bound, so the preview is refused.
   const result = simulatePlan(db, {
     incident_id: 'INC-A-1',
     action: 'update_invoice',
@@ -190,9 +192,37 @@ test('simulate_plan returns diff and invariants', async (t) => {
     value: 9999,
     source_doc: 'PO-1042',
   });
-  assert.equal(result.isError, false);
-  assert.ok(result.structuredContent.invariants.head_seq_unchanged);
-  assert.ok(result.structuredContent.invariants.head_hash_unchanged);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /no authenticated actor/);
+});
+
+test('simulate_plan returns diff and invariants when an actor is bound', async (t) => {
+  const { db, dir } = await fresh();
+  t.after(async () => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const beforeQty = db.prepare('SELECT qty FROM invoices WHERE id = ?').get('INV-1042').qty;
+  const result = simulationContext.run('tok_bill_c4a9', () =>
+    simulatePlan(db, {
+      incident_id: 'INC-A-1',
+      action: 'update_invoice',
+      entity: 'INV-1042',
+      field: 'qty',
+      value: 9999,
+      source_doc: 'PO-1042',
+    })
+  );
+  assert.equal(result.isError, false, result.content ? result.content[0].text : 'no result');
+  const diff = result.structuredContent.result;
+  assert.ok(diff, 'a diff must be present for a valid preview');
+  assert.equal(diff.entity, 'INV-1042');
+  assert.equal(diff.field, 'qty');
+  assert.equal(String(diff.old), String(beforeQty), 'old value is the current value');
+  assert.equal(String(diff.new), '9999', 'new value is the proposed value');
+  assert.equal(result.structuredContent.invariants.head_seq_unchanged, true);
+  assert.equal(result.structuredContent.invariants.head_hash_unchanged, true);
 });
 
 test('reconcile_world runs full re-evaluation', async (t) => {

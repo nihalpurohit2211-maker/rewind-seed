@@ -25,6 +25,8 @@ const STATES = Object.freeze([
   'unknown',
 ]);
 
+const TERMINAL_STATES = new Set(['confirmed_irreversible', 'compensated', 'cancelled']);
+
 function isState(state) {
   return STATES.includes(state);
 }
@@ -87,29 +89,38 @@ export function markEffectResolved(db, { effectId, resolver, state = 'compensate
     error.code = 'INVALID_EFFECT_STATE';
     throw error;
   }
-  const row = db.prepare('SELECT * FROM external_effects WHERE id = ?').get(effectId);
-  if (!row) {
-    const error = new Error(`effects: unknown effect "${effectId}"`);
-    error.code = 'UNKNOWN_EFFECT';
-    throw error;
-  }
-  const resolvedAt = nowTs(at);
+  return db.transaction(() => {
+    const row = db.prepare('SELECT * FROM external_effects WHERE id = ?').get(effectId);
+    if (!row) {
+      const error = new Error(`effects: unknown effect "${effectId}"`);
+      error.code = 'UNKNOWN_EFFECT';
+      throw error;
+    }
+    if (TERMINAL_STATES.has(row.state)) {
+      const error = new Error(
+        `effects: effect "${effectId}" is already in terminal state "${row.state}"`
+      );
+      error.code = 'EFFECT_ALREADY_RESOLVED';
+      throw error;
+    }
+    const resolvedAt = nowTs(at);
 
-  db.prepare(
-    `UPDATE external_effects SET state = ?, resolved_at = ? WHERE id = ?`
-  ).run(state, resolvedAt, effectId);
+    db.prepare(
+      `UPDATE external_effects SET state = ?, resolved_at = ? WHERE id = ?`
+    ).run(state, resolvedAt, effectId);
 
-  appendControlEvent(db, {
-    event_type: 'mark_effect_resolved',
-    actor: resolver,
-    actor_role: 'system',
-    ref_type: 'external_effect',
-    ref_id: effectId,
-    payload: { effect_id: effectId, state, resolved_at: resolvedAt },
-    at: resolvedAt,
-  });
+    appendControlEvent(db, {
+      event_type: 'mark_effect_resolved',
+      actor: resolver,
+      actor_role: 'system',
+      ref_type: 'external_effect',
+      ref_id: effectId,
+      payload: { effect_id: effectId, state, resolved_at: resolvedAt },
+      at: resolvedAt,
+    });
 
-  return { id: effectId, state, resolvedAt };
+    return { id: effectId, state, resolvedAt };
+  })();
 }
 
 /**

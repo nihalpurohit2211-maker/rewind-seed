@@ -48,8 +48,9 @@ function headHash(db) {
 export function appendControlEvent(db, event) {
   const id = createHmac('sha256', `${Date.now()}:${Math.random()}`).digest('hex').slice(0, 32);
   const at = event.at || new Date().toISOString();
+  const payloadValue = event.payload ?? null;
   const payloadStr =
-    typeof event.payload === 'string' ? event.payload : canonical(event.payload);
+    typeof payloadValue === 'string' ? payloadValue : canonical(payloadValue);
   const prev_hash = headHash(db);
   const body = {
     event_type: event.event_type,
@@ -74,7 +75,7 @@ export function appendControlEvent(db, event) {
     actor_role: event.actor_role,
     ref_type: event.ref_type || null,
     ref_id: event.ref_id || null,
-    payload: event.payload,
+    payload: payloadValue,
     prev_hash,
     hash,
     at,

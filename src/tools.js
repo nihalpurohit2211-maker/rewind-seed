@@ -40,7 +40,7 @@ import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js
 import { escalateIncident, validatePackage } from './engine/escalate.js';
 import { transitionIncident } from './engine/incidents.js';
 import { blockActionClass, isBlocked } from './engine/block.js';
-import { simulateWrite } from './engine/simulate.js';
+import { simulateWrite, getSimulationToken } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
 
@@ -539,15 +539,12 @@ function approvePlanTool(db, args = {}) {
   if (!args.plan_id) return fail('A plan_id is required.');
   if (!args.approver) return fail('An approver is required.');
   try {
-    // If the incident is already 'approved' but for a different plan, the
-    // new plan needs its own approval cycle. Reset via engine function.
-    resetIncidentApprovalIfNeeded(db, args.plan_id);
     const result = approvePlan(db, {
       planId: args.plan_id,
+      plan_hash: args.plan_hash,
       approver: args.approver,
       approverRole: args.approver_role || 'approver',
       at: args.at,
-      planHash: args.plan_hash,
     });
     return ok(
       `Plan ${result.planId} ${result.decision} by ${result.approver}`,
@@ -689,17 +686,33 @@ function blockActionClassTool(db, args = {}) {
 
 function simulatePlan(db, args) {
   if (!args.incident_id || !args.action) return fail('incident_id and action required.');
+  // The bearer token is bound to this request by the MCP transport
+  // (src/mcp.js). Credentials never appear in public tool arguments.
+  const token = getSimulationToken();
+  if (!token) {
+    return fail('simulate_plan: no authenticated actor; supply a bearer token');
+  }
+  const incident = db
+    .prepare('SELECT id FROM incidents WHERE id = ?')
+    .get(args.incident_id);
+  if (!incident) {
+    return fail(`No incident "${args.incident_id}" exists.`);
+  }
   try {
     const result = simulateWrite(db, {
-      token: args.token || '',
+      token,
+      incident_id: args.incident_id,
       tool: args.action,
       entity: args.entity,
       field: args.field,
       value: args.value,
       source_doc: args.source_doc,
     });
+    if (!result.ok) {
+      return fail(result.error || `simulation of ${args.action} on ${args.entity} was rejected`);
+    }
     return ok(
-      `Simulation of ${args.action} on ${args.entity}: ${result.ok ? 'ok' : 'rejected'}`,
+      `Simulation of ${args.action} on ${args.entity} ok`,
       { result: result.diff, invariants: result.invariants }
     );
   } catch (err) {
@@ -722,6 +735,14 @@ function reconcileWorldTool(db, args = {}, config = loadConfig()) {
 function compareRunsTool(db, args) {
   if (!args.clean_run || !args.faulted_run) {
     return fail('clean_run and faulted_run required.');
+  }
+  if (
+    !Array.isArray(args.clean_run.alerts) ||
+    !Array.isArray(args.clean_run.writes) ||
+    !Array.isArray(args.faulted_run.alerts) ||
+    !Array.isArray(args.faulted_run.writes)
+  ) {
+    return fail('compare_runs: clean_run and faulted_run must each have alerts and writes arrays.');
   }
   try {
     const diff = compareRuns(args.clean_run, args.faulted_run);
@@ -937,7 +958,7 @@ export const tools = [
   },
   {
     name: 'simulate_plan',
-    description: 'Simulate a plan action inside a rollback transaction; returns diff and invariants.',
+    description: 'Simulate a plan action inside a rollback transaction as the authenticated caller; returns the would-be diff and invariants, and records a simulate_plan control event. Requires a bearer token (the caller agent identity); credentials are never a tool argument.',
     inputSchema: {
       type: 'object',
       properties: {
