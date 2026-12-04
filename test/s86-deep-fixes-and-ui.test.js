@@ -14,7 +14,7 @@ import { blockActionClass } from '../src/engine/block.js';
 import { planIncident } from '../src/engine/plan.js';
 import { storePlan, approvePlan } from '../src/engine/approvals.js';
 import { executePlan } from '../src/engine/execute.js';
-import { createIncident } from '../src/engine/incidents.js';
+import { createIncident, transitionIncident } from '../src/engine/incidents.js';
 
 function listen(app) {
   return new Promise((resolve, reject) => {
@@ -116,11 +116,11 @@ test('s86: compare_runs, revise_plan, escalate_incident preserve nested objects 
       risk: 'medium',
       actions: [
         {
-          op: 'restore',
+          step: 1,
+          action: 'restore',
           entity: 'INV-1042',
           field: 'qty',
-          to: 10,
-          from_seq: 11,
+          value: 10,
         },
       ],
     },
@@ -131,6 +131,23 @@ test('s86: compare_runs, revise_plan, escalate_incident preserve nested objects 
   const revPlan = JSON.parse(revRow.plan_json);
   assert.equal(revPlan.diagnosis, 'Revised diagnosis from MCP');
   assert.equal(revPlan.actions.length, 1);
+
+  transitionIncident(db, inc.id, 'require_approval', { actor: 'demo-operator', nextStep: 'approve' });
+  const appRev = await mcpCall(base, 'approve_plan', {
+    plan_id: rev.result.planId,
+    approver: 'approver-rev-1',
+    approver_role: 'approver',
+  });
+  assert.equal(appRev.json.result.isError, false, appRev.text);
+
+  const execRev = await mcpCall(base, 'execute_plan', {
+    plan_id: rev.result.planId,
+    executor: 'AG-REPAIR',
+    idempotency_key: 'idem-rev-exec-1',
+  });
+  assert.equal(execRev.json.result.isError, false, execRev.text);
+  const qtyAfterRev = db.prepare('SELECT qty FROM invoices WHERE id = ?').get('INV-1042').qty;
+  assert.equal(qtyAfterRev, 10, 'revised plan action should have updated INV-1042.qty to 10');
 
   await mcpCall(base, 'propose_plan', { incident_id: escInc.id });
   const esc = await mcpCall(base, 'escalate_incident', {
