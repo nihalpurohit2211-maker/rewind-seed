@@ -25,21 +25,20 @@ services:
     healthCheckPath: /health
     envVars:
       - key: REWIND_ENV
-        value: production
+        # Ephemeral demo-only instance (server.js refuses production + ALLOW_RESET=true).
+        value: development
+      - key: REWIND_PROFILE
+        value: demo
       - key: HOST
         value: 0.0.0.0
       - key: DB_PATH
         value: /data/world.db
-      - key: MCP_WRITES
-        value: bearer
+      - key: MCP_AUTH_MODE
+        value: open
       - key: ALLOW_RESET
-        # demo-only: this ephemeral instance may reset itself; prod (fly.toml)
-        # keeps ALLOW_RESET=false and never resets the live world.
+        value: "true"
+      - key: ALLOW_FAULTS
         value: "true"
       # TOKEN_SECRET only needs 32+ characters; Render generates it.
       - key: TOKEN_SECRET
         generateValue: true
-      # ADMIN_TOKEN must be 16+ characters of [A-Za-z0-9_-]; set it yourself
-      # so the format is guaranteed (Render's generator may not match).
-      - key: ADMIN_TOKEN
-        sync: false
