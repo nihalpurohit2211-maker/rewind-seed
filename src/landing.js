@@ -19,17 +19,10 @@ function shortHash(hash) {
   return text.length > 12 ? text.slice(0, 12) + '...' : text;
 }
 
-function chainText(ledger) {
-  const head = 'head ' + esc(ledger.head_seq) + ' · ' + esc(shortHash(ledger.head_hash));
-  if (ledger.intact === true) return 'intact · ' + head;
-  if (ledger.intact === false) {
-    const at =
-      ledger.first_bad_seq === undefined
-        ? ''
-        : ' at seq ' + esc(ledger.first_bad_seq);
-    return 'broken' + at + ' · ' + head;
-  }
-  return 'not checked · ' + head;
+function chainStatus(ledger) {
+  if (ledger.intact === true) return { label: 'intact', cls: 'stat-ok' };
+  if (ledger.intact === false) return { label: 'broken', cls: 'stat-bad' };
+  return { label: 'not checked', cls: 'stat-warn' };
 }
 
 export function renderLanding(db, config) {
@@ -38,7 +31,7 @@ export function renderLanding(db, config) {
   const total = health.rules.total;
   const failing = health.rules.failing;
   const passing = total - failing;
-  const chainOk = health.ledger.intact === true;
+  const chain = chainStatus(health.ledger);
 
   const parts = [
     '<!doctype html>',
@@ -102,6 +95,12 @@ export function renderLanding(db, config) {
     '}',
     '.brand-name { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }',
     '.brand-sub { font-size: 0.85rem; color: var(--muted); }',
+    '.hero-badge {',
+    '  display: inline-block; padding: 0.3rem 0.85rem; margin-bottom: 1rem;',
+    '  border-radius: 999px; background: var(--bg); border: 1px solid var(--border);',
+    '  color: var(--accent-text); font-size: 0.78rem; font-weight: 600;',
+    '  letter-spacing: 0.02em; box-shadow: var(--shadow-sm);',
+    '}',
     'h1 {',
     '  margin: 0 0 1rem;',
     '  font-size: 3rem;',
@@ -140,10 +139,11 @@ export function renderLanding(db, config) {
     '  margin: 0; font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums;',
     '  color: var(--ink);',
     '}',
-    '.stat-ok { color: var(--ok); }',
-    '.stat-warn { color: var(--warn); }',
-    '.stat-bad { color: var(--bad); }',
-    '.stat-muted { color: var(--muted); }',
+    '.stat dd.stat-ok, .stat-ok { color: var(--ok); }',
+    '.stat dd.stat-warn, .stat-warn { color: var(--warn); }',
+    '.stat dd.stat-bad, .stat-bad { color: var(--bad); }',
+    '.stat dd.stat-muted, .stat-muted { color: var(--muted); }',
+    '.stat-sub { font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.4; }',
     '.nav-grid {',
     '  display: grid;',
     '  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));',
@@ -221,9 +221,10 @@ export function renderLanding(db, config) {
     '      <div class="brand-mark" aria-hidden="true">R</div>',
     '      <div class="brand-text">',
     '        <div class="brand-name">Rewind</div>',
-    '        <div class="brand-sub">Financial Ledger Recovery · MCP Native</div>',
+    '        <div class="brand-sub">AI Recovery Orchestrator &amp; Kill Switch · MCP Native</div>',
     '      </div>',
     '    </div>',
+    '    <div class="hero-badge">Dual Hash Chain · Pre-Dispatch Kill Switch · 25 MCP Tools</div>',
     '    <h1>Names who broke the number</h1>',
     '    <p class="thesis">Rewind finds the first bad write—not the last writer—repairs only that field, and proves it with a hash-chained ledger and a tamper-evident receipt. Every figure reads from the same SQLite world the MCP tools use.</p>',
     '    <div class="stats">',
@@ -241,7 +242,8 @@ export function renderLanding(db, config) {
     '      </dl>',
     '      <dl class="stat">',
     '        <dt>Chain</dt>',
-    '        <dd><span class="hash">' + esc(chainText(health.ledger)) + '</span></dd>',
+    '        <dd class="' + chain.cls + '">' + esc(chain.label) + '</dd>',
+    '        <span class="stat-sub">head #' + esc(health.ledger.head_seq) + ' · ' + esc(shortHash(health.ledger.head_hash)) + '</span>',
     '      </dl>',
     '    </div>',
     '    <nav class="nav-grid">',
@@ -266,11 +268,11 @@ export function renderLanding(db, config) {
     '          <p>Tamper-evidence + integrity checkpoints</p>',
     '        </div>',
     '      </a>',
-    '      <a class="nav-card" href="/mcp">',
+    '      <a class="nav-card" href="/console/integrations">',
     '        <div class="nav-icon">🔌</div>',
     '        <div class="nav-card-content">',
-    '          <h3>MCP Endpoint</h3>',
-    '          <p>POST /mcp — 25 tools, zero-auth reads</p>',
+    '          <h3>MCP Surface · 25 Tools</h3>',
+    '          <p>POST /mcp (Streamable HTTP) · View capabilities</p>',
     '        </div>',
     '      </a>',
     '    </nav>',

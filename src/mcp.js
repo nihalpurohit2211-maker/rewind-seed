@@ -520,13 +520,23 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   // P5-11: Integrity checkpoints (HMAC-signed ledger/control heads).
   if (req.method === 'GET' && pathname === '/proof/checkpoints') {
     try {
-      const { generateCheckpoints } = await import('../scripts/integrity-checkpoints.mjs');
-      const key = process.env.CHECKPOINT_KEY;
+      const key = process.env.CHECKPOINT_KEY || config.checkpointKey;
       if (!key) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ status: 'error', error: 'CHECKPOINT_KEY not set' }));
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'MCP-Protocol-Version': protocol,
+        });
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            configured: false,
+            reason: 'CHECKPOINT_KEY not set',
+            checkpoints: [],
+          })
+        );
         return;
       }
+      const { generateCheckpoints } = await import('../scripts/integrity-checkpoints.mjs');
       const result = await generateCheckpoints(config.dbPath, key);
       res.writeHead(200, {
         'content-type': 'application/json',
@@ -721,7 +731,9 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   const toolCalls = items.filter(
     (m) => m && typeof m === 'object' && !Array.isArray(m) && m.method === 'tools/call' && m.params?.name !== undefined
   );
-  const writeToolCalls = toolCalls.filter((m) => WRITE_TOOLS.has(m.params.name));
+  const writeToolCalls = toolCalls.filter(
+    (m) => WRITE_TOOLS.has(m.params.name) || m.params.name === 'simulate_plan'
+  );
   const isToolsCall = toolCalls.length > 0;
   const isToolCall = writeToolCalls.length > 0;
   const firstSeq = isToolCall ? headSeq(db) : null;
@@ -763,7 +775,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       const lastSeq = headSeq(db);
       const ts = new Date().toISOString();
       const insertReqLog = db.prepare(
-        `INSERT INTO request_log (request_id, principal_id, tool, first_seq, last_seq, ts)
+        `INSERT OR IGNORE INTO request_log (request_id, principal_id, tool, first_seq, last_seq, ts)
          VALUES (?, ?, ?, ?, ?, ?)`
       );
       for (let i = 0; i < writeToolCalls.length; i += 1) {

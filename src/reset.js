@@ -35,6 +35,19 @@ const CREATE_DELETE_IF_MISSING = CREATE_DELETE_TRIGGER.replace(
   'CREATE TRIGGER IF NOT EXISTS ledger_no_delete'
 );
 
+const CREATE_CONTROL_UPDATE_TRIGGER =
+  "CREATE TRIGGER control_events_no_update BEFORE UPDATE ON control_events BEGIN SELECT RAISE(ABORT,'control_events is append-only'); END";
+const CREATE_CONTROL_DELETE_TRIGGER =
+  "CREATE TRIGGER control_events_no_delete BEFORE DELETE ON control_events BEGIN SELECT RAISE(ABORT,'control_events is append-only'); END";
+const CREATE_CONTROL_UPDATE_IF_MISSING = CREATE_CONTROL_UPDATE_TRIGGER.replace(
+  'CREATE TRIGGER control_events_no_update',
+  'CREATE TRIGGER IF NOT EXISTS control_events_no_update'
+);
+const CREATE_CONTROL_DELETE_IF_MISSING = CREATE_CONTROL_DELETE_TRIGGER.replace(
+  'CREATE TRIGGER control_events_no_delete',
+  'CREATE TRIGGER IF NOT EXISTS control_events_no_delete'
+);
+
 // UTC, filename-safe: 2026-11-29T12:34:56.789Z -> 20261129T123456789.
 function compactUtcStamp(date = new Date()) {
   return date.toISOString().replace(/[-:.]/g, '').replace('Z', '');
@@ -63,12 +76,26 @@ function dropTriggers(db) {
   );
 }
 
+function hasControlEventsTable(db) {
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='control_events'")
+      .get()
+  );
+}
+
 function createTriggers(db) {
   db.exec(`${CREATE_UPDATE_TRIGGER}; ${CREATE_DELETE_TRIGGER};`);
+  if (hasControlEventsTable(db)) {
+    db.exec(`${CREATE_CONTROL_UPDATE_TRIGGER}; ${CREATE_CONTROL_DELETE_TRIGGER};`);
+  }
 }
 
 function ensureTriggers(db) {
   db.exec(`${CREATE_UPDATE_IF_MISSING}; ${CREATE_DELETE_IF_MISSING};`);
+  if (hasControlEventsTable(db)) {
+    db.exec(`${CREATE_CONTROL_UPDATE_IF_MISSING}; ${CREATE_CONTROL_DELETE_IF_MISSING};`);
+  }
 }
 
 function pruneArchives(archiveDir, keep = ARCHIVE_KEEP) {
@@ -134,7 +161,8 @@ export function resetWorld(db, { archiveDir, allow, tokenSecret, adminToken } = 
     // A throwing seed rolls the transaction back (triggers included), but never
     // trust that: recreate any trigger that is missing before re-checking.
     ensureTriggers(db);
-    if (triggerCount(db) !== 2) {
+    const expectedTriggers = hasControlEventsTable(db) ? 4 : 2;
+    if (triggerCount(db) !== expectedTriggers) {
       throw new Error('reset: append-only triggers missing');
     }
   }

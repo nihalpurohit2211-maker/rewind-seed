@@ -43,20 +43,41 @@ export function blockActionClass(db, {
   reason,
   owner,
   expiresAt,
+  expires_at,
 }) {
   if (!isMode(mode)) {
     const error = new Error(`block: invalid mode "${mode}"`);
     error.code = 'INVALID_BLOCK_MODE';
     throw error;
   }
+  const now = nowTs();
+  const effectiveExpiresAt = expiresAt !== undefined ? expiresAt : expires_at;
+  if (effectiveExpiresAt !== undefined && effectiveExpiresAt !== null && effectiveExpiresAt !== '') {
+    const parsed = Date.parse(effectiveExpiresAt);
+    if (Number.isNaN(parsed) || !/^\d{4}-\d{2}-\d{2}T/.test(String(effectiveExpiresAt))) {
+      const error = new Error(
+        `block: invalid expires_at "${effectiveExpiresAt}" (expected ISO-8601 timestamp)`
+      );
+      error.code = 'INVALID_EXPIRES_AT';
+      throw error;
+    }
+    const nowMs = Date.parse(now);
+    if (parsed <= nowMs) {
+      const error = new Error(
+        `block: expires_at "${effectiveExpiresAt}" must be in the future`
+      );
+      error.code = 'EXPIRED_TIMESTAMP';
+      throw error;
+    }
+  }
   const id = nextBlockId();
-  const createdAt = nowTs();
+  const createdAt = now;
 
   db.prepare(
     `INSERT INTO block_action_classes
        (id, action_class, entity, field, mode, reason, owner, created_at, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, action_class, entity, field, mode, reason, owner, createdAt, expiresAt);
+  ).run(id, action_class, entity, field, mode, reason, owner, createdAt, effectiveExpiresAt || null);
 
   return { id, action_class, mode };
 }

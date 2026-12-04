@@ -49,7 +49,11 @@ function zodFor(schema) {
         shape[key] = required.has(key) ? built : built.optional();
       }
       base = z.object(shape);
-      if (schema.additionalProperties === false) base = base.strict();
+      if (schema.additionalProperties === false) {
+        base = base.strict();
+      } else {
+        base = base.passthrough();
+      }
       break;
     }
     default:

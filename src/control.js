@@ -82,7 +82,7 @@ export function appendControlEvent(db, event) {
   };
 }
 
-/** Verify the control chain; returns { ok, first_bad_seq, first_bad_id } or { ok: true }. */
+/** Verify the control chain; returns { ok, count, first_bad_seq, first_bad_id } or { ok: true, count }. */
 export function verifyControlChain(db) {
   let prev = GENESIS_HASH;
   const rows = db.prepare('SELECT * FROM control_events ORDER BY rowid').all();
@@ -99,11 +99,11 @@ export function verifyControlChain(db) {
     };
     const hash = sha256(canonical(body) + prev);
     if (row.prev_hash !== prev || row.hash !== hash) {
-      return { ok: false, first_bad_seq: i + 1, first_bad_id: row.id };
+      return { ok: false, count: rows.length, first_bad_seq: i + 1, first_bad_id: row.id };
     }
     prev = row.hash;
   }
-  return { ok: true };
+  return { ok: true, count: rows.length };
 }
 
 export default { appendControlEvent, verifyControlChain };

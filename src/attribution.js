@@ -53,20 +53,48 @@ export function attribute(db, alertId) {
     // The rule had never passed for this entity: nothing to compare against.
     confidence = 0.5;
   } else {
-    // Same-`at` batch: more than one row for this entity at this instant.
-    const batch = db
+    // Check request_log for a multi-write batch containing this seq first
+    // (excluding scenario/reset runners which replay historical sequences).
+    const reqBatch = db
       .prepare(
-        'SELECT COUNT(*) AS n FROM ledger WHERE entity = ? AND at = ?'
+        "SELECT 1 AS present FROM request_log WHERE first_seq <= ? AND last_seq >= ? AND first_seq < last_seq AND tool NOT IN ('run_scenario', 'reset_demo_data') LIMIT 1"
       )
-      .get(alert.entity, row.at).n;
-    confidence = batch > 1 ? 0.8 : 1.0;
+      .get(row.seq, row.seq);
+    if (reqBatch) {
+      confidence = 0.8;
+    } else {
+      // Same-`at` batch: more than one row for this entity at this instant.
+      const batch = db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM ledger WHERE entity = ? AND at = ?'
+        )
+        .get(alert.entity, row.at).n;
+      confidence = batch > 1 ? 0.8 : 1.0;
+    }
+  }
+
+  let upstreamCause;
+  if (row.source_doc) {
+    const up = db
+      .prepare(
+        'SELECT seq, agent_id, tool FROM ledger WHERE entity = ? AND seq < ? ORDER BY seq DESC LIMIT 1'
+      )
+      .get(row.source_doc, row.seq);
+    if (up) {
+      upstreamCause = {
+        entity: row.source_doc,
+        seq: up.seq,
+        agent_id: up.agent_id,
+        tool: up.tool,
+      };
+    }
   }
 
   // One sentence naming the value that flipped. `old` is NULL for a first write.
   const oldText = row.old ?? '(first write)';
   const why = `${alert.entity}.${row.field} ${oldText} → ${row.new} broke ${alert.rule_id}`;
 
-  return {
+  const result = {
     agent_id: row.agent_id,
     agent_name: agent ? agent.name : null,
     seq: row.seq,
@@ -74,6 +102,10 @@ export function attribute(db, alertId) {
     confidence,
     why,
   };
+  if (upstreamCause) {
+    result.upstream_cause = upstreamCause;
+  }
+  return result;
 }
 
 export default attribute;

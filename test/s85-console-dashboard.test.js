@@ -49,7 +49,7 @@ test('console: overview shows dual chain heads, process counters, and kill-switc
   }
 });
 
-test('console: activity shows unchecked when chain check skipped, preserves q in export, and renders request_log [DSH-02]', () => {
+test('console: activity shows intact with deep chain check, preserves q in export, and renders request_log [DSH-02]', () => {
   const { db, cleanup } = freshDb();
   try {
     seedSync(db);
@@ -59,7 +59,7 @@ test('console: activity shows unchecked when chain check skipped, preserves q in
 
     const res = renderConsole('/console/activity', db, DEMO_CFG, { q: 'req-test-123' });
     assert.equal(res.status, 200);
-    assert.ok(res.body.includes('unchecked'), 'activity should show unchecked when shallow health is used');
+    assert.ok(res.body.includes('chain intact'), 'activity should show chain intact when deep health is used');
     assert.ok(res.body.includes('/console/activity?format=json&amp;q=req-test-123'));
     assert.ok(res.body.includes('Request &amp; correlation log'));
     assert.ok(res.body.includes('req-test-123'));

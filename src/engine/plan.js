@@ -136,7 +136,59 @@ export function planIncident(db, incidentId, options = {}) {
   const field = alert.field;
   const firstBadSeq = alert.first_bad_seq;
 
+  const planId = `plan-${incidentId}`;
+  const entityVersion = db
+    .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger WHERE entity = ?')
+    .get(entity).seq;
+  const basisSeq = entityVersion || firstBadSeq || 0;
+  const policyVersion = options.policyVersion || 'v1';
+
   const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(entity);
+  if (!invoice || !['qty', 'discount', 'net', 'tax', 'payable'].includes(field)) {
+    const effects = db
+      .prepare(
+        'SELECT id, type, target_ref, class, state, owner FROM external_effects WHERE incident_id = ? OR target_ref = ? ORDER BY id'
+      )
+      .all(incidentId, entity);
+    const strategy = entity.startsWith('C-') || entity.startsWith('S-') ? 'contain' : 'escalate';
+    const plan = {
+      plan_id: planId,
+      incident_id: incidentId,
+      strategy,
+      diagnosis: `Non-invoice or non-recomputable fault on ${entity}.${field} (${alert.rule_id}); requires containment or human escalation.`,
+      target: entity,
+      preconditions: [`alert ${alert.id} is open`],
+      actions: [],
+      risk: 'high',
+      approval_requirement: true,
+      postconditions: ['containment or human escalation confirmed'],
+      verification: 'confirm_containment_or_escalation',
+      on_failure: 'escalate',
+      external_effects: effects,
+      action_class: 'recovery',
+      basis_seq: basisSeq,
+      policy_version: policyVersion,
+    };
+
+    plan.plan_hash = planHash(plan);
+
+    const errors = validatePlan(plan);
+    if (errors.length > 0) {
+      throw new Error(`plan: invalid plan: ${errors.join(', ')}`);
+    }
+
+    appendControlEvent(db, {
+      event_type: 'propose_plan',
+      actor: 'system',
+      actor_role: 'system',
+      ref_type: 'plan',
+      ref_id: planId,
+      payload: { incident_id: incidentId, plan_hash: plan.plan_hash, steps: 0 },
+    });
+
+    return { plan, plan_hash: plan.plan_hash };
+  }
+
   const po = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(invoice.po_id);
 
   // Authoritative values computed from source of truth (PO), independent of
@@ -194,16 +246,6 @@ export function planIncident(db, incidentId, options = {}) {
     }
   }
 
-  const planId = `plan-${incidentId}`;
-  // PLN-05: basis_seq is the target's entity version at planning time (the last
-  // ledger seq touching the entity), not the first bad write. Pinning it to
-  // first_bad_seq made every plan stale the moment the fault window contained
-  // more than one write, so the demo's f1 plan could never execute.
-  const entityVersion = db
-    .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger WHERE entity = ?')
-    .get(entity).seq;
-  const basisSeq = entityVersion || firstBadSeq;
-  const policyVersion = options.policyVersion || 'v1';
   const actionClass = actions.length > 0 ? 'recovery' : 'no-op';
 
   const plan = {

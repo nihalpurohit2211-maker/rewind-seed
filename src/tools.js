@@ -38,7 +38,8 @@ import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetInc
 import { executePlan } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
-import { transitionIncident } from './engine/incidents.js';
+import { transitionIncident, createIncident } from './engine/incidents.js';
+import { dispatchItem } from './engine/dispatch.js';
 import { blockActionClass, isBlocked } from './engine/block.js';
 import { simulateWrite, getSimulationToken } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
@@ -233,8 +234,8 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
   if (!config.allowReset) return fail(RESET_DISABLED);
 
   const id = args.id;
-  if (id !== 'f1' && id !== 'f2' && id !== 'f3') {
-    return fail('id must be one of f1, f2, or f3.');
+  if (id !== 'f1' && id !== 'f2' && id !== 'f3' && id !== 'f4' && id !== 'c1') {
+    return fail('id must be one of f1, f2, f3, f4, or c1.');
   }
 
   resetWorld(db, {
@@ -244,6 +245,30 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
     adminToken: config.adminToken,
   });
   const summary = runScenario(db, id);
+
+  if (id === 'c1') {
+    const provider = { send: async () => ({ ok: true, outcome: 'success' }) };
+    const queue = [
+      { table: 'c_communications', id: 'C-ALLOW' },
+      { table: 'c_communications', id: 'C-BLOCK' },
+      { table: 'c_shipments', id: 'S-ALLOW' },
+      { table: 'c_shipments', id: 'S-BLOCK' },
+    ];
+    const items = [];
+    for (const entry of queue) {
+      items.push(await dispatchItem(db, { ...entry, provider }));
+    }
+    const dispatched = items.filter((item) => item.dispatched).length;
+    const blocked = items.filter((item) => item.blocked).length;
+    const payload = {
+      ...summary,
+      commerce: { dispatched, blocked, items },
+    };
+    return ok(
+      `Scenario ${summary.id} ran: ${summary.writes} writes, ${summary.blocked ?? 0} policy-blocked, commerce ${dispatched} dispatched / ${blocked} blocked.`,
+      payload
+    );
+  }
 
   return ok(`Scenario ${summary.id} ran: ${summary.writes} writes.`, summary);
 }
@@ -424,7 +449,26 @@ function analyzeImpact(db, args) {
 }
 
 function proposePlan(db, args, config = loadConfig()) {
-  if (!args.incident_id) return fail('An incident_id is required.');
+  let incidentId = args.incident_id;
+  if (!incidentId && args.alert_id) {
+    const alertId = String(args.alert_id);
+    const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(alertId);
+    if (!alert) return fail(`No alert "${alertId}" exists.`);
+    const existing = db
+      .prepare('SELECT id FROM incidents WHERE alert_id = ? ORDER BY rowid DESC LIMIT 1')
+      .get(alertId);
+    if (existing) {
+      incidentId = existing.id;
+    } else {
+      const created = createIncident(db, {
+        alertId: alert.id,
+        firstBadSeq: alert.first_bad_seq,
+        at: new Date().toISOString(),
+      });
+      incidentId = created.id;
+    }
+  }
+  if (!incidentId) return fail('An incident_id or alert_id is required.');
   try {
     // Re-proposing while a plan is pending or already approved returns that
     // plan instead of storing a duplicate; the state machine below is
@@ -434,7 +478,7 @@ function proposePlan(db, args, config = loadConfig()) {
       .prepare(
         "SELECT plan_id, plan_json, status FROM repair_plans WHERE incident_id = ? AND status IN ('proposed', 'approved') ORDER BY created_at DESC, rowid DESC LIMIT 1"
       )
-      .get(args.incident_id);
+      .get(incidentId);
     let plan;
     if (pending) {
       plan = JSON.parse(pending.plan_json);
@@ -458,7 +502,7 @@ function proposePlan(db, args, config = loadConfig()) {
       // Re-proposing a live, still-current plan returns it and stores nothing.
     } else {
       const previous = plan;
-      ({ plan } = planIncident(db, args.incident_id, {
+      ({ plan } = planIncident(db, incidentId, {
         policyVersion: config.policyVersion,
       }));
       // The deterministic plan id is one-per-incident; a rejected, superseded
@@ -486,10 +530,10 @@ function proposePlan(db, args, config = loadConfig()) {
     // approve_plan is rejected because the incident is still 'open'.
     const at = new Date().toISOString();
     const state = () =>
-      db.prepare('SELECT state FROM incidents WHERE id = ?').get(args.incident_id)
+      db.prepare('SELECT state FROM incidents WHERE id = ?').get(incidentId)
         ?.state;
     if (state() === 'open') {
-      transitionIncident(db, args.incident_id, 'plan_proposed', {
+      transitionIncident(db, incidentId, 'plan_proposed', {
         actor: 'system',
         actorRole: 'system',
         at,
@@ -499,7 +543,7 @@ function proposePlan(db, args, config = loadConfig()) {
       const event = plan.approval_requirement ? 'require_approval' : 'allow';
       transitionIncident(
         db,
-        args.incident_id,
+        incidentId,
         event,
         { actor: 'system', actorRole: 'system', at }
       );
@@ -517,7 +561,7 @@ function proposePlan(db, args, config = loadConfig()) {
           "SELECT approver, approver_role FROM approvals WHERE plan_id = ? AND decision = 'approved' ORDER BY at DESC LIMIT 1"
         )
         .get(plan.plan_id);
-      transitionIncident(db, args.incident_id, 'approve', {
+      transitionIncident(db, incidentId, 'approve', {
         actor: approval?.approver ?? 'system',
         actorRole: approval?.approver_role ?? 'system',
         at,
@@ -527,7 +571,7 @@ function proposePlan(db, args, config = loadConfig()) {
     }
 
     return ok(
-      `Proposed plan ${plan.plan_id} for ${args.incident_id}`,
+      `Proposed plan ${plan.plan_id} for ${incidentId}`,
       plan
     );
   } catch (err) {
@@ -608,7 +652,7 @@ function executePlanTool(db, args = {}) {
       at: args.at,
     });
     return ok(
-      `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor}`,
+      `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor || args.executor}`,
       result
     );
   } catch (err) {
@@ -820,11 +864,15 @@ export const tools = [
   {
     name: 'run_scenario',
     description:
-      'Reset the demo world, then run scenario f1, f2 or f3 deterministically.',
+      'Reset the demo world, then run scenario f1, f2, f3, f4 or c1 deterministically.',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', enum: ['f1', 'f2', 'f3'], description: 'Scenario id.' },
+        id: {
+          type: 'string',
+          enum: ['f1', 'f2', 'f3', 'f4', 'c1'],
+          description: 'Scenario id (f1-f3 invoice faults, f4 multi-fault cascade, c1 policy block + commerce kill-switch).',
+        },
       },
       required: ['id'],
       additionalProperties: false,
@@ -850,7 +898,7 @@ export const tools = [
   {
     name: 'rollback_agent',
     description:
-      'Repair the field named by an open alert without discarding other writes.',
+      'Legacy v1 direct-repair tool: repair the field named by an open alert without discarding other writes. Prefer propose_plan + approve_plan + execute_plan for governed recovery.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -944,13 +992,13 @@ export const tools = [
   },
   {
     name: 'propose_plan',
-    description: 'Propose a deterministic recovery plan for an incident.',
+    description: 'Propose a deterministic recovery plan for an incident (accepts incident_id or alert_id).',
     inputSchema: {
       type: 'object',
       properties: {
         incident_id: { type: 'string', description: 'Incident id, e.g. INC-A-1.' },
+        alert_id: { type: 'string', description: 'Alert id, e.g. A-1 (resolves or creates its incident).' },
       },
-      required: ['incident_id'],
       additionalProperties: false,
     },
     annotations: WRITE,
@@ -1042,7 +1090,7 @@ export const tools = [
       type: 'object',
       properties: {
         plan_id: { type: 'string', description: 'Approved plan id to execute.' },
-        executor: { type: 'string', description: 'Allowlisted executor principal id.' },
+        executor: { type: 'string', description: 'Allowlisted executor principal id. Allowed: AG-EXECUTE, AG-REPAIR, AG-SEED, demo-operator.' },
         idempotency_key: { type: 'string', description: 'Unique idempotency key for this execute call.' },
         plan_hash: { type: 'string', description: 'Expected plan hash to verify against the stored plan.' },
         at: { type: 'string', description: 'Execution timestamp.' },

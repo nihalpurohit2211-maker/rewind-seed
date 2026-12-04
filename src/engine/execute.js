@@ -16,7 +16,12 @@
 import { getPlan } from './approvals.js';
 import { transitionIncident } from './incidents.js';
 import { verifyIncident } from './verify.js';
-import { repair } from '../repair.js';
+import { isBlocked } from './block.js';
+import { write } from '../gateway.js';
+import { evaluateWrite } from '../alerts.js';
+import { rules } from '../rules.js';
+import { mintReceipt } from '../receipt.js';
+import { FIXTURE_TOKENS } from '../seed.js';
 import { appendControlEvent } from '../control.js';
 
 // Executors allowed to run plans. Tests and the demo wire an allowed actor.
@@ -25,6 +30,151 @@ export const EXECUTE_ALLOWLIST = Object.freeze(['AG-EXECUTE', 'AG-REPAIR', 'AG-S
 
 function nowTs(at) {
   return at || new Date().toISOString();
+}
+
+const LOCAL_ACTION_TYPES = new Set(['restore', 'recompute', 'reconstruct']);
+
+function hasWindowRow(db, entity, field, fromSeq, toSeq) {
+  const row = db
+    .prepare(
+      `SELECT 1 AS present FROM ledger
+        WHERE entity = ? AND field = ? AND seq BETWEEN ? AND ?
+        LIMIT 1`
+    )
+    .get(entity, field, fromSeq, toSeq);
+  return Boolean(row);
+}
+
+function executeActions(db, plan, incident, { at }) {
+  const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(incident.alert_id);
+  if (!alert) {
+    throw new Error(`execute_plan: unknown alert "${incident.alert_id}"`);
+  }
+
+  const actions = Array.isArray(plan.plan?.actions)
+    ? [...plan.plan.actions].sort((a, b) => a.step - b.step)
+    : [];
+
+  if (actions.length === 0) {
+    return {
+      alert_id: alert.id,
+      repaired_field: alert.field,
+      repaired_seq: null,
+      repaired: 0,
+      preserved: 0,
+      recomputed: 0,
+      lost: 0,
+      snapshot_would_lose: 0,
+      writes: [],
+      incident_id: incident.id,
+      receipt_id: null,
+    };
+  }
+
+  for (const action of actions) {
+    if (!LOCAL_ACTION_TYPES.has(action.action)) {
+      const error = new Error(`execute_plan: unsupported local action "${action.action}"`);
+      error.code = 'UNSUPPORTED_ACTION';
+      throw error;
+    }
+  }
+
+  const repairToken = FIXTURE_TOKENS['AG-REPAIR'];
+
+  return db.transaction(() => {
+    const { windowEnd } = db
+      .prepare('SELECT COALESCE(MAX(seq), 0) AS windowEnd FROM ledger')
+      .get();
+
+    const writes = [];
+    let repairedSeq = null;
+
+    for (const action of actions) {
+      let sourceDoc = null;
+      if (action.entity.startsWith('INV-')) {
+        const inv = db.prepare('SELECT po_id FROM invoices WHERE id = ?').get(action.entity);
+        if (inv) sourceDoc = inv.po_id;
+      }
+      const result = write(
+        db,
+        {
+          token: repairToken,
+          tool: 'rollback_agent',
+          entity: action.entity,
+          field: action.field,
+          value: action.value,
+          source_doc: sourceDoc,
+        },
+        { at, evaluate: evaluateWrite }
+      );
+      writes.push(result);
+      if (repairedSeq === null) repairedSeq = result.seq;
+    }
+
+    const openAlerts = db
+      .prepare("SELECT * FROM alerts WHERE status = 'open' ORDER BY id")
+      .all();
+    for (const open of openAlerts) {
+      const rule = rules.find((r) => r.id === open.rule_id);
+      if (!rule) continue;
+      if (rule.check(db, open.entity).pass) {
+        db.prepare("UPDATE alerts SET status = 'closed' WHERE id = ?").run(open.id);
+      }
+    }
+
+    const firstBadSeq = alert.first_bad_seq;
+    const repaired = writes.length > 0 ? 1 : 0;
+    const replayWrites = writes.slice(1);
+    const recomputed = replayWrites.filter((row) =>
+      hasWindowRow(db, alert.entity, row.field, firstBadSeq, windowEnd)
+    ).length;
+    const windowCount = windowEnd - firstBadSeq + 1;
+    const preserved = windowCount - recomputed - repaired;
+    const lost = 0;
+    const snapshotWouldLose = preserved;
+
+    let receiptId = null;
+    if (repairedSeq !== null) {
+      db.prepare(
+        `UPDATE incidents
+            SET repaired_field = ?, repaired_seq = ?, preserved = ?,
+                recomputed = ?, lost = ?, closed_at = ?
+          WHERE id = ?`
+      ).run(
+        alert.field,
+        repairedSeq,
+        preserved,
+        recomputed,
+        lost,
+        at,
+        incident.id
+      );
+
+      const { head } = db
+        .prepare('SELECT COALESCE(MAX(seq), 0) AS head FROM ledger')
+        .get();
+      const receipt = mintReceipt(db, { from_seq: 1, to_seq: head });
+      receiptId = receipt.receipt_id;
+      db.prepare('UPDATE incidents SET receipt = ? WHERE id = ?').run(
+        receiptId,
+        incident.id
+      );
+    }
+
+    return {
+      alert_id: alert.id,
+      repaired_field: alert.field,
+      repaired_seq: repairedSeq,
+      repaired,
+      preserved,
+      recomputed,
+      lost,
+      snapshot_would_lose: snapshotWouldLose,
+      writes,
+      incident_id: incident.id,
+      receipt_id: receiptId,
+    };
+  }).immediate();
 }
 
 /**
@@ -50,18 +200,6 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     error.code = 'UNKNOWN_PLAN';
     throw error;
   }
-  // Plans with approval_requirement: false are implicitly approved when proposed.
-  // They may have status 'proposed' in the database but are considered approved.
-  const implicitlyApproved =
-    plan.status === 'proposed' &&
-    Boolean(plan.plan && plan.plan.approval_requirement === false);
-  if (plan.status !== 'approved' && !implicitlyApproved) {
-    const error = new Error(
-      `execute_plan: plan "${planId}" is ${plan.status}, not approved`
-    );
-    error.code = 'PLAN_NOT_APPROVED';
-    throw error;
-  }
 
   // EXE-01: the submitted plan hash must match the stored (approved) plan.
   if (planHash !== undefined && planHash !== plan.plan_hash) {
@@ -72,37 +210,129 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     throw error;
   }
 
-  // EXE-01: freshness (24h TTL pinned at proposal).
-  if (Date.parse(now) > Date.parse(plan.expires_at)) {
-    const error = new Error(
-      `execute_plan: plan "${planId}" is stale (expired at ${plan.expires_at})`
-    );
-    error.code = 'STALE_PLAN';
-    throw error;
-  }
-
   // EXE-01 / EXE-03: claim the idempotency key and recheck staleness in one
   // immediate transaction so a concurrent duplicate produces exactly one effect.
   // BEGIN IMMEDIATE takes a reserved lock, serialising concurrent execute calls.
-  let replayed = false;
   db.prepare('BEGIN IMMEDIATE').run();
   try {
     const existing = db
-      .prepare('SELECT state, result FROM idempotency_keys WHERE key = ?')
+      .prepare('SELECT plan_id, executor, state, result FROM idempotency_keys WHERE key = ?')
       .get(idempotencyKey);
     if (existing) {
       if (existing.state === 'done') {
+        const cachedResult = JSON.parse(existing.result);
+        if (
+          cachedResult.planId !== planId ||
+          (cachedResult.planHash && cachedResult.planHash !== plan.plan_hash) ||
+          (cachedResult.plan_hash && cachedResult.plan_hash !== plan.plan_hash)
+        ) {
+          db.prepare('COMMIT').run();
+          const error = new Error(
+            `execute_plan: idempotency_key "${idempotencyKey}" already used for a different plan "${cachedResult.planId}"`
+          );
+          error.code = 'IDEMPOTENCY_KEY_CONFLICT';
+          throw error;
+        }
         // Duplicate key: return the original result, replayed, no writes.
         db.prepare('COMMIT').run();
-        replayed = true;
-        return { ...JSON.parse(existing.result), replayed: true };
+        return {
+          ...cachedResult,
+          executor: cachedResult.executor || existing.executor || executor,
+          replayed: true,
+        };
       }
       db.prepare('COMMIT').run();
+      if (existing.plan_id !== planId) {
+        const error = new Error(
+          `execute_plan: idempotency_key "${idempotencyKey}" already used for a different plan "${existing.plan_id}"`
+        );
+        error.code = 'IDEMPOTENCY_KEY_CONFLICT';
+        throw error;
+      }
       const error = new Error(
         `execute_plan: execution already in progress for idempotency key "${idempotencyKey}"`
       );
       error.code = 'IN_PROGRESS';
       throw error;
+    }
+
+    // Check executed status before stale_plan so re-execution with a new key
+    // returns PLAN_ALREADY_EXECUTED instead of illegal_transition.
+    const priorDone = db
+      .prepare("SELECT 1 AS present FROM idempotency_keys WHERE plan_id = ? AND state = 'done' LIMIT 1")
+      .get(planId);
+    if (plan.status === 'executed' || priorDone) {
+      db.prepare('COMMIT').run();
+      const error = new Error(`execute_plan: plan "${planId}" is already executed`);
+      error.code = 'PLAN_ALREADY_EXECUTED';
+      throw error;
+    }
+
+    // Plans with approval_requirement: false are implicitly approved when proposed.
+    // They may have status 'proposed' in the database but are considered approved.
+    const implicitlyApproved =
+      plan.status === 'proposed' &&
+      Boolean(plan.plan && plan.plan.approval_requirement === false);
+    if (plan.status !== 'approved' && !implicitlyApproved) {
+      db.prepare('COMMIT').run();
+      const error = new Error(
+        `execute_plan: plan "${planId}" is ${plan.status}, not approved`
+      );
+      error.code = 'PLAN_NOT_APPROVED';
+      throw error;
+    }
+
+    // EXE-01: freshness (24h TTL pinned at proposal).
+    if (Date.parse(now) > Date.parse(plan.expires_at)) {
+      db.prepare('COMMIT').run();
+      const error = new Error(
+        `execute_plan: plan "${planId}" is stale (expired at ${plan.expires_at})`
+      );
+      error.code = 'STALE_PLAN';
+      throw error;
+    }
+
+    // Separation of duties: executor cannot be the same principal as approver.
+    const approval = db
+      .prepare("SELECT approver FROM approvals WHERE plan_id = ? AND decision = 'approved' ORDER BY at DESC LIMIT 1")
+      .get(planId);
+    if (approval && approval.approver === executor) {
+      db.prepare('COMMIT').run();
+      const error = new Error(
+        `execute_plan: executor "${executor}" cannot be the same principal as approver "${approval.approver}"`
+      );
+      error.code = 'SEPARATION_OF_DUTIES';
+      throw error;
+    }
+
+    // Policy block check: action_class on plan target and each action (entity, field).
+    const planActionClass = (plan.plan && plan.plan.action_class) || 'recovery';
+    const targetBlock = isBlocked(db, {
+      action_class: planActionClass,
+      entity: plan.plan.target,
+    });
+    if (targetBlock.blocked) {
+      db.prepare('COMMIT').run();
+      const error = new Error(
+        `execute_plan: blocked by policy on ${planActionClass}:${plan.plan.target}`
+      );
+      error.code = 'BLOCKED_BY_POLICY';
+      throw error;
+    }
+    for (const action of plan.plan.actions || []) {
+      const actionBlock = isBlocked(db, {
+        action_class: planActionClass,
+        entity: action.entity,
+        field: action.field,
+      });
+      if (actionBlock.blocked) {
+        db.prepare('COMMIT').run();
+        const error = new Error(
+          `execute_plan: blocked by policy on ${planActionClass}:${action.entity}.${action.field}`
+        );
+        error.code = 'BLOCKED_BY_POLICY';
+        throw error;
+      }
     }
 
     db.prepare(
@@ -163,7 +393,7 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
   let repairResult;
   let verification;
   try {
-    repairResult = repair(db, incident.alert_id, { at: now });
+    repairResult = executeActions(db, plan, incident, { at: now });
 
     // EXE-02: execution succeeded; move to verifying.
     transitionIncident(db, plan.incident_id, 'action_receipt', {
@@ -207,7 +437,9 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
   // 3. Record the outcome against the idempotency key.
   const resultJson = JSON.stringify({
     planId,
+    planHash: plan.plan_hash,
     plan_hash: plan.plan_hash,
+    executor,
     replayed: false,
     verification,
     ...repairResult,

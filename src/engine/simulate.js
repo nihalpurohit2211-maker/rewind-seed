@@ -7,9 +7,39 @@
 
 import { write } from '../gateway.js';
 import { appendControlEvent } from '../control.js';
+import { isBlocked } from './block.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const GENESIS_HASH = '0'.repeat(64);
+
+const POSITIVE_NUMERIC_FIELDS = new Set([
+  'qty',
+  'unit_price',
+  'amount',
+  'approved_total',
+  'net',
+  'tax',
+  'payable',
+]);
+
+function actionClassFor(tool) {
+  switch (tool) {
+    case 'pay_invoice':
+    case 'mark_paid':
+      return 'payment';
+    case 'rollback_agent':
+    case 'restore':
+      return 'restore';
+    case 'recompute':
+      return 'recompute';
+    case 'reconstruct':
+      return 'reconstruct';
+    case 'compensate':
+      return 'compensate';
+    default:
+      return tool;
+  }
+}
 
 // Request-scoped simulation actor token. The MCP transport binds the caller's
 // bearer token here for the duration of a tools/call so simulate_plan runs the
@@ -38,6 +68,43 @@ export { simulationContext };
  * @returns {{ ok: boolean, diff: object|null, error: string|null, invariants: { head_seq: number, head_seq_unchanged: boolean, head_hash: string, head_hash_unchanged: boolean } }}
  */
 export function simulateWrite(db, input) {
+  const actionClass = input.action_class || actionClassFor(input.tool);
+  if (actionClass) {
+    const blocked = isBlocked(db, {
+      action_class: actionClass,
+      entity: input.entity,
+      field: input.field,
+    });
+    if (blocked.blocked) {
+      return {
+        ok: false,
+        error: `blocked_by_policy: ${blocked.block.mode} (${blocked.block.reason})`,
+        diff: null,
+        invariants: null,
+      };
+    }
+  }
+
+  if (POSITIVE_NUMERIC_FIELDS.has(input.field)) {
+    if (typeof input.value !== 'number' || !Number.isFinite(input.value) || input.value <= 0) {
+      return {
+        ok: false,
+        error: `invalid_value: field "${input.field}" requires a positive number`,
+        diff: null,
+        invariants: null,
+      };
+    }
+  } else if (input.field === 'discount') {
+    if (typeof input.value !== 'number' || !Number.isFinite(input.value) || input.value < 0) {
+      return {
+        ok: false,
+        error: `invalid_value: field "${input.field}" requires a non-negative number`,
+        diff: null,
+        invariants: null,
+      };
+    }
+  }
+
   const headRow = db
     .prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM ledger')
     .get();

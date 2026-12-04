@@ -714,9 +714,8 @@ function kpi(label, value, sub, options = {}) {
   return [
     '<article class="kpi' + kind + '">',
     '<p class="kpi-label">' + esc(label) + '</p>',
-    '<p class="kpi-value">' + esc(value) + '</p>',
+    '<div class="kpi-row"><p class="kpi-value">' + esc(value) + '</p>' + trend + '</div>',
     '<p class="kpi-sub">' + (options.htmlSub ?? esc(sub ?? '')) + '</p>',
-    trend,
     '</article>',
   ].join('');
 }
@@ -926,9 +925,10 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .kpi-bad::after { background: var(--bad); }
 .kpi-info::after { background: var(--info); }
 .kpi-label { margin: 0; font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.kpi-value { margin: 6px 0 2px; font-size: 27px; font-weight: 660; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 4px 0; }
+.kpi-value { margin: 0; font-size: 27px; font-weight: 660; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .kpi-sub { margin: 0; font-size: 12px; color: var(--muted); }
-.kpi-spark { position: absolute; right: 12px; bottom: 10px; opacity: 0.9; }
+.kpi-spark { position: static; flex-shrink: 0; opacity: 0.95; }
 .spark { overflow: visible; }
 .spark circle { transition: r 0.1s ease, fill 0.1s ease; cursor: crosshair; }
 .spark circle:hover { r: 4; fill: var(--accent); }
@@ -1161,11 +1161,13 @@ function sidebar(activePage, config, health) {
   ].join('');
 }
 
+let currentRefreshHref = null;
+
 function layout(options) {
   const { page, activePage, title, subtitle, body, config, health, actions, refreshHref } = options;
   const headActions = actions ? '<div class="page-actions">' + actions + '</div>' : '';
   const sub = subtitle ? '<p>' + esc(subtitle) + '</p>' : '';
-  const refreshUrl = refreshHref || '/console';
+  const refreshUrl = refreshHref || currentRefreshHref || '/console';
   return [
     '<!doctype html>',
     '<html lang="en">',
@@ -1222,10 +1224,11 @@ function safetyTelemetry(db) {
   if (tableExists(db, 'control_events')) {
     try {
       const vc = verifyControlChain(db);
+      const totalControl = scalar(db, 'SELECT COUNT(*) AS n FROM control_events');
       const head = rows(db, 'SELECT id, hash FROM control_events ORDER BY id DESC LIMIT 1')[0];
       controlChain = {
         ok: Boolean(vc.ok),
-        count: vc.count ?? 0,
+        count: vc.count ?? totalControl,
         head_id: head?.id ?? null,
         head_hash: head?.hash ?? null,
         first_bad_seq: vc.first_bad_seq ?? null,
@@ -1431,17 +1434,6 @@ function pageOverview(db, config) {
   const body = [
     demoBanner(config),
     '<div class="grid grid-kpi">' + kpis + '</div>',
-    '<div class="grid grid-3">',
-    card('System status', '<ul class="status-list">' + statusRows + '</ul>', {
-      subtitle: 'Three independent statuses; none of them can stand in for another.',
-    }),
-    card('Incidents by state', incidentDonut + chartLegend(incidentItems), {
-      subtitle: 'open → planned → reconciling → resolved · click a slice to filter',
-    }),
-    card('Invariants', invariantDonut + chartLegend(invariantItems), {
-      subtitle: passing + '/' + (passing + failing.length) + ' passing · evaluated on ' + (health.entity ?? '—'),
-    }),
-    '</div>',
     '<div class="grid grid-2">',
     card(
       'Dual chain & engine telemetry',
@@ -1465,6 +1457,17 @@ function pageOverview(db, config) {
       ]),
       { subtitle: 'pre-dispatch kill switches, agent containment and external-effect state' }
     ),
+    '</div>',
+    '<div class="grid grid-3">',
+    card('System status', '<ul class="status-list">' + statusRows + '</ul>', {
+      subtitle: 'Three independent statuses; none of them can stand in for another.',
+    }),
+    card('Incidents by state', incidentDonut + chartLegend(incidentItems), {
+      subtitle: 'open → planned → reconciling → resolved · click a slice to filter',
+    }),
+    card('Invariants', invariantDonut + chartLegend(invariantItems), {
+      subtitle: passing + '/' + (passing + failing.length) + ' passing · evaluated on ' + (health.entity ?? '—'),
+    }),
     '</div>',
     card(
       'Invariant checks',
@@ -1563,7 +1566,7 @@ function incidentFilter(query) {
 }
 
 function pageIncidents(db, config, query) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const { clause, params } = incidentFilter(query);
   const list = rows(
     db,
@@ -1726,7 +1729,7 @@ function timelineItem(kind, head, detail) {
 }
 
 function pageIncidentDetail(db, config, incidentId) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const incident = row(db, 'SELECT * FROM incidents WHERE id = ?', [incidentId]);
   if (!incident) {
     return {
@@ -1777,7 +1780,7 @@ function pageIncidentDetail(db, config, incidentId) {
   const events = rows(
     db,
     'SELECT id, event_type, actor, actor_role, payload, at FROM control_events WHERE ref_id = ? OR payload LIKE ? ORDER BY id DESC LIMIT 30',
-    [incident.id, '%' + incident.id + '%']
+    [incident.id, '%"' + incident.id + '"%']
   );
 
   const planEvents = events.filter((e) => e.event_type === 'propose_plan');
@@ -2001,7 +2004,7 @@ function pageIncidentDetail(db, config, incidentId) {
       { subtitle: 'facts carry a sequence number; hypotheses do not' }
     ),
     card(
-      'Evidence',
+      'Recent evidence',
       table(
         [
           { label: 'Source', key: 'source_system', render: (r) => esc(r.source_system) },
@@ -2011,7 +2014,8 @@ function pageIncidentDetail(db, config, incidentId) {
         ],
         rows(db, 'SELECT * FROM evidence_items ORDER BY received_at DESC LIMIT 50'),
         { emptyTitle: 'No evidence ingested', emptyDetail: 'Evidence arrives through integration_events; the ledger is its own evidence.' }
-      )
+      ),
+      { subtitle: 'global integration evidence feed (not scoped to a single incident)' }
     ),
     card(
       'External effects',
@@ -2166,7 +2170,7 @@ function planPreviewCard(db, planRow) {
 }
 
 function pageRepairs(db, config) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const events = rows(
     db,
     'SELECT id, event_type, actor, actor_role, ref_type, ref_id, payload, at FROM control_events ' +
@@ -2671,7 +2675,7 @@ function pageReceipts(db, config, query) {
 // ---------------------------------------------------------------------------
 
 function pageBlast(db, config, query) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const incidents = rows(db, 'SELECT id, alert_id FROM incidents ORDER BY COALESCE(opened_seq, 0) DESC, id DESC LIMIT 50');
   const requested = query.incident ?? incidents[0]?.id ?? null;
 
@@ -2752,10 +2756,10 @@ function pageBlast(db, config, query) {
             '<a class="btn btn-sm" href="/console/compare">Clean vs faulted</a>' +
             '</div>' +
             '<dl class="kv">' +
-            '<dt>Rule</dt><dd class="mono">' + esc(focus.rule_id ?? '—') + '</dd>' +
-            '<dt>Entity</dt><dd class="mono">' + esc(focus.entity ?? '—') + '</dd>' +
+            '<dt>Rule</dt><dd>' + pill(focus.rule_id ?? '—', 'info', 'mono') + '</dd>' +
+            '<dt>Entity</dt><dd>' + pill(focus.entity ?? '—', 'muted', 'mono') + '</dd>' +
             '<dt>Field</dt><dd class="mono">' + esc(focus.field ?? '—') + '</dd>' +
-            '<dt>First bad seq</dt><dd class="mono">#' + esc(focus.first_bad_seq ?? '—') + '</dd>' +
+            '<dt>First bad seq</dt><dd>' + pill('#' + (focus.first_bad_seq ?? '—'), 'bad', 'mono') + '</dd>' +
             '<dt>State</dt><dd>' + statusPill(focus.state) + '</dd>' +
             '<dt>Opened seq</dt><dd class="mono">' + esc(focus.opened_seq ?? '—') + '</dd>' +
             '<dt>Repaired seq</dt><dd class="mono">' + esc(focus.repaired_seq ?? '—') + '</dd>' +
@@ -2895,7 +2899,7 @@ function runColumn(title, kind, run, diffKeys, options = {}) {
 }
 
 function pageCompare(db, config, query) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const runs = rows(db, 'SELECT * FROM scan_runs ORDER BY started_at DESC LIMIT 10');
   const shouldRun = String(query.run ?? '1') !== '0';
   const twin = shouldRun ? runTwinComparison() : { clean: null, faulted: null, diff: null, error: null };
@@ -3201,7 +3205,7 @@ function pageWorld(db, config) {
 // ---------------------------------------------------------------------------
 
 function pageActivity(db, config, query) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const q = (query.q ?? '').trim();
   const like = '%' + q + '%';
 
@@ -3225,10 +3229,10 @@ function pageActivity(db, config, query) {
     ? (q
         ? rows(
             db,
-            'SELECT * FROM request_log WHERE request_id LIKE ? OR principal_id LIKE ? OR tool LIKE ? ORDER BY id DESC LIMIT 50',
+            'SELECT * FROM request_log WHERE request_id LIKE ? OR principal_id LIKE ? OR tool LIKE ? ORDER BY ts DESC, rowid DESC LIMIT 50',
             [like, like, like]
           )
-        : rows(db, 'SELECT * FROM request_log ORDER BY id DESC LIMIT 50'))
+        : rows(db, 'SELECT * FROM request_log ORDER BY ts DESC, rowid DESC LIMIT 50'))
     : [];
 
   const filters =
@@ -3415,7 +3419,7 @@ function pageActivity(db, config, query) {
 // ---------------------------------------------------------------------------
 
 function pageIntegrations(db, config) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const sources = rows(
     db,
     'SELECT source_system, COUNT(*) AS events, MAX(received_at) AS last_at FROM integration_events GROUP BY source_system ORDER BY events DESC'
@@ -3499,7 +3503,7 @@ function pageIntegrations(db, config) {
 // ---------------------------------------------------------------------------
 
 function pagePolicies(db, config) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const hasPolicies = tableExists(db, 'policies');
   const policyRows = hasPolicies ? rows(db, 'SELECT * FROM policies ORDER BY id') : [];
 
@@ -3611,7 +3615,7 @@ function pagePolicies(db, config) {
 // ---------------------------------------------------------------------------
 
 function pageHistory(db, config) {
-  const health = systemHealth(db, config);
+  const health = systemHealth(db, config, { deep: true });
   const list = receiptRows(db);
   const resolved = list.filter((r) => (r.state ?? '') === 'resolved');
   const totalPreserved = resolved.reduce((s, r) => s + Number(r.preserved ?? 0), 0);
@@ -3851,8 +3855,8 @@ export function renderApi(pathname, db, config, query = {}, authorization = unde
         : rows(db, 'SELECT * FROM control_events ORDER BY id DESC LIMIT ?', [limit]);
       const reqRows = tableExists(db, 'request_log')
         ? (q
-            ? rows(db, 'SELECT * FROM request_log WHERE request_id LIKE ? OR principal_id LIKE ? OR tool LIKE ? ORDER BY id DESC LIMIT ?', [like, like, like, limit])
-            : rows(db, 'SELECT * FROM request_log ORDER BY id DESC LIMIT ?', [limit]))
+            ? rows(db, 'SELECT * FROM request_log WHERE request_id LIKE ? OR principal_id LIKE ? OR tool LIKE ? ORDER BY ts DESC, rowid DESC LIMIT ?', [like, like, like, limit])
+            : rows(db, 'SELECT * FROM request_log ORDER BY ts DESC, rowid DESC LIMIT ?', [limit]))
         : [];
       return jsonPage(200, {
         ok: true,
@@ -3911,36 +3915,46 @@ export function renderConsole(pathname, db, config, query = {}) {
   const segments = rest ? rest.split('/') : [];
   const head = segments[0] ?? '';
 
-  if (head === '' || head === 'overview') return pageOverview(db, config);
-  if (head === 'incidents' && segments[1]) return pageIncidentDetail(db, config, decodeURIComponent(segments[1]));
-  if (head === 'incidents') return pageIncidents(db, config, query);
-  if (head === 'world') return pageWorld(db, config);
-  if (head === 'repairs') return pageRepairs(db, config);
-  if (head === 'compare') return pageCompare(db, config, query);
-  if (head === 'receipts') return pageReceipts(db, config, query);
-  if (head === 'blast') return pageBlast(db, config, query);
-  if (head === 'activity') return pageActivity(db, config, query);
-  if (head === 'integrations') return pageIntegrations(db, config);
-  if (head === 'policies') return pagePolicies(db, config);
-  if (head === 'history') return pageHistory(db, config);
+  const qs = new URLSearchParams(
+    Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== null && String(v) !== '')
+  ).toString();
+  const refreshHref = qs ? pathname + '?' + qs : pathname;
 
-  const health = systemHealth(db, config);
-  return {
-    status: 404,
-    contentType: 'text/html; charset=utf-8',
-    body: layout({
-      page: 'Not found',
-      activePage: '',
-      title: 'Page not found',
-      subtitle: 'No console page matches /console/' + segments.join('/') + '.',
-      body:
-        '<div class="card"><div class="card-body">' +
-        emptyState('Nothing at this address', 'The console has a fixed set of read-only pages.', '<a class="btn" href="/console">Back to overview</a>') +
-        '</div></div>',
-      config,
-      health,
-    }),
-  };
+  currentRefreshHref = refreshHref;
+  try {
+    if (head === '' || head === 'overview') return pageOverview(db, config);
+    if (head === 'incidents' && segments[1]) return pageIncidentDetail(db, config, decodeURIComponent(segments[1]));
+    if (head === 'incidents') return pageIncidents(db, config, query);
+    if (head === 'world') return pageWorld(db, config);
+    if (head === 'repairs') return pageRepairs(db, config);
+    if (head === 'compare') return pageCompare(db, config, query);
+    if (head === 'receipts') return pageReceipts(db, config, query);
+    if (head === 'blast') return pageBlast(db, config, query);
+    if (head === 'activity') return pageActivity(db, config, query);
+    if (head === 'integrations') return pageIntegrations(db, config);
+    if (head === 'policies') return pagePolicies(db, config);
+    if (head === 'history') return pageHistory(db, config);
+
+    const health = systemHealth(db, config, { deep: true });
+    return {
+      status: 404,
+      contentType: 'text/html; charset=utf-8',
+      body: layout({
+        page: 'Not found',
+        activePage: '',
+        title: 'Page not found',
+        subtitle: 'No console page matches /console/' + segments.join('/') + '.',
+        body:
+          '<div class="card"><div class="card-body">' +
+          emptyState('Nothing at this address', 'The console has a fixed set of read-only pages.', '<a class="btn" href="/console">Back to overview</a>') +
+          '</div></div>',
+        config,
+        health,
+      }),
+    };
+  } finally {
+    currentRefreshHref = null;
+  }
 }
 
 export default renderConsole;
