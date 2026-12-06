@@ -22,7 +22,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    healthCheckPath: /health
+    healthCheckPath: /health?deep=1
     envVars:
       - key: REWIND_ENV
         # Ephemeral demo-only instance (server.js refuses production + ALLOW_RESET=true).
@@ -33,12 +33,20 @@ services:
         value: 0.0.0.0
       - key: DB_PATH
         value: /data/world.db
+      - key: LOG_LEVEL
+        value: info
+      - key: BUSY_TIMEOUT_MS
+        value: "5000"
       - key: MCP_AUTH_MODE
         value: open
       - key: ALLOW_RESET
         value: "true"
       - key: ALLOW_FAULTS
         value: "true"
-      # TOKEN_SECRET only needs 32+ characters; Render generates it.
+      # Render generates 32+ char random secrets for these keys automatically.
       - key: TOKEN_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: CHECKPOINT_KEY
         generateValue: true

@@ -9,7 +9,7 @@ Comparing recovery approaches against the f1 fault scenario (INV-1042.qty broken
 | naive_inverse | 0 | 0 | yes | no | yes | Naive inverse may overwrite later valid writes without checking context |
 | rule_only | 4 | 0 | yes | no | yes | Rule-only repair may bypass policy/approval gates |
 | unguarded_repair | 0 | 0 | yes | no | yes | Unguarded repair bypasses policy/approval/freshness checks |
-| rewind_full_flow | 0 | 0 | yes | no | yes | Full orchestrator flow with safety gate, approval, execution, verification |
+| rewind_full_flow | 1 | 0 | yes | no | yes | Full orchestrator flow with safety gate, approval, execution, verification |
 
 ## Findings
 
