@@ -187,11 +187,30 @@ export function runScenario(db, id) {
 
   // EXE-06: f1 records PAY-1042 as a pending_human external effect; no path
   // rewrites the payment. f1's alert A-1 becomes incident INC-A-1.
-  if (id === 'f1') {
+  if (id === 'f1' || id === 'f4') {
     recordEffect(db, {
       incidentId: 'INC-A-1',
       type: 'payment',
       targetRef: 'PAY-1042',
+      class: 'irreversible',
+      owner: 'AG-PAY',
+      evidenceRef: 'INV-1042',
+      state: 'pending_human',
+    });
+  }
+  if (id === 'f4') {
+    const dupInc = db
+      .prepare(
+        `SELECT i.id FROM incidents i
+           JOIN alerts a ON a.id = i.alert_id
+          WHERE a.rule_id = 'INV-ONE-PAYMENT'
+          ORDER BY i.rowid DESC LIMIT 1`
+      )
+      .get();
+    recordEffect(db, {
+      incidentId: dupInc?.id || 'INC-A-1',
+      type: 'payment',
+      targetRef: 'PAY-1042-B',
       class: 'irreversible',
       owner: 'AG-PAY',
       evidenceRef: 'INV-1042',

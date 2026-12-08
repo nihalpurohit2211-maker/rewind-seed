@@ -214,13 +214,42 @@ function findTool(name) {
   return tools.find((t) => t.name === name);
 }
 
+const MAX_CONSOLE_NOTICE_LEN = 500;
+
+function sanitizeConsoleNotice(notice) {
+  const clean = String(notice ?? '')
+    .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+    .trim();
+  if (clean.length <= MAX_CONSOLE_NOTICE_LEN) return clean;
+  return clean.slice(0, MAX_CONSOLE_NOTICE_LEN - 3) + '...';
+}
+
+function consoleNoticeLocation(basePath, notice) {
+  const safeBase = String(basePath ?? '/console').replace(/[\r\n\x00-\x1f\x7f]/g, '');
+  return `${safeBase}?notice=${encodeURIComponent(sanitizeConsoleNotice(notice))}`;
+}
+
 function redirectConsole(res, location, protocol) {
+  const safeLocation = String(location ?? '/console').replace(/[\r\n\x00-\x1f\x7f]/g, '');
   res.writeHead(303, {
-    location,
+    location: safeLocation,
     ...CONSOLE_HEADERS,
     'MCP-Protocol-Version': protocol,
   });
   res.end();
+}
+
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
 }
 
 async function handleConsolePost(req, res, pathname, db, config, protocol) {
@@ -240,6 +269,33 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
     return;
   }
 
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  if (!contentType.startsWith('application/x-www-form-urlencoded')) {
+    sendJson(res, 415, { error: 'unsupported_media_type' }, protocol, CONSOLE_HEADERS);
+    return;
+  }
+
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    sendJson(res, 403, { error: 'csrf_blocked' }, protocol, CONSOLE_HEADERS);
+    return;
+  }
+
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.length > 0) {
+    let originHost = null;
+    try {
+      originHost = new URL(origin).host.toLowerCase();
+    } catch {
+      originHost = null;
+    }
+    const reqHost = String(req.headers.host || '').toLowerCase();
+    if (!originHost || !reqHost || originHost !== reqHost) {
+      sendJson(res, 403, { error: 'csrf_blocked' }, protocol, CONSOLE_HEADERS);
+      return;
+    }
+  }
+
   const body = await readBody(req, MAX_BODY);
   if (body.tooLarge) {
     sendJson(res, 413, { error: 'payload_too_large' }, protocol);
@@ -247,22 +303,40 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
   }
 
   const params = new URLSearchParams(body.raw.toString('utf8'));
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies.rewind_csrf || '';
+  const formToken = params.get('_csrf') || '';
+  if (!cookieToken || !formToken || !eq(formToken, cookieToken)) {
+    sendJson(res, 403, { error: 'csrf_mismatch' }, protocol, CONSOLE_HEADERS);
+    return;
+  }
+
   const rest = pathname.replace(/^\/console/, '').replace(/^\/+|\/+$/g, '');
   const segments = rest ? rest.split('/') : [];
 
   try {
     if (segments[0] === 'actions' && segments[1] === 'run-scenario') {
-      const id = params.get('id') || 'f1';
+      const id = (params.get('id') ?? '').trim();
+      if (!id) {
+        sendJson(
+          res,
+          400,
+          { error: 'missing_scenario_id', message: 'Scenario id is required' },
+          protocol,
+          CONSOLE_HEADERS
+        );
+        return;
+      }
       const result = await findTool('run_scenario').handler(db, { id }, config);
       const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || `Scenario ${id} ran.`;
-      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
       return;
     }
 
     if (segments[0] === 'actions' && segments[1] === 'reset') {
       const result = await findTool('reset_demo_data').handler(db, {}, config);
       const notice = result?.content?.[0]?.text || 'Demo world reset.';
-      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
       return;
     }
 
@@ -287,7 +361,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
         config
       );
       const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent action processed.';
-      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
       return;
     }
 
@@ -302,7 +376,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
         DEMO_OPERATOR_PRINCIPAL
       );
       const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent quarantined.';
-      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
       return;
     }
 
@@ -317,7 +391,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
         DEMO_OPERATOR_PRINCIPAL
       );
       const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent released.';
-      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
       return;
     }
 
@@ -336,7 +410,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
         DEMO_OPERATOR_PRINCIPAL
       );
       const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Action class blocked.';
-      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
       return;
     }
 
@@ -404,7 +478,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
         return;
       }
 
-      redirectConsole(res, back + '?notice=' + encodeURIComponent(notice), protocol);
+      redirectConsole(res, consoleNoticeLocation(back, notice), protocol);
       return;
     }
 
@@ -670,7 +744,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     return;
   }
 
-  const pathname = url.pathname;
+  const pathname = url.pathname.replace(/\/{2,}/g, '/');
 
   // DNS-rebinding guard (W1.1): reject a disallowed Host or Origin before any
   // routing. A missing Host is 403, not a pass; a missing Origin is allowed
@@ -680,7 +754,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   // private IP as Host, which is not in the allowlist. `GET /health` is public,
   // read-only and token-free, so it alone skips both validations; every other
   // path still runs them.
-  const isPlatformHealth = req.method === 'GET' && pathname === '/health';
+  const isPlatformHealth =
+    (req.method === 'GET' || req.method === 'HEAD') && pathname === '/health';
   if (!isPlatformHealth) {
     const headers = new Headers(req.headers);
     const originCheck = ALLOWED_ORIGINS.includes('*')
@@ -725,27 +800,52 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     return;
   }
 
-  if (req.method === 'GET' && pathname === '/health') {
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/favicon.ico') {
+    sendEmpty(res, 204, protocol);
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/health') {
     const healthHeaders = {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
     };
     try {
       const deep = url.searchParams.get('deep') === '1';
       const body = systemHealth(db, config, { deep });
-      // The platform health check keys on the status code, so a broken chain
-      // must fail it: deep + intact === false answers 503 with the same body.
-      const status = deep && body.ledger.intact === false ? 503 : 200;
-      sendJson(res, status, body, protocol, healthHeaders);
+      const deepUnhealthy =
+        deep &&
+        (!body.ok ||
+          !body.ledger?.intact ||
+          !body.control?.intact ||
+          (body.rules?.failing ?? 0) > 0 ||
+          (body.alerts?.open ?? 0) > 0);
+      const status = deepUnhealthy ? 503 : 200;
+      if (req.method === 'HEAD') {
+        sendEmpty(res, status, protocol, {
+          'content-type': 'application/json',
+          ...healthHeaders,
+        });
+      } else {
+        sendJson(res, status, body, protocol, healthHeaders);
+      }
     } catch (err) {
       log('error', 'health.error', { message: err.message });
-      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol, healthHeaders);
+      if (req.method === 'HEAD') {
+        sendEmpty(res, 503, protocol, {
+          'content-type': 'application/json',
+          ...healthHeaders,
+        });
+      } else {
+        sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol, healthHeaders);
+      }
     }
     return;
   }
 
   // Landing page (W1.3): exact path only, so it never shadows /mcp.
-  if (req.method === 'GET' && pathname === '/') {
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/') {
     try {
       const html = renderLanding(db, config);
       res.writeHead(200, {
@@ -753,16 +853,20 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         ...CONSOLE_HEADERS,
         'MCP-Protocol-Version': protocol,
       });
-      res.end(html);
+      res.end(req.method === 'HEAD' ? undefined : html);
     } catch (err) {
       log('error', 'landing.error', { message: err.message });
-      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+      if (req.method === 'HEAD') {
+        sendEmpty(res, 503, protocol, { 'content-type': 'application/json' });
+      } else {
+        sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+      }
     }
     return;
   }
 
   // Proof exhibit (W1.4): exact path only, so it never shadows /mcp.
-  if (req.method === 'GET' && pathname === '/proof') {
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/proof') {
     try {
       const html = renderProof(db, config);
       res.writeHead(200, {
@@ -770,10 +874,14 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         ...CONSOLE_HEADERS,
         'MCP-Protocol-Version': protocol,
       });
-      res.end(html);
+      res.end(req.method === 'HEAD' ? undefined : html);
     } catch (err) {
       log('error', 'proof.error', { message: err.message });
-      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+      if (req.method === 'HEAD') {
+        sendEmpty(res, 503, protocol, { 'content-type': 'application/json' });
+      } else {
+        sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+      }
     }
     return;
   }
@@ -845,21 +953,32 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   // Operator console (DSH-01..05): read-only, no-build HTML. Exact prefix only,
   // so it never shadows /mcp. JSON exports are served from the same renderer.
   if (
-    req.method === 'GET' &&
+    (req.method === 'GET' || req.method === 'HEAD') &&
     (pathname === '/console' || pathname.startsWith('/console/'))
   ) {
     try {
       const query = Object.fromEntries(url.searchParams);
-      const page = renderConsole(pathname, db, config, query);
+      const cookies = parseCookies(req.headers.cookie);
+      const existingCsrf = cookies.rewind_csrf;
+      const csrfToken =
+        typeof existingCsrf === 'string' && /^[0-9a-f]{32,128}$/i.test(existingCsrf)
+          ? existingCsrf
+          : randomBytes(32).toString('hex');
+      const page = renderConsole(pathname, db, config, query, { csrfToken });
       res.writeHead(page.status, {
         'content-type': page.contentType,
         ...CONSOLE_HEADERS,
+        'Set-Cookie': `rewind_csrf=${csrfToken}; Path=/console; HttpOnly; SameSite=Lax`,
         'MCP-Protocol-Version': protocol,
       });
-      res.end(page.body);
+      res.end(req.method === 'HEAD' ? undefined : page.body);
     } catch (err) {
       log('error', 'console.error', { message: err.message });
-      sendJson(res, 503, { status: 'error', error: 'console_unavailable' }, protocol);
+      if (req.method === 'HEAD') {
+        sendEmpty(res, 503, protocol, { 'content-type': 'application/json' });
+      } else {
+        sendJson(res, 503, { status: 'error', error: 'console_unavailable' }, protocol);
+      }
     }
     return;
   }
@@ -886,7 +1005,13 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   }
 
   if (req.method !== 'POST') {
-    sendEmpty(res, 405, protocol, { Allow: 'POST, OPTIONS', ...corsHeaders });
+    sendJson(
+      res,
+      405,
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Method Not Allowed' } },
+      protocol,
+      { Allow: 'POST, OPTIONS', ...corsHeaders }
+    );
     return;
   }
 
@@ -977,8 +1102,51 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     return;
   }
 
+  if (!message || typeof message !== 'object') {
+    sendJson(
+      res,
+      400,
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } },
+      protocol,
+      corsHeaders
+    );
+    return;
+  }
+
   const batch = Array.isArray(message);
-  const single = batch ? null : message;
+  if (batch && (message.length === 0 || message.some((item) => !item || typeof item !== 'object' || Array.isArray(item)))) {
+    sendJson(
+      res,
+      400,
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid batch request' } },
+      protocol,
+      corsHeaders
+    );
+    return;
+  }
+
+  const itemsToValidate = batch ? message : [message];
+  for (const item of itemsToValidate) {
+    const hasId = Object.prototype.hasOwnProperty.call(item, 'id');
+    const rawId = hasId ? item.id : null;
+    if (
+      hasId &&
+      rawId !== null &&
+      typeof rawId !== 'string' &&
+      (typeof rawId !== 'number' || !Number.isFinite(rawId))
+    ) {
+      sendJson(
+        res,
+        400,
+        { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request id' } },
+        protocol,
+        corsHeaders
+      );
+      return;
+    }
+  }
+
+  const single = batch ? message[0] : message;
   const id =
     single && typeof single === 'object' &&
     Object.prototype.hasOwnProperty.call(single, 'id')

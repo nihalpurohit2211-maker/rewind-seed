@@ -5,6 +5,7 @@ import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { repair } from '../src/repair.js';
 import { rules } from '../src/rules.js';
+import { markEffectResolved } from '../src/engine/effects.js';
 import { verifyReceipt } from '../src/receipt.js';
 import { tools } from '../src/tools.js';
 
@@ -95,6 +96,23 @@ test('after the trigger is dropped, repair commits seqs 29-32 and the contract h
   assert.equal(result.repaired, 1);
   assert.equal(result.lost, 0);
 
+  for (const entity of ['INV-1042', 'INV-1017']) {
+    for (const rule of rules) {
+      const outcome = rule.check(db, entity);
+      if (entity === 'INV-1042' && rule.id === 'INV-PAID-VS-PAYABLE') {
+        assert.equal(outcome.pass, false);
+        assert.match(outcome.detail, /overpaid_delta 76464/);
+      } else {
+        assert.equal(
+          outcome.pass,
+          true,
+          `${rule.id} should pass for ${entity}: ${outcome.detail}`
+        );
+      }
+    }
+  }
+
+  markEffectResolved(db, { effectId: 'PAY-1042', resolver: 'human', state: 'compensated' });
   for (const entity of ['INV-1042', 'INV-1017']) {
     for (const rule of rules) {
       const outcome = rule.check(db, entity);

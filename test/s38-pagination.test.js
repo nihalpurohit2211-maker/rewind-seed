@@ -51,7 +51,11 @@ test('limit is capped at 200 and invalid values are rejected', async () => {
   await seed(db);
   await runScenario(db, 'f1');
 
-  const capped = getActionLog(db, { limit: 9999 });
+  const overLimit = getActionLog(db, { limit: 9999 });
+  assert.equal(overLimit.isError, true);
+  assert.match(overLimit.content[0].text, /limit/i);
+
+  const capped = getActionLog(db, { limit: 200 });
   assert.equal(capped.structuredContent.entries.length, 28);
 
   const bad = getActionLog(db, { limit: 0 });

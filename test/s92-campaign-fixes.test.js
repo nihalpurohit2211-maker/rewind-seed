@@ -216,7 +216,7 @@ test('s92: systemHealth deep=true reports degraded on failing rules and broken e
   await mcpCall(base, 'reconcile_world', {});
 
   const degraded = systemHealth(db, config, { deep: true });
-  assert.equal(degraded.business, 'degraded', 'business must be degraded when rules fail');
+  assert.equal(degraded.business, 'failing', 'business must be failing when rules fail');
   assert.equal(degraded.evidence, 'verified');
 
   // Tamper control_events hash directly

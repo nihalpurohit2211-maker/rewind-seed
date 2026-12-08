@@ -272,12 +272,23 @@ test('s93: /console zero-JS POST walkthrough (f1 -> investigate -> propose -> ap
 
   try {
     const base = `http://127.0.0.1:${app.server.address().port}`;
+    const overview = await fetch(`${base}/console`);
+    assert.equal(overview.status, 200);
+    const overviewHtml = await overview.text();
+    const cookieMatch = (overview.headers.get('set-cookie') || '').match(/rewind_csrf=([^;]+)/);
+    const inputMatch = overviewHtml.match(/name="_csrf"\s+value="([^"]+)"/);
+    assert.ok(cookieMatch && inputMatch, 'GET /console must issue rewind_csrf cookie and _csrf input');
+    const csrfHeaders = {
+      'content-type': 'application/x-www-form-urlencoded',
+      cookie: `rewind_csrf=${cookieMatch[1]}`,
+    };
+    const csrfField = `_csrf=${encodeURIComponent(inputMatch[1])}`;
 
     // 1. Run f1 via POST /console/actions/run-scenario
     const r1 = await fetch(`${base}/console/actions/run-scenario`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'id=f1',
+      headers: csrfHeaders,
+      body: `id=f1&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(r1.status, 303);
@@ -287,19 +298,39 @@ test('s93: /console zero-JS POST walkthrough (f1 -> investigate -> propose -> ap
     const incPath = `/console/incidents/${encodeURIComponent(inc.id)}`;
 
     // 2. Investigate
-    const r2 = await fetch(`${base}${incPath}/investigate`, { method: 'POST', redirect: 'manual' });
+    const r2 = await fetch(`${base}${incPath}/investigate`, {
+      method: 'POST',
+      headers: csrfHeaders,
+      body: csrfField,
+      redirect: 'manual',
+    });
     assert.equal(r2.status, 303);
 
     // 3. Propose
-    const r3 = await fetch(`${base}${incPath}/propose`, { method: 'POST', redirect: 'manual' });
+    const r3 = await fetch(`${base}${incPath}/propose`, {
+      method: 'POST',
+      headers: csrfHeaders,
+      body: csrfField,
+      redirect: 'manual',
+    });
     assert.equal(r3.status, 303);
 
     // 4. Approve
-    const r4 = await fetch(`${base}${incPath}/approve`, { method: 'POST', redirect: 'manual' });
+    const r4 = await fetch(`${base}${incPath}/approve`, {
+      method: 'POST',
+      headers: csrfHeaders,
+      body: csrfField,
+      redirect: 'manual',
+    });
     assert.equal(r4.status, 303);
 
     // 5. Execute
-    const r5 = await fetch(`${base}${incPath}/execute`, { method: 'POST', redirect: 'manual' });
+    const r5 = await fetch(`${base}${incPath}/execute`, {
+      method: 'POST',
+      headers: csrfHeaders,
+      body: csrfField,
+      redirect: 'manual',
+    });
     assert.equal(r5.status, 303);
 
     // 6. Verify /proof reflects Surgically Repaired

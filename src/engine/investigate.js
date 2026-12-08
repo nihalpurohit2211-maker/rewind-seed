@@ -10,6 +10,7 @@
 import { attribute } from '../attribution.js';
 import { appendControlEvent } from '../control.js';
 import { verifyChain } from '../receipt.js';
+import { transitionIncident } from './incidents.js';
 
 // ---------------------------------------------------------------------------
 // Investigation report schema and validator
@@ -273,6 +274,13 @@ export function investigateIncident(db, incidentId) {
   const errors = validateReport(report);
   if (errors.length > 0) {
     throw new Error(`investigate: invalid report: ${errors.join(', ')}`);
+  }
+
+  if (incident.state === 'open') {
+    transitionIncident(db, incidentId, 'investigate', {
+      actor: 'system',
+      actorRole: 'system',
+    });
   }
 
   // Record the investigation as a control event.

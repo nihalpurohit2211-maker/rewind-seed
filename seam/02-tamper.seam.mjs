@@ -72,7 +72,7 @@ test('S2.1: trigger refuses, demo tamper breaks health at seq 12', async () => {
 
     const deep = await health(h2, true);
     assert.equal(deep.ledger.intact, false);
-    assert.equal(deep.status, 'degraded');
+    assert.equal(deep.status, 'unhealthy');
     assert.equal(deep.ledger.first_bad_seq, 12);
   } finally {
     await cleanup(h2 ?? h);

@@ -87,11 +87,22 @@ test('s96: POST /console/actions/quarantine and /release toggle AG-BILL state an
 
   try {
     const base = await listenServer(app);
+    const initRes = await fetch(`${base}/console`);
+    assert.equal(initRes.status, 200);
+    const initHtml = await initRes.text();
+    const cookieMatch = (initRes.headers.get('set-cookie') || '').match(/rewind_csrf=([^;]+)/);
+    const inputMatch = initHtml.match(/name="_csrf"\s+value="([^"]+)"/);
+    assert.ok(cookieMatch && inputMatch, 'GET /console must issue rewind_csrf cookie and _csrf input');
+    const csrfHeaders = {
+      'content-type': 'application/x-www-form-urlencoded',
+      cookie: `rewind_csrf=${cookieMatch[1]}`,
+    };
+    const csrfField = `_csrf=${encodeURIComponent(inputMatch[1])}`;
 
     const qRes = await fetch(`${base}/console/actions/quarantine`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'agent_id=AG-BILL&reason=s96+quarantine',
+      headers: csrfHeaders,
+      body: `agent_id=AG-BILL&reason=s96+quarantine&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(qRes.status, 303);
@@ -109,8 +120,8 @@ test('s96: POST /console/actions/quarantine and /release toggle AG-BILL state an
 
     const rRes = await fetch(`${base}/console/actions/release`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'agent_id=AG-BILL&reason=s96+release',
+      headers: csrfHeaders,
+      body: `agent_id=AG-BILL&reason=s96+release&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(rRes.status, 303);
@@ -132,11 +143,22 @@ test('s96: POST /console/actions/block-class blocks subsequent agent-action with
 
   try {
     const base = await listenServer(app);
+    const initRes = await fetch(`${base}/console`);
+    assert.equal(initRes.status, 200);
+    const initHtml = await initRes.text();
+    const cookieMatch = (initRes.headers.get('set-cookie') || '').match(/rewind_csrf=([^;]+)/);
+    const inputMatch = initHtml.match(/name="_csrf"\s+value="([^"]+)"/);
+    assert.ok(cookieMatch && inputMatch, 'GET /console must issue rewind_csrf cookie and _csrf input');
+    const csrfHeaders = {
+      'content-type': 'application/x-www-form-urlencoded',
+      cookie: `rewind_csrf=${cookieMatch[1]}`,
+    };
+    const csrfField = `_csrf=${encodeURIComponent(inputMatch[1])}`;
 
     const blockRes = await fetch(`${base}/console/actions/block-class`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'action_class=billing.update_invoice&entity=INV-1042&field=tax&mode=stop-new&reason=s96+policy+block',
+      headers: csrfHeaders,
+      body: `action_class=billing.update_invoice&entity=INV-1042&field=tax&mode=stop-new&reason=s96+policy+block&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(blockRes.status, 303);
@@ -146,8 +168,8 @@ test('s96: POST /console/actions/block-class blocks subsequent agent-action with
 
     const actionRes = await fetch(`${base}/console/actions/agent-action`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'agent_id=AG-BILL&tool=update_invoice&entity_id=INV-1042&field=tax&value=999&action_class=billing.update_invoice',
+      headers: csrfHeaders,
+      body: `agent_id=AG-BILL&tool=update_invoice&entity_id=INV-1042&field=tax&value=999&action_class=billing.update_invoice&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(actionRes.status, 303);
@@ -172,11 +194,22 @@ test('s96: POST /console/actions/agent-action forwards source_doc=BAD-DOC-1 and 
 
   try {
     const base = await listenServer(app);
+    const initRes = await fetch(`${base}/console`);
+    assert.equal(initRes.status, 200);
+    const initHtml = await initRes.text();
+    const cookieMatch = (initRes.headers.get('set-cookie') || '').match(/rewind_csrf=([^;]+)/);
+    const inputMatch = initHtml.match(/name="_csrf"\s+value="([^"]+)"/);
+    assert.ok(cookieMatch && inputMatch, 'GET /console must issue rewind_csrf cookie and _csrf input');
+    const csrfHeaders = {
+      'content-type': 'application/x-www-form-urlencoded',
+      cookie: `rewind_csrf=${cookieMatch[1]}`,
+    };
+    const csrfField = `_csrf=${encodeURIComponent(inputMatch[1])}`;
 
     const res = await fetch(`${base}/console/actions/agent-action`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'agent_id=AG-BILL&tool=update_invoice&entity_id=INV-1042&field=tax&value=5000&source_doc=BAD-DOC-1',
+      headers: csrfHeaders,
+      body: `agent_id=AG-BILL&tool=update_invoice&entity_id=INV-1042&field=tax&value=5000&source_doc=BAD-DOC-1&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(res.status, 303);

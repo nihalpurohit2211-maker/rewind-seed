@@ -225,8 +225,11 @@ export function computeScope(db, { incidentId, fromSeq, toSeq } = {}) {
 export function tableOutput(edges, scope) {
   const incoming = {};
   for (const edge of edges) {
+    if (edge.source === edge.target) continue;
     if (!incoming[edge.target]) incoming[edge.target] = [];
-    incoming[edge.target].push(edge.source);
+    if (!incoming[edge.target].includes(edge.source)) {
+      incoming[edge.target].push(edge.source);
+    }
   }
 
   return scope.map((entity) => ({

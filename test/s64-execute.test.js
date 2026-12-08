@@ -57,9 +57,9 @@ test('execute: executePlan runs an approved plan and records the attempt', async
   assert.equal(result.executor, 'AG-EXECUTE');
   assert.equal(result.plan_hash, plan.plan_hash);
 
-  // The incident moved from approved → executing → verifying.
+  // The incident moved from approved -> executing -> verifying -> reconciling (PAY-1042 overpayment open).
   const incident = db.prepare('SELECT state FROM incidents WHERE id = ?').get('INC-A-1');
-  assert.ok(['executing', 'verifying', 'resolved'].includes(incident.state), `incident state was ${incident.state}`);
+  assert.ok(['executing', 'verifying', 'reconciling', 'resolved'].includes(incident.state), `incident state was ${incident.state}`);
 
   // A control event was recorded for execute_plan.
   const event = db.prepare(

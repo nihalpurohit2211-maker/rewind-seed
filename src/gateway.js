@@ -15,10 +15,51 @@ export const REJECTION_REASONS = Object.freeze({
   AGENT_QUARANTINED: 'agent_quarantined',
   NO_PERMISSION: 'no_permission',
   BAD_INPUT: 'bad_input',
+  NOT_FOUND: 'not_found',
   BLOCKED_BY_POLICY: 'blocked_by_policy',
 });
 
 const REJECTION_REASON_VALUES = new Set(Object.values(REJECTION_REASONS));
+
+export const TOOL_REGISTRY = Object.freeze({
+  update_invoice: Object.freeze(['agent_action']),
+  set_tax_rate: Object.freeze([]),
+  set_invoice: Object.freeze([]),
+  adjust_invoice: Object.freeze([]),
+  pay_invoice: Object.freeze([]),
+  mark_paid: Object.freeze([]),
+  approve_po: Object.freeze([]),
+  receive_po: Object.freeze([]),
+  update_order: Object.freeze([]),
+  update_shipment: Object.freeze(['hold_shipment', 'release_shipment']),
+  send_comms: Object.freeze(['hold_comms', 'draft_comms']),
+  rollback_agent: Object.freeze([]),
+  restore: Object.freeze([]),
+  recompute: Object.freeze([]),
+  reconstruct: Object.freeze([]),
+  compensate: Object.freeze([]),
+  note: Object.freeze([]),
+  quarantine_agent: Object.freeze([]),
+  release_agent: Object.freeze([]),
+});
+
+const TOOL_ALIAS_MAP = (() => {
+  const map = new Map();
+  for (const [canonical, aliases] of Object.entries(TOOL_REGISTRY)) {
+    map.set(canonical, canonical);
+    for (const alias of aliases) {
+      map.set(alias, canonical);
+    }
+  }
+  return map;
+})();
+
+export function resolveCanonicalTool(tool) {
+  if (typeof tool !== 'string') return null;
+  const normalized = tool.trim().toLowerCase();
+  if (!normalized) return null;
+  return TOOL_ALIAS_MAP.get(normalized) ?? null;
+}
 
 export function actionClassFor(tool) {
   switch (tool) {
@@ -52,14 +93,6 @@ const TOOL_DOMAIN_PREFIX = Object.freeze({
   receive_po: 'orders',
   pay_invoice: 'payments',
   mark_paid: 'payments',
-});
-
-const TABLE_ACTION_CLASSES = Object.freeze({
-  invoices: ['update_invoice', 'billing.update_invoice'],
-  orders: ['update_order', 'orders.update_order'],
-  payments: ['pay_invoice', 'payment', 'payments.pay_invoice'],
-  shipments: ['update_shipment', 'shipping.update_shipment'],
-  comms: ['send_comms', 'comms.send_comms'],
 });
 
 function reject(reason, message) {
@@ -118,7 +151,7 @@ const TABLE_COLUMNS = {
   orders: ['customer', 'qty', 'unit_price', 'approved_at'],
   purchase_orders: ['order_id', 'qty', 'unit_price', 'approved_total'],
   receipts: ['po_id', 'qty', 'received_at'],
-  invoices: ['qty', 'unit_price', 'discount', 'net', 'tax', 'payable', 'status'],
+  invoices: ['qty', 'unit_price', 'discount', 'net', 'tax'],
   payments: ['invoice_id', 'amount', 'direction', 'paid_at'],
   audit_notes: ['entity', 'note', 'at'],
   agents: ['status'],
@@ -183,7 +216,7 @@ function assertPermission(agent, table, tool, field) {
   // `payments`. This is the single explicit exception; everything else is
   // rejected.
   const markPaidException =
-    tool === 'mark_paid' &&
+    (tool === 'mark_paid' || tool === 'pay_invoice') &&
     table === 'invoices' &&
     field === 'status' &&
     agent.id === 'AG-PAY';
@@ -211,6 +244,7 @@ function coerceValue(field, value) {
 
 export const MAX_QTY = 100000;
 export const MAX_AMOUNT = 100000000;
+export const MAX_SOURCE_DOC_LENGTH = 2000;
 
 const NON_NEGATIVE_COLUMNS = new Set(['qty', 'discount', 'tax', 'payable', 'amount']);
 const AMOUNT_COLUMNS = new Set([
@@ -308,70 +342,7 @@ function assertNumericValue(entity, field, value) {
   }
 }
 
-function defaultsFor(table, entity, field, value, source_doc, at) {
-  switch (table) {
-    case 'payments':
-      return {
-        id: entity,
-        invoice_id: source_doc ?? '',
-        amount: field === 'amount' ? Number(value) : 0,
-        direction: 'debit',
-        paid_at: at,
-      };
-    case 'invoices':
-      return {
-        id: entity,
-        po_id: source_doc ?? '',
-        qty: 0,
-        unit_price: 0,
-        discount: 0,
-        net: 0,
-        tax: 0,
-        payable: 0,
-        status: 'open',
-      };
-    case 'orders':
-      return {
-        id: entity,
-        customer: '',
-        qty: 0,
-        unit_price: 0,
-        approved_at: at,
-      };
-    case 'purchase_orders':
-      return {
-        id: entity,
-        order_id: source_doc ?? '',
-        qty: 0,
-        unit_price: 0,
-        approved_total: 0,
-        discount_rate: 0,
-        tax_rate: 0,
-      };
-    case 'receipts':
-      return {
-        id: entity,
-        po_id: source_doc ?? '',
-        qty: 0,
-        received_at: at,
-      };
-    default:
-      throw new Error(`gateway: no row defaults for ${table}`);
-  }
-}
-
-function createRow(db, { table, entity, field, value, source_doc, at }) {
-  const row = defaultsFor(table, entity, field, value, source_doc, at);
-  row[field] = value;
-
-  const columns = Object.keys(row);
-  const sql =
-    `INSERT INTO ${table} (${columns.join(', ')}) ` +
-    `VALUES (${columns.map(() => '?').join(', ')})`;
-  db.prepare(sql).run(...columns.map((column) => row[column]));
-}
-
-function applyWorldWrite(db, { table, entity, field, value, source_doc, at, seq }) {
+function applyWorldWrite(db, { table, entity, field, value, at, seq }) {
   // audit_notes is append-only: every note is its own AN-<seq> row.
   if (table === 'audit_notes') {
     db.prepare(
@@ -383,12 +354,14 @@ function applyWorldWrite(db, { table, entity, field, value, source_doc, at, seq 
   const stored = coerceValue(field, value);
   const exists = db.prepare(`SELECT 1 AS present FROM ${table} WHERE id = ?`).get(entity);
 
-  if (exists) {
-    db.prepare(`UPDATE ${table} SET ${field} = ? WHERE id = ?`).run(stored, entity);
-    return;
+  if (!exists) {
+    throw reject(
+      REJECTION_REASONS.NOT_FOUND,
+      `gateway: entity "${entity}" does not exist in table "${table}"`
+    );
   }
 
-  createRow(db, { table, entity, field, value: stored, source_doc, at });
+  db.prepare(`UPDATE ${table} SET ${field} = ? WHERE id = ?`).run(stored, entity);
 }
 
 // ---------------------------------------------------------------------------
@@ -405,6 +378,7 @@ export function write(db, input, options = {}) {
   // logged once, here.
   let agent;
   let table;
+  let canonicalTool;
 
   try {
     if (!token) {
@@ -412,6 +386,16 @@ export function write(db, input, options = {}) {
     }
     if (!tool) {
       throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: a tool name is required');
+    }
+    if (typeof tool !== 'string' || tool.trim().length === 0) {
+      throw reject(
+        REJECTION_REASONS.BAD_INPUT,
+        `gateway: tool must be a non-empty string, got ${typeof tool} ${JSON.stringify(tool)}`
+      );
+    }
+    canonicalTool = resolveCanonicalTool(tool);
+    if (!canonicalTool) {
+      throw reject(REJECTION_REASONS.BAD_INPUT, `gateway: unknown tool "${tool}"`);
     }
     if (!entity) {
       throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: an entity is required');
@@ -422,6 +406,7 @@ export function write(db, input, options = {}) {
         `gateway: entity must be a non-empty string, got ${typeof entity} ${JSON.stringify(entity)}`
       );
     }
+    sanitizeTextField(entity, 'entity');
     if (!field) {
       throw reject(REJECTION_REASONS.BAD_INPUT, 'gateway: a field is required');
     }
@@ -450,11 +435,25 @@ export function write(db, input, options = {}) {
     }
 
     table = targetTableFor(entity, field);
+    const entityPattern =
+      table === 'agents' ? /^AG-[A-Z0-9_-]+$/ : /^[A-Z]+-\d+[A-Z0-9-]*(?:-[A-Z0-9]+)*$/;
+    if (!entityPattern.test(entity)) {
+      throw reject(
+        REJECTION_REASONS.BAD_INPUT,
+        `gateway: invalid entity id format "${entity}"`
+      );
+    }
     assertWritableColumn(table, field);
-    assertPermission(agent, table, tool, field);
+    assertPermission(agent, table, canonicalTool, field);
 
     if (source_doc !== undefined && source_doc !== null) {
-      sanitizeTextField(source_doc, 'source_doc');
+      const sanitizedDoc = sanitizeTextField(source_doc, 'source_doc');
+      if (sanitizedDoc.length > MAX_SOURCE_DOC_LENGTH) {
+        throw reject(
+          REJECTION_REASONS.BAD_INPUT,
+          `gateway: source_doc exceeds maximum length of ${MAX_SOURCE_DOC_LENGTH} characters (got ${sanitizedDoc.length})`
+        );
+      }
     }
     if (!NUMERIC_COLUMNS.has(field) && typeof value === 'string') {
       sanitizeTextField(value, field);
@@ -464,19 +463,50 @@ export function write(db, input, options = {}) {
       assertNumericValue(entity, field, value);
     }
 
+    if (table === 'payments') {
+      if (typeof source_doc !== 'string' || source_doc.trim().length === 0) {
+        throw reject(
+          REJECTION_REASONS.BAD_INPUT,
+          `gateway: payments write for ${entity} requires source_doc`
+        );
+      }
+    }
+
+    if (table !== 'audit_notes' && table !== 'orders') {
+      const exists = db.prepare(`SELECT 1 AS present FROM ${table} WHERE id = ?`).get(entity);
+      if (!exists) {
+        if (table === 'payments' && (canonicalTool === 'pay_invoice' || canonicalTool === 'mark_paid')) {
+          const invoiceExists = db
+            .prepare('SELECT 1 AS present FROM invoices WHERE id = ?')
+            .get(source_doc.trim());
+          if (!invoiceExists) {
+            throw reject(
+              REJECTION_REASONS.BAD_INPUT,
+              `gateway: cannot create payment ${entity}; referenced invoice "${source_doc}" does not exist`
+            );
+          }
+        } else {
+          throw reject(
+            REJECTION_REASONS.BAD_INPUT,
+            `gateway: entity "${entity}" does not exist in ${table}`
+          );
+        }
+      }
+    }
+
     // P4-10: block_action_class check — refuse writes matching a blocked class.
     const rawActionClass = input.action_class;
     const explicitActionClass =
       rawActionClass !== undefined && rawActionClass !== null
         ? String(rawActionClass).trim().toLowerCase()
         : '';
-    const derivedClass = String(actionClassFor(tool) || '').trim().toLowerCase();
+    const derivedClass = String(actionClassFor(canonicalTool) || '').trim().toLowerCase();
     const rolePrefix = agent?.role ? String(agent.role).trim().toLowerCase() : '';
     const domainPrefix =
       AGENT_DOMAIN_PREFIX[agent?.id] ||
-      TOOL_DOMAIN_PREFIX[String(tool || '').trim().toLowerCase()] ||
+      TOOL_DOMAIN_PREFIX[canonicalTool] ||
       '';
-    const toolLower = tool ? String(tool).trim().toLowerCase() : '';
+    const toolLower = canonicalTool.toLowerCase();
     const candidates = [...new Set([
       explicitActionClass,
       derivedClass,
@@ -484,7 +514,6 @@ export function write(db, input, options = {}) {
       rolePrefix && toolLower ? `${rolePrefix}.${toolLower}` : '',
       domainPrefix && derivedClass ? `${domainPrefix}.${derivedClass}` : '',
       domainPrefix && toolLower ? `${domainPrefix}.${toolLower}` : '',
-      ...(TABLE_ACTION_CLASSES[table] || []),
     ].filter(Boolean))];
     for (const actionClass of candidates) {
       const blocked = isBlocked(db, { action_class: actionClass, entity, field });
@@ -499,7 +528,7 @@ export function write(db, input, options = {}) {
           agent_id: agent?.id,
           entity,
           field,
-          tool,
+          tool: canonicalTool,
           block: blocked.block,
         });
         throw error;
@@ -515,7 +544,7 @@ export function write(db, input, options = {}) {
       agent_id: agent?.id,
       entity,
       field,
-      tool,
+      tool: canonicalTool ?? tool,
     });
     throw error;
   }
@@ -565,7 +594,7 @@ export function write(db, input, options = {}) {
       seq: nextSeq,
       agent_id: agent.id,
       authority,
-      tool,
+      tool: canonicalTool,
       entity,
       field,
       old,
@@ -584,7 +613,7 @@ export function write(db, input, options = {}) {
       nextSeq,
       agent.id,
       authority,
-      tool,
+      canonicalTool,
       entity,
       field,
       old,
@@ -605,7 +634,7 @@ export function write(db, input, options = {}) {
       hash,
       agent_id: agent.id,
       authority,
-      tool,
+      tool: canonicalTool,
       entity,
       field,
       old,
@@ -618,7 +647,7 @@ export function write(db, input, options = {}) {
     agent_id: result.agent_id,
     entity,
     field,
-    tool,
+    tool: canonicalTool,
   });
 
   return result;

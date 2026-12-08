@@ -169,15 +169,33 @@ test('tools over HTTP reproduce the §10 numbers and preserve the payment', asyn
     assert.equal(alertById.get('A-1').status, 'closed');
     assert.equal(alertById.get('A-2').status, 'closed');
 
-    // 5. get_system_health: the rule id is in the text, all seven pass.
+    // 5. get_system_health: the rule id is in the text, 8 rules total;
+    // INV-PAID-VS-PAYABLE flags PAY-1042 overpayment until mark_effect_resolved.
     const health = await callTool('get_system_health', {});
     const healthResult = health.json.result;
     const text = healthResult.content[0].text;
     assert.match(text, /INV-QTY-MATCH/);
     const evaluated = healthResult.structuredContent.rules;
-    assert.equal(evaluated.length, 7);
+    assert.equal(evaluated.length, 8);
     for (const rule of evaluated) {
-      assert.equal(rule.pass, true, `${rule.id} should pass: ${rule.detail}`);
+      if (rule.id === 'INV-PAID-VS-PAYABLE') {
+        assert.equal(rule.pass, false);
+        assert.match(rule.detail, /76464/);
+      } else {
+        assert.equal(rule.pass, true, `${rule.id} should pass: ${rule.detail}`);
+      }
+    }
+
+    const resolved = await callTool('mark_effect_resolved', {
+      effect_id: 'PAY-1042',
+      resolver: 'human',
+      state: 'compensated',
+    });
+    assert.equal(resolved.json.result.isError, false);
+
+    const healthAfter = await callTool('get_system_health', {});
+    for (const rule of healthAfter.json.result.structuredContent.rules) {
+      assert.equal(rule.pass, true, `${rule.id} should pass after compensation: ${rule.detail}`);
     }
 
     // Kill the server, then read the database file directly.

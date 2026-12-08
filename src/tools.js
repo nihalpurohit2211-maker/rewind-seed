@@ -23,7 +23,7 @@ import { verifyReceipt } from './receipt.js';
 import { resetWorld } from './reset.js';
 import { loadConfig } from './config.js';
 import { systemHealth } from './health.js';
-import { write } from './gateway.js';
+import { write, resolveCanonicalTool } from './gateway.js';
 import { systemActorToken, FIXTURE_TOKENS } from './seed.js';
 import { evaluateWrite } from './alerts.js';
 import { investigateIncident, attributeV2 } from './engine/investigate.js';
@@ -71,6 +71,13 @@ function fail(text) {
 function wrapUntrustedValue(value) {
   if (value === null || value === undefined) return 'null';
   return `[UNTRUSTED_DATA ${JSON.stringify(String(value))}]`;
+}
+
+function listExternalEffects(db, incidentId = null) {
+  const sql = incidentId
+    ? 'SELECT id, id AS effect_id, incident_id, type, target_ref, class, state, owner, evidence_ref, created_at, resolved_at FROM external_effects WHERE incident_id = ? ORDER BY created_at, id'
+    : 'SELECT id, id AS effect_id, incident_id, type, target_ref, class, state, owner, evidence_ref, created_at, resolved_at FROM external_effects ORDER BY created_at, id';
+  return incidentId ? db.prepare(sql).all(incidentId) : db.prepare(sql).all();
 }
 
 // ---------------------------------------------------------------------------
@@ -195,10 +202,9 @@ export function getActionLog(db, args = {}) {
         return fail('limit must be a positive integer.');
       }
       limit = Number(args.limit);
-      if (!Number.isInteger(limit) || limit < 1) {
-        return fail('limit must be a positive integer.');
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        return fail('limit must be an integer between 1 and 200.');
       }
-      if (limit > 200) limit = 200;
     } else {
       limit = 200;
     }
@@ -285,11 +291,13 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
     const dispatched = items.filter((item) => item.dispatched).length;
     const blocked = items.filter((item) => item.blocked).length;
     const explanation = explainScenario(db, id, summary);
+    const effects = listExternalEffects(db);
     const plainSummary =
       `Scenario ${summary.id} ran: ${summary.writes} writes, ${summary.blocked ?? 0} policy-blocked, commerce ${dispatched} dispatched / ${blocked} blocked. ${explanation.what_happened}`;
     const payload = {
       ...summary,
       commerce: { dispatched, blocked, items },
+      effects,
       explanation,
       summary: plainSummary,
     };
@@ -300,10 +308,11 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
   }
 
   const explanation = explainScenario(db, id, summary);
+  const effects = listExternalEffects(db);
   const plainSummary = `Scenario ${summary.id} ran: ${summary.writes} writes. ${explanation.what_happened}`;
   return ok(
     `Scenario ${summary.id} ran: ${summary.writes} writes.\nWhat Happened: ${explanation.what_happened}\nNext: ${explanation.next_step}`,
-    { ...summary, explanation, summary: plainSummary }
+    { ...summary, effects, explanation, summary: plainSummary }
   );
 }
 
@@ -364,16 +373,40 @@ function rollbackAgent(db, args = {}) {
   return ok(text, { ...result, attribution, counterfactual, receipt, summary: text });
 }
 
-function setAgentStatus(db, args, status, verb, config = loadConfig()) {
+const PROTECTED_SYSTEM_ACTORS = new Set([
+  'AG-CONTROL',
+  'AG-SEED',
+  'AG-REPAIR',
+  'AG-OPERATOR',
+]);
+const PROTECTED_SYSTEM_ROLES = new Set(['system', 'repair', 'control']);
+
+function setAgentStatus(db, args, status, verb, config = loadConfig(), principal) {
   const agentId = args.agent_id;
   if (agentId === undefined || agentId === null || agentId === '') {
     return fail('An agent_id is required.');
   }
-  if (status === 'quarantined' && String(agentId) === 'AG-CONTROL') {
-    return fail('Cannot quarantine control agent AG-CONTROL.');
-  }
 
   const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(String(agentId));
+  if (status === 'quarantined') {
+    const isProtectedActor =
+      PROTECTED_SYSTEM_ACTORS.has(String(agentId)) ||
+      (agent &&
+        (PROTECTED_SYSTEM_ACTORS.has(agent.id) ||
+          PROTECTED_SYSTEM_ROLES.has(String(agent.role || '').toLowerCase())));
+    if (isProtectedActor) {
+      const hasForce = args.force === true;
+      const hasReason = typeof args.reason === 'string' && args.reason.trim().length > 0;
+      const isOperatorPrincipal = Boolean(
+        principal &&
+          ['operator', 'admin'].includes(String(principal.role || '').toLowerCase())
+      );
+      if (!(hasForce && hasReason && isOperatorPrincipal)) {
+        return fail(`Cannot quarantine system/control agent ${agent ? agent.id : agentId}.`);
+      }
+    }
+  }
+
   if (!agent) {
     return fail(`No agent "${agentId}" exists.`);
   }
@@ -402,12 +435,12 @@ function setAgentStatus(db, args, status, verb, config = loadConfig()) {
   });
 }
 
-function quarantineAgent(db, args = {}, config = loadConfig()) {
-  return setAgentStatus(db, args, 'quarantined', 'quarantined', config);
+function quarantineAgent(db, args = {}, config = loadConfig(), principal) {
+  return setAgentStatus(db, args, 'quarantined', 'quarantined', config, principal);
 }
 
-function releaseAgent(db, args = {}, config = loadConfig()) {
-  return setAgentStatus(db, args, 'active', 'released', config);
+function releaseAgent(db, args = {}, config = loadConfig(), principal) {
+  return setAgentStatus(db, args, 'active', 'released', config, principal);
 }
 
 async function resetDemoData(db, config = loadConfig()) {
@@ -452,8 +485,10 @@ function getIncident(db, args) {
     .prepare('SELECT * FROM incidents WHERE id = ?')
     .get(args.incident_id);
   if (!row) return fail(`No incident "${args.incident_id}".`);
+  const effects = listExternalEffects(db, row.id);
   return ok(`Incident ${row.id}: alert=${row.alert_id} state=${row.state}`, {
     incident: row,
+    effects,
   });
 }
 
@@ -502,9 +537,10 @@ function analyzeImpact(db, args) {
     });
     const table = tableOutput(scope.edges, scope.scope);
     const graph = graphOutput(scope.scope, scope.edges);
+    const effects = listExternalEffects(db, args.incident_id);
     return ok(
       `Impact scope for ${args.incident_id}: ${scope.scope.length} entities`,
-      { scope: scope.scope, preserve_set: scope.preserve_set, table, graph }
+      { scope: scope.scope, preserve_set: scope.preserve_set, table, graph, effects }
     );
   } catch (err) {
     return fail(err.message);
@@ -645,11 +681,25 @@ function proposePlan(db, args, config = loadConfig(), principal) {
 }
 
 function approvePlanTool(db, args = {}, config = loadConfig(), principal) {
-  const usePrincipal = config?.writes === 'bearer' && principal;
-  const approver = usePrincipal ? principal.id : args.approver;
-  const approverRole = usePrincipal ? principal.role : (args.approver_role || 'approver');
   if (!args.plan_id) return fail('A plan_id is required.');
-  if (!approver) return fail('An approver is required.');
+  if (typeof args.plan_hash !== 'string' || !args.plan_hash.trim()) {
+    return fail(`approve_plan: plan_hash is required for plan "${args.plan_id}"`);
+  }
+  if (!principal || typeof principal.id !== 'string' || !principal.id.trim()) {
+    return fail('approve_plan: authenticated principal is required.');
+  }
+  const approver = principal.id.trim();
+  const approverRole = principal.role || 'approver';
+  if (
+    args.approver !== undefined &&
+    args.approver !== null &&
+    String(args.approver).trim() !== '' &&
+    String(args.approver).trim() !== approver
+  ) {
+    return fail(
+      `approve_plan: approver "${args.approver}" does not match authenticated principal "${approver}"`
+    );
+  }
   if (
     args.at !== undefined &&
     args.at !== null &&
@@ -730,6 +780,9 @@ function executePlanTool(db, args = {}, config = loadConfig(), principal) {
   const usePrincipal = config?.writes === 'bearer' && principal;
   const executor = usePrincipal ? principal.id : args.executor;
   if (!args.plan_id) return fail('A plan_id is required.');
+  if (typeof args.plan_hash !== 'string' || !args.plan_hash.trim()) {
+    return fail(`execute_plan: plan_hash is required for plan "${args.plan_id}"`);
+  }
   if (!executor) return fail('An executor is required.');
   if (!args.idempotency_key) return fail('An idempotency_key is required.');
   if (!EXECUTE_ALLOWLIST.includes(executor)) {
@@ -948,23 +1001,37 @@ function resolveAgentActionFieldValue(args) {
   return { field: null, value: undefined };
 }
 
-function agentActionTool(db, args = {}, config = loadConfig()) {
-  const agentInput = String(args.agent_id || 'BillingBot').trim();
+function agentActionTool(db, args = {}, config = loadConfig(), principal) {
+  if (typeof args.agent_id !== 'string' || !args.agent_id.trim()) {
+    return fail('agent_action: agent_id is required.');
+  }
+  const agentInput = args.agent_id.trim();
   const agent = db
     .prepare(
-      'SELECT id, name, role, status, permissions FROM agents WHERE id = ? OR LOWER(name) = LOWER(?) LIMIT 1'
+      'SELECT id, name, role, status, permissions FROM agents WHERE LOWER(id) = LOWER(?) OR LOWER(name) = LOWER(?) LIMIT 1'
     )
     .get(agentInput, agentInput);
   if (!agent) {
     return fail(`No agent "${agentInput}" exists.`);
   }
 
-  const SYSTEM_ACTORS = new Set(['AG-SEED', 'AG-REPAIR', 'AG-OPERATOR', 'AG-CONTROL']);
   if (
-    SYSTEM_ACTORS.has(agent.id) ||
-    ['system', 'repair', 'control'].includes(String(agent.role || '').toLowerCase())
+    PROTECTED_SYSTEM_ACTORS.has(agent.id) ||
+    PROTECTED_SYSTEM_ROLES.has(String(agent.role || '').toLowerCase())
   ) {
     return fail(`agent_action: system actor "${agent.id}" cannot be impersonated.`);
+  }
+
+  if (config?.authMode === 'bearer' && principal && principal.role !== 'admin') {
+    const pid = String(principal.id || '').trim().toLowerCase();
+    const pname = String(principal.name || '').trim().toLowerCase();
+    const matchesId = Boolean(pid && pid === agent.id.toLowerCase());
+    const matchesName = Boolean(pname && pname === String(agent.name || '').toLowerCase());
+    if (!matchesId && !matchesName) {
+      return fail(
+        `agent_action: principal "${principal.id}" cannot act as "${agent.id}".`
+      );
+    }
   }
 
   const token =
@@ -975,7 +1042,15 @@ function agentActionTool(db, args = {}, config = loadConfig()) {
     return fail(`No demo token configured for agent "${agent.id}".`);
   }
 
-  const toolName = String(args.tool || args.action || 'agent_action').trim() || 'agent_action';
+  const rawTool = args.tool ?? args.action;
+  if (rawTool !== undefined && rawTool !== null && (typeof rawTool !== 'string' || !rawTool.trim())) {
+    return fail('agent_action: unknown_tool "" is not an allowed tool.');
+  }
+  const toolName = rawTool ? String(rawTool).trim() : 'agent_action';
+  const resolvedTool = resolveCanonicalTool(toolName);
+  if (!resolvedTool) {
+    return fail(`agent_action: unknown_tool "${toolName}" is not an allowed tool.`);
+  }
   const entity = resolveAgentActionEntity(args);
   if (!entity) {
     return fail('An entity or entity_id is required.');
@@ -1008,7 +1083,8 @@ function agentActionTool(db, args = {}, config = loadConfig()) {
     if (!err?.reason || err.reason === 'bad_input') {
       return fail(err?.message || 'agent_action failed.');
     }
-    const summary = `Blocked ${agent.name} (${agent.id}) from ${toolName} on ${entity}.${field}: ${err.reason} (${err.message}).`;
+    const canonicalTool = resolveCanonicalTool(toolName) || toolName;
+    const summary = `Blocked ${agent.name} (${agent.id}) from ${canonicalTool} on ${entity}.${field}: ${err.reason} (${err.message}).`;
     return ok(summary, {
       allowed: false,
       blocked: true,
@@ -1016,7 +1092,7 @@ function agentActionTool(db, args = {}, config = loadConfig()) {
       message: err.message,
       agent_id: agent.id,
       agent_name: agent.name,
-      tool: toolName,
+      tool: canonicalTool,
       entity,
       field,
       value: value ?? null,
@@ -1146,12 +1222,14 @@ export const tools = [
       type: 'object',
       properties: {
         agent_id: { type: 'string', description: 'Agent id, e.g. AG-BILL.' },
+        force: { type: 'boolean', description: 'Optional override for protected system actors (requires reason and operator/admin principal).' },
+        reason: { type: 'string', description: 'Reason for quarantining a protected system actor when force=true.' },
       },
       required: ['agent_id'],
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args, config = loadConfig()) => quarantineAgent(db, args, config),
+    handler: (db, args, config = loadConfig(), principal) => quarantineAgent(db, args, config, principal),
   },
   {
     name: 'rollback_agent',
@@ -1180,7 +1258,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args, config = loadConfig()) => releaseAgent(db, args, config),
+    handler: (db, args, config = loadConfig(), principal) => releaseAgent(db, args, config, principal),
   },
   {
     name: 'reset_demo_data',
@@ -1300,7 +1378,7 @@ export const tools = [
         plan_hash: { type: 'string', description: 'Expected plan hash to verify against the stored plan.' },
         at: { type: 'string', description: 'Decision timestamp.' },
       },
-      required: ['plan_id', 'approver'],
+      required: ['plan_id', 'plan_hash'],
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
@@ -1318,7 +1396,7 @@ export const tools = [
         comment: { type: 'string', description: 'Rejection comment.' },
         at: { type: 'string', description: 'Decision timestamp.' },
       },
-      required: ['plan_id', 'approver'],
+      required: ['plan_id', 'plan_hash'],
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
@@ -1353,7 +1431,7 @@ export const tools = [
         plan_hash: { type: 'string', description: 'Expected plan hash to verify against the stored plan.' },
         at: { type: 'string', description: 'Execution timestamp.' },
       },
-      required: ['plan_id', 'executor', 'idempotency_key'],
+      required: ['plan_id', 'executor', 'idempotency_key', 'plan_hash'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
@@ -1438,8 +1516,8 @@ export const tools = [
     inputSchema: {
       type: 'object',
       properties: {
-        agent_id: { type: 'string', description: 'Agent id or name (default BillingBot / AG-BILL).' },
-        tool: { type: 'string', description: 'Tool or action name (e.g. set_tax_rate, issue_refund, dispatch_comm).' },
+        agent_id: { type: 'string', description: 'Agent id or name (e.g. AG-BILL or BillingBot).' },
+        tool: { type: 'string', description: 'Tool or action name (e.g. set_tax_rate, update_invoice, pay_invoice).' },
         action: { type: 'string', description: 'Alias for tool.' },
         action_class: { type: 'string', description: 'Optional action class for policy block checks.' },
         entity_type: { type: 'string', description: 'Optional entity type (invoice, order, purchase_order, receipt, payment, agent).' },
@@ -1453,10 +1531,11 @@ export const tools = [
         payload: { type: 'object', description: 'Optional { field: value } object if field/value are not top-level.' },
         source_doc: { type: 'string', description: 'Optional source document reference.' },
       },
+      required: ['agent_id'],
       additionalProperties: false,
     },
     annotations: WRITE,
-    handler: (db, args, config = loadConfig()) => agentActionTool(db, args, config),
+    handler: (db, args, config = loadConfig(), principal) => agentActionTool(db, args, config, principal),
   },
 ];
 

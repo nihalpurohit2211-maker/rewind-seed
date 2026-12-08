@@ -83,22 +83,33 @@ export function recordEffect(db, {
  * @param {{ effectId: string, resolver: string, state?: string, at?: string }} input
  * @returns {{ id: string, state: string, resolvedAt: string }}
  */
-export function markEffectResolved(db, { effectId, resolver, state = 'compensated', at }) {
+export function markEffectResolved(db, { effectId, effect_id, resolver, state = 'compensated', at }) {
+  const lookupId = effectId || effect_id;
   if (!isState(state)) {
     const error = new Error(`effects: invalid state "${state}"`);
     error.code = 'INVALID_EFFECT_STATE';
     throw error;
   }
   return db.transaction(() => {
-    const row = db.prepare('SELECT * FROM external_effects WHERE id = ?').get(effectId);
+    const row = db
+      .prepare('SELECT * FROM external_effects WHERE id = ? OR target_ref = ? ORDER BY rowid DESC LIMIT 1')
+      .get(lookupId, lookupId);
     if (!row) {
-      const error = new Error(`effects: unknown effect "${effectId}"`);
+      const error = new Error(`effects: unknown effect "${lookupId}"`);
       error.code = 'UNKNOWN_EFFECT';
       throw error;
     }
     if (TERMINAL_STATES.has(row.state)) {
+      if (row.state === state) {
+        return {
+          id: row.id,
+          state: row.state,
+          resolvedAt: row.resolved_at,
+          replayed: true,
+        };
+      }
       const error = new Error(
-        `effects: effect "${effectId}" is already in terminal state "${row.state}"`
+        `effects: effect "${row.id}" is already in terminal state "${row.state}"`
       );
       error.code = 'EFFECT_ALREADY_RESOLVED';
       throw error;
@@ -107,19 +118,19 @@ export function markEffectResolved(db, { effectId, resolver, state = 'compensate
 
     db.prepare(
       `UPDATE external_effects SET state = ?, resolved_at = ? WHERE id = ?`
-    ).run(state, resolvedAt, effectId);
+    ).run(state, resolvedAt, row.id);
 
     appendControlEvent(db, {
       event_type: 'mark_effect_resolved',
       actor: resolver,
       actor_role: 'system',
       ref_type: 'external_effect',
-      ref_id: effectId,
-      payload: { effect_id: effectId, state, resolved_at: resolvedAt },
+      ref_id: row.id,
+      payload: { effect_id: row.id, state, resolved_at: resolvedAt },
       at: resolvedAt,
     });
 
-    return { id: effectId, state, resolvedAt };
+    return { id: row.id, state, resolvedAt };
   })();
 }
 

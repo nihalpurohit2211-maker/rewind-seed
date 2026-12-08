@@ -121,10 +121,19 @@ test('zero-JS POST /console forms work in open mode and return 303 with CONSOLE_
     assert.match(html, /action="\/console\/actions\/run-scenario"/);
     assert.match(html, /action="\/console\/actions\/agent-action"/);
 
+    const cookieMatch = (overview.headers.get('set-cookie') || '').match(/rewind_csrf=([^;]+)/);
+    const inputMatch = html.match(/name="_csrf"\s+value="([^"]+)"/);
+    assert.ok(cookieMatch && inputMatch, 'GET /console must issue rewind_csrf cookie and _csrf input');
+    const csrfCookie = `rewind_csrf=${cookieMatch[1]}`;
+    const csrfField = `_csrf=${encodeURIComponent(inputMatch[1])}`;
+
     const runF1 = await fetch(`${base}/console/actions/run-scenario`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'id=f1',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        cookie: csrfCookie,
+      },
+      body: `id=f1&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(runF1.status, 303);
@@ -133,8 +142,11 @@ test('zero-JS POST /console forms work in open mode and return 303 with CONSOLE_
 
     const inject = await fetch(`${base}/console/actions/agent-action`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'agent_id=BillingBot&tool=set_tax_rate&entity_type=invoice&entity_id=INV-1042&field=tax&value=777',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        cookie: csrfCookie,
+      },
+      body: `agent_id=BillingBot&tool=set_tax_rate&entity_type=invoice&entity_id=INV-1042&field=tax&value=777&${csrfField}`,
       redirect: 'manual',
     });
     assert.equal(inject.status, 303);

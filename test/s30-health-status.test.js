@@ -56,9 +56,11 @@ test('deep /health answers 503 when the chain is broken at seq 12', async (t) =>
 
   const base = `http://127.0.0.1:${port}`;
 
-  // 1. Intact world: the deep probe is 200 and the chain verifies.
+  // 1. Intact f1 world: deep probe walks the chain (intact: true) and returns 503
+  //    because f1 has failing rules and open alerts (H1).
   const intact = await getJson(`${base}/health?deep=1`);
-  assert.equal(intact.status, 200);
+  assert.equal(intact.status, 503);
+  assert.equal(intact.body.ok, false);
   assert.equal(intact.body.ledger.intact, true);
   assert.equal(intact.body.ledger.rows, 28);
 
@@ -69,16 +71,16 @@ test('deep /health answers 503 when the chain is broken at seq 12', async (t) =>
 
   const broken = await getJson(`${base}/health?deep=1`);
   assert.equal(broken.status, 503);
-  assert.equal(broken.body.status, 'degraded');
+  assert.equal(broken.body.status, 'unhealthy');
   assert.equal(broken.body.ledger.intact, false);
   assert.equal(broken.body.ledger.first_bad_seq, 12);
   // verifyChain (frozen) reports the rows walked before the break: seq 1..11.
   assert.equal(broken.body.ledger.rows, 11);
 
-  // 3. The shallow probe the platform's other callers use is unaffected.
+  // 3. The shallow probe returns 200 (ok: false on f1) without walking the chain.
   const shallow = await getJson(`${base}/health`);
   assert.equal(shallow.status, 200);
-  assert.equal(shallow.body.ok, true);
+  assert.equal(shallow.body.ok, false);
   assert.equal(shallow.body.ledger.rows, 28);
 });
 
@@ -86,7 +88,6 @@ test('deep /health intact reports business unknown and evidence verified [LED-05
   const config = loadConfig({ REWIND_ENV: 'test', LOG_LEVEL: 'error' });
   const db = open(':memory:', config);
   await seed(db);
-  runScenario(db, 'f1');
   const app = createApp({ db, config });
   const port = await listen(app);
 
@@ -132,8 +133,8 @@ test('deep /health broken reports evidence broken and never healthy when skipped
   const broken = await getJson(`${base}/health?deep=1`);
 
   assert.equal(broken.status, 503);
-  assert.equal(broken.body.status, 'degraded');
-  assert.equal(broken.body.business, 'unknown', 'business unknown until a scan runs');
+  assert.equal(broken.body.status, 'unhealthy');
+  assert.equal(broken.body.business, 'failing', 'f1 has failing rules');
   assert.equal(broken.body.evidence, 'broken', 'deep walk found the break');
 });
 

@@ -39,15 +39,20 @@ const REOPENED = 'reopened';
 const TRANSITIONS = {
   open: {
     plan_proposed: 'planned',
+    propose: 'planned',
     investigate: 'investigating',
+    escalate: 'escalated',
   },
   investigating: {
     plan_proposed: 'planned',
+    propose: 'planned',
+    escalate: 'escalated',
   },
   planned: {
     start_reconciliation: 'reconciling',
     require_approval: 'awaiting_approval',
     allow: 'approved',
+    escalate: 'escalated',
   },
   awaiting_approval: {
     approve: 'approved',

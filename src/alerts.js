@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import { rules } from './rules.js';
-import { createIncident } from './engine/incidents.js';
+import { createIncident, transitionIncident } from './engine/incidents.js';
 
 function ruleById(id) {
   return rules.find((rule) => rule.id === id) ?? null;
@@ -69,8 +69,10 @@ function targetsFor(db, { seq, entity, field }) {
   if (entity.startsWith('PAY-') && field === 'amount') {
     const invoiceEntity = resolveInvoiceForPayment(db, entity, seq);
     if (!invoiceEntity) return { invoiceEntity: null, candidates: [] };
-    const onePayment = ruleById('INV-ONE-PAYMENT');
-    return { invoiceEntity, candidates: onePayment ? [onePayment] : [] };
+    const candidates = rules.filter(
+      (rule) => rule.id === 'INV-ONE-PAYMENT' || rule.id === 'INV-PAID-VS-PAYABLE'
+    );
+    return { invoiceEntity, candidates };
   }
 
   // PO-, RCPT-, ORD-, and audit-note writes move no invoice rule.
@@ -258,6 +260,55 @@ export function reconcileWorld(db, { actor, at } = {}) {
     }
   }
 
+  const openIncidents = db
+    .prepare(
+      `SELECT i.id, i.state
+         FROM incidents i
+         JOIN alerts a ON a.id = i.alert_id
+        WHERE a.status = 'closed'
+          AND i.state NOT IN ('resolved', 'escalated')`
+    )
+    .all();
+
+  const stepOpts = {
+    actor: actor || 'system',
+    actorRole: 'system',
+    at: now,
+    nextStep: 'done',
+  };
+  for (const inc of openIncidents) {
+    let curState = inc.state;
+    if (curState === 'open' || curState === 'investigating') {
+      transitionIncident(db, inc.id, 'plan_proposed', stepOpts);
+      curState = 'planned';
+    } else if (curState === 'awaiting_approval') {
+      transitionIncident(db, inc.id, 'revise', stepOpts);
+      curState = 'planned';
+    } else if (curState === 'approved') {
+      transitionIncident(db, inc.id, 'stale', stepOpts);
+      curState = 'planned';
+    } else if (curState === 'executing') {
+      transitionIncident(db, inc.id, 'failure', stepOpts);
+      curState = 'reconciling';
+    } else if (curState === 'verifying') {
+      transitionIncident(db, inc.id, 'failed', stepOpts);
+      curState = 'reconciling';
+    }
+    if (curState === 'planned') {
+      transitionIncident(db, inc.id, 'start_reconciliation', stepOpts);
+      curState = 'reconciling';
+    }
+    if (curState === 'reconciling') {
+      transitionIncident(db, inc.id, 'resolve', stepOpts);
+      curState = 'resolved';
+    }
+    if (curState === 'resolved') {
+      db.prepare(
+        "UPDATE incidents SET closed_at = ? WHERE id = ? AND (closed_at IS NULL OR closed_at = '')"
+      ).run(now, inc.id);
+    }
+  }
+
   const scan_id = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   db.prepare(
     `INSERT INTO scan_runs (id, started_at, finished_at, status, rules_evaluated, rules_passing, rules_failing)
@@ -267,6 +318,7 @@ export function reconcileWorld(db, { actor, at } = {}) {
   return {
     scan_id,
     status: 'completed',
+    rules_total: rules.length,
     rules_evaluated: results.length,
     rules_passing: passing,
     rules_failing: failing,

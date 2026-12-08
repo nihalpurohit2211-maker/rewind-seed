@@ -71,7 +71,26 @@ function loadWorld(db, alerts, incident) {
         .get(invoice.id)
     : null;
 
-  return { focus, invoice, po, receipt, payment };
+  let humanOnlyEffect = null;
+  try {
+    const hasExt = db
+      .prepare(
+        "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'external_effects'"
+      )
+      .get();
+    if (hasExt) {
+      humanOnlyEffect =
+        db
+          .prepare(
+            "SELECT id, target_ref, type, state FROM external_effects WHERE target_ref = ? OR type = 'payment' ORDER BY created_at DESC, id DESC LIMIT 1"
+          )
+          .get(payment?.id ?? 'PAY-1042') ?? null;
+    }
+  } catch {
+    humanOnlyEffect = null;
+  }
+
+  return { focus, invoice, po, receipt, payment, humanOnlyEffect };
 }
 
 function alertTable(alerts) {
@@ -109,13 +128,15 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   // Prefer the repaired incident when all alerts are closed so multi-incident
   // scenarios (e.g. f1 where INC-A-2 closes with repaired_seq = 0 while
   // INC-A-1 repaired INV-1042) still surface the repair & receipt.
+  const onlySolventOverpayOpen =
+    openAlerts.length > 0 && openAlerts.every((alert) => alert.rule_id === 'INV-PAID-VS-PAYABLE');
   const incident =
-    (openAlerts.length === 0 ? repairedRow : null) ?? incidents[0] ?? null;
+    (openAlerts.length === 0 || onlySolventOverpayOpen ? repairedRow : null) ?? incidents[0] ?? null;
   // Incidents exist from alert-open (INC-01); only repaired_seq > 0 means the
   // incident has actually been repaired. The page must not call an open
   // incident "repaired" just because its row exists.
   const repairedIncident = Boolean(
-    openAlerts.length === 0 && repairedRow && repairedRow.repaired_seq > 0
+    (openAlerts.length === 0 || onlySolventOverpayOpen) && repairedRow && repairedRow.repaired_seq > 0
   );
   const incidentStateLabel = repairedIncident
     ? 'repaired'
@@ -123,7 +144,19 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       ? 'resolved'
       : 'open';
 
-  const { focus, invoice, po, receipt, payment } = loadWorld(db, alerts, incident);
+  const { focus, invoice, po, receipt, payment, humanOnlyEffect } = loadWorld(
+    db,
+    alerts,
+    incident
+  );
+  const paidAmount = payment ? Number(payment.amount ?? 0) : 0;
+  const payableAmount = invoice ? Number(invoice.payable ?? 0) : 0;
+  const overpaidDelta =
+    invoice && payment && paidAmount > payableAmount
+      ? paidAmount - payableAmount
+      : 0;
+  const effectRef = humanOnlyEffect?.target_ref || payment?.id || 'PAY-1042';
+  const effectState = humanOnlyEffect?.state || 'pending_human';
   const report = evaluateRules(db);
   const chainCheck = verifyChain(db);
   let controlCheck = { ok: true, count: 0 };
@@ -251,6 +284,11 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     ? `${invoice.id} / ${invoice.po_id}${receipt ? ` / ${receipt.id}` : ''}`
     : 'no incident entity';
 
+  const overpaymentCallout =
+    overpaidDelta > 0
+      ? `<p class="status">Overpayment Escalated · ${esc(effectRef)} Human-Only Review (${esc(effectState)}): paid ${int(paidAmount)} vs corrected payable ${int(payableAmount)} (+${int(overpaidDelta)} overpaid; append-only, never rewritten).</p>`
+      : '';
+
   const bandWorld = `
 <section class="band">
   <div class="band-head">
@@ -277,6 +315,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     <thead><tr><th>id</th><th>invoice_id</th><th class="num">amount</th><th>direction</th><th>paid_at</th></tr></thead>
     <tbody>${paymentRow}</tbody>
   </table></div>
+  ${overpaymentCallout}
 </section>`;
 
   // --- 3. RULES -----------------------------------------------------------
@@ -398,6 +437,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       : `<p class="legend">No alerts are open. ${esc(payment ? payment.id : 'PAY-1042')} remains flagged as downstream — the payment is never rewritten; a human must re-issue or credit it.</p>`
   }
   <p class="legend">${esc(residualText)}</p>
+  ${overpaymentCallout}
 </section>`;
   } else {
     bandReceipt = `
@@ -544,6 +584,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       <span class="chip">rules <b>${int(rulesPassing)}/${int(report.rules.length)}</b></span>
       <span class="chip">open alerts <b>${int(openAlerts.length)}</b></span>
       <span class="chip">incident <b>${esc(incidentStateLabel)}</b></span>
+      ${overpaidDelta > 0 ? `<span class="chip"><b class="fail">Overpayment Escalated</b> · ${esc(effectRef)} Human-Only Review (${esc(effectState)})</span>` : ''}
     </div>
   </header>
   <div style="--card:var(--panel);--surface:var(--bg);--border:var(--line);--ink-soft:#cbd5e1;--ok:var(--green);--ok-soft:var(--green-bg);--warn:var(--amber);--warn-soft:var(--amber-bg);--bad:var(--red);--bad-soft:var(--red-bg);">

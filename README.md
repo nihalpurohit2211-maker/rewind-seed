@@ -24,7 +24,15 @@ npm start
 
 The live Render demo runs with `MCP_AUTH_MODE=open` — no bearer token is required, so any MCP client can connect immediately with all 26 tools enabled.
 
-Zero-barrier `.mcp.json` quickstart:
+### Claude Code (Recommended — Judges)
+
+This repo ships a ready-to-use `.mcp.json` that Claude Code discovers automatically, or you can add the live server directly:
+
+```bash
+claude mcp add --transport http rewind https://rewind-py50.onrender.com/mcp
+```
+
+Verify inside Claude Code with `claude mcp list` or `/mcp`. Root `.mcp.json` config:
 
 ```json
 {
@@ -37,7 +45,7 @@ Zero-barrier `.mcp.json` quickstart:
 }
 ```
 
-Or add the live server to OpenCode:
+### OpenCode
 
 ```bash
 opencode mcp add rewind --url https://rewind-py50.onrender.com/mcp
@@ -61,7 +69,7 @@ Or in `opencode.json`:
 
 For production deployments, set `MCP_AUTH_MODE=bearer` to enforce 4-role bearer authentication (`viewer`, `operator`, `approver`, `admin`) via `Authorization: Bearer <token>`.
 
-Then run `opencode mcp list` (or `/mcps` inside OpenCode) to confirm it's connected, and ask OpenCode in plain English:
+Then run `claude mcp list` (or `/mcp` inside Claude Code) or `opencode mcp list` to confirm it's connected, and ask in plain English:
 
 > "List all agents in rewind"
 > "Check the system health"

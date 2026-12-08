@@ -21,6 +21,8 @@ import { open } from '../src/db.js';
 import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { repair } from '../src/repair.js';
+import { reconcileWorld } from '../src/alerts.js';
+import { markEffectResolved } from '../src/engine/effects.js';
 import { createApp } from '../src/mcp.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -123,7 +125,7 @@ test('shallow /health has every pinned key with intact null', async (t) => {
   assert.equal(typeof body.uptime_s, 'number');
   assert.equal(body.db.journal_mode, 'wal');
 
-  assert.equal(body.rules.total, 7);
+  assert.equal(body.rules.total, 8);
   assert.equal(body.rules.failing, 0);
   assert.equal(body.alerts.open, 0);
 
@@ -189,6 +191,18 @@ test('deep /health verifies the f1+repair chain intact', async (t) => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  // Before PAY-1042 compensation, INV-PAID-VS-PAYABLE fails so deep=1 returns 503.
+  const preComp = await getJson(
+    `http://127.0.0.1:${port}/health?deep=1`
+  );
+  assert.equal(preComp.status, 503);
+  assert.equal(preComp.body.ok, false);
+  assert.equal(preComp.body.status, 'degraded');
+  assert.equal(preComp.body.ledger.intact, true);
+
+  markEffectResolved(db, { effectId: 'PAY-1042', resolver: 'human', state: 'compensated' });
+  reconcileWorld(db);
+
   const { status, body } = await getJson(
     `http://127.0.0.1:${port}/health?deep=1`
   );
@@ -196,6 +210,7 @@ test('deep /health verifies the f1+repair chain intact', async (t) => {
   assert.equal(status, 200);
   assert.equal(body.ledger.intact, true);
   assert.equal(body.status, 'ok');
+  assert.equal(body.ok, true);
   assert.equal(body.ledger.rows, 32);
   assert.equal(body.ledger.head_seq, 32);
   assert.equal(body.schema_version, 13);

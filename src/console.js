@@ -1263,6 +1263,11 @@ let currentRefreshHref = null;
 let currentLiveSeconds = 0;
 let currentLiveToggleHref = null;
 let currentWorldPosture = null;
+let currentCsrfToken = '';
+
+function csrfInput(token = currentCsrfToken) {
+  return '<input type="hidden" name="_csrf" value="' + attr(token || '') + '">';
+}
 
 function computeWorldPosture(db) {
   if (!db) return null;
@@ -1377,11 +1382,13 @@ function renderOverviewControls(config, db) {
           const statusBadge = pill(agent.status || 'unknown', isActive ? 'ok' : 'bad');
           const toggleForm = isActive
             ? '<form method="POST" action="/console/actions/quarantine">' +
+                csrfInput() +
                 '<input type="hidden" name="agent_id" value="' + attr(agent.id) + '">' +
                 '<input type="hidden" name="reason" value="Quarantined via console">' +
                 '<button class="btn btn-sm btn-danger" type="submit">Quarantine</button>' +
               '</form>'
             : '<form method="POST" action="/console/actions/release">' +
+                csrfInput() +
                 '<input type="hidden" name="agent_id" value="' + attr(agent.id) + '">' +
                 '<input type="hidden" name="reason" value="Released via console">' +
                 '<button class="btn btn-sm btn-ok" type="submit">Release</button>' +
@@ -1407,15 +1414,15 @@ function renderOverviewControls(config, db) {
       '<h3>Scenario Lab &amp; World State</h3>' +
       '<p class="control-sub">Run Deterministic Scenarios</p>' +
       '<div class="btn-row" style="margin-bottom:12px;">' +
-        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f1"><button class="btn btn-sm btn-primary" type="submit">Run f1 (Invoice Fault)</button></form>' +
-        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f2"><button class="btn btn-sm" type="submit">Run f2</button></form>' +
-        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f3"><button class="btn btn-sm" type="submit">Run f3 (Comms/Hold)</button></form>' +
-        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f4"><button class="btn btn-sm" type="submit">Run f4 (Multi-Fault Escalate)</button></form>' +
-        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="c1"><button class="btn btn-sm" type="submit">Run c1 (Policy/Commerce)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario">' + csrfInput() + '<input type="hidden" name="id" value="f1"><button class="btn btn-sm btn-primary" type="submit">Run f1 (Invoice Fault)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario">' + csrfInput() + '<input type="hidden" name="id" value="f2"><button class="btn btn-sm" type="submit">Run f2</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario">' + csrfInput() + '<input type="hidden" name="id" value="f3"><button class="btn btn-sm" type="submit">Run f3 (Comms/Hold)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario">' + csrfInput() + '<input type="hidden" name="id" value="f4"><button class="btn btn-sm" type="submit">Run f4 (Multi-Fault Escalate)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario">' + csrfInput() + '<input type="hidden" name="id" value="c1"><button class="btn btn-sm" type="submit">Run c1 (Policy/Commerce)</button></form>' +
       '</div>' +
       '<p class="control-sub">World Actions &amp; Views</p>' +
       '<div class="btn-row">' +
-        '<form method="POST" action="/console/actions/reset"><button class="btn btn-sm btn-danger" type="submit">Reset Demo World</button></form>' +
+        '<form method="POST" action="/console/actions/reset">' + csrfInput() + '<button class="btn btn-sm btn-danger" type="submit">Reset Demo World</button></form>' +
         '<a class="btn btn-sm" href="/console/incidents">Open Incidents</a>' +
         '<a class="btn btn-sm" href="/proof">View /proof</a>' +
       '</div>' +
@@ -1428,6 +1435,7 @@ function renderOverviewControls(config, db) {
       '<div class="agent-grid" style="margin-bottom:14px;">' + agentCards + '</div>' +
       '<p class="control-sub">Block Action Class</p>' +
       '<form method="POST" action="/console/actions/block-class" class="form-grid">' +
+        csrfInput() +
         '<label class="field">Action Class<input name="action_class" value="billing.update_invoice" required></label>' +
         '<label class="field">Entity<input name="entity" placeholder="INV-1042"></label>' +
         '<label class="field">Field<input name="field" placeholder="tax"></label>' +
@@ -1449,6 +1457,7 @@ function renderOverviewControls(config, db) {
       '<p class="control-sub">1-Click Fault Presets</p>' +
       '<div class="btn-row" style="margin-bottom:12px;">' +
         '<form method="POST" action="/console/actions/agent-action">' +
+          csrfInput() +
           '<input type="hidden" name="agent_id" value="AG-BILL">' +
           '<input type="hidden" name="tool" value="update_invoice">' +
           '<input type="hidden" name="entity_id" value="INV-1042">' +
@@ -1457,6 +1466,7 @@ function renderOverviewControls(config, db) {
           '<button class="btn btn-sm btn-danger" type="submit">Inject Tax Corruption (INV-1042.tax = 999)</button>' +
         '</form>' +
         '<form method="POST" action="/console/actions/agent-action">' +
+          csrfInput() +
           '<input type="hidden" name="agent_id" value="AG-BILL">' +
           '<input type="hidden" name="tool" value="update_invoice">' +
           '<input type="hidden" name="entity_id" value="INV-1042">' +
@@ -1468,6 +1478,7 @@ function renderOverviewControls(config, db) {
       '</div>' +
       '<p class="control-sub">Custom Write</p>' +
       '<form method="POST" action="/console/actions/agent-action" class="form-grid">' +
+        csrfInput() +
         '<label class="field">Agent' +
           '<select name="agent_id">' +
             '<option value="AG-BILL">AG-BILL (BillingBot)</option>' +
@@ -1501,10 +1512,10 @@ function renderIncidentControls(config, incidentId) {
   return card(
     'Incident Actions (Zero-JS)',
     '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-      '<form method="POST" action="' + base + '/investigate"><button class="btn btn-sm" type="submit">1. Investigate</button></form>' +
-      '<form method="POST" action="' + base + '/propose"><button class="btn btn-sm" type="submit">2. Propose Plan</button></form>' +
-      '<form method="POST" action="' + base + '/approve"><button class="btn btn-sm" type="submit">3. Approve Plan</button></form>' +
-      '<form method="POST" action="' + base + '/execute"><button class="btn btn-sm" type="submit">4. Execute Plan</button></form>' +
+      '<form method="POST" action="' + base + '/investigate">' + csrfInput() + '<button class="btn btn-sm" type="submit">1. Investigate</button></form>' +
+      '<form method="POST" action="' + base + '/propose">' + csrfInput() + '<button class="btn btn-sm" type="submit">2. Propose Plan</button></form>' +
+      '<form method="POST" action="' + base + '/approve">' + csrfInput() + '<button class="btn btn-sm" type="submit">3. Approve Plan</button></form>' +
+      '<form method="POST" action="' + base + '/execute">' + csrfInput() + '<button class="btn btn-sm" type="submit">4. Execute Plan</button></form>' +
       '<a class="btn btn-sm" href="/proof">5. View /proof</a>' +
     '</div>',
     { subtitle: 'Governed recovery pipeline: investigate → propose → approve → execute → proof' }
@@ -1528,6 +1539,40 @@ function demoBanner(config) {
 
 function kvList(items) {
   return '<dl class="kv">' + items.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>';
+}
+
+function loadOverpaymentAndEffects(db) {
+  const invoiceList = tableExists(db, 'invoices')
+    ? rows(db, 'SELECT id, payable FROM invoices ORDER BY id')
+    : [];
+  const paymentList = tableExists(db, 'payments')
+    ? rows(db, 'SELECT id, invoice_id, amount, direction FROM payments ORDER BY id')
+    : [];
+  const paidByInvoice = new Map();
+  for (const p of paymentList) {
+    if (p.direction === 'credit') continue;
+    paidByInvoice.set(p.invoice_id, (paidByInvoice.get(p.invoice_id) ?? 0) + Number(p.amount ?? 0));
+  }
+  const overpayments = [];
+  for (const inv of invoiceList) {
+    const paid = paidByInvoice.get(inv.id) ?? 0;
+    const payable = Number(inv.payable ?? 0);
+    if (paid > payable) {
+      overpayments.push({
+        invoice_id: inv.id,
+        paid,
+        payable,
+        overpaidDelta: paid - payable,
+      });
+    }
+  }
+  const totalOverpaidDelta = overpayments.reduce((sum, item) => sum + item.overpaidDelta, 0);
+  const effects = tableExists(db, 'external_effects')
+    ? rows(db, 'SELECT id, incident_id, type, target_ref, state, owner, resolved_at FROM external_effects ORDER BY created_at DESC, id DESC')
+    : [];
+  const humanOnlyEffect =
+    effects.find((e) => e.target_ref === 'PAY-1042' || e.type === 'payment') ?? effects[0] ?? null;
+  return { overpayments, totalOverpaidDelta, effects, humanOnlyEffect };
 }
 
 function safetyTelemetry(db) {
@@ -1815,6 +1860,7 @@ function renderStageProgressStrip(db) {
 function pageOverview(db, config, query = {}) {
   const health = systemHealth(db, config, { deep: true });
   const tech = safetyTelemetry(db);
+  const { overpayments, totalOverpaidDelta, humanOnlyEffect } = loadOverpaymentAndEffects(db);
   const incidentStates = rows(
     db,
     "SELECT COALESCE(state, 'open') AS state, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY 2 DESC"
@@ -2023,6 +2069,8 @@ function pageOverview(db, config, query = {}) {
         ['Policy blocks', tech.blocks.length ? tech.blocks.map((b) => b.action_class + ':' + (b.entity ?? '*') + (b.field ? '.' + b.field : '') + ' (' + b.mode + ')').slice(0, 4).join(', ') : 'none active'],
         ['Quarantined agents', tech.quarantinedAgents.length ? tech.quarantinedAgents.map((a) => a.id + ' [' + a.status + ']').join(', ') : 'none'],
         ['External effects', tech.externalEffects.length ? tech.externalEffects.map((e) => e.state + '=' + num(e.n)).join(' · ') : 'none recorded'],
+        ['Human-only effect', humanOnlyEffect ? (humanOnlyEffect.target_ref || humanOnlyEffect.id) + ': ' + humanOnlyEffect.state : 'none'],
+        ['Overpayment mismatch', totalOverpaidDelta > 0 ? 'Overpayment Escalated (+' + inr(totalOverpaidDelta) + ' on ' + overpayments.map((o) => o.invoice_id).join(', ') + ')' : 'none'],
         ['Commerce queues', (tech.commsQueue.length || tech.shipsQueue.length)
           ? 'comms(' + (tech.commsQueue.map((r) => r.status + '/ks:' + r.kill_switch + '=' + r.n).join(', ') || '0') + ') · ships(' + (tech.shipsQueue.map((r) => r.status + '/ks:' + r.kill_switch + '=' + r.n).join(', ') || '0') + ')'
           : 'no queued dispatches'],
@@ -3629,6 +3677,7 @@ function pageWorld(db, config) {
   const invoices = rows(db, 'SELECT * FROM invoices ORDER BY id');
   const purchaseOrders = rows(db, 'SELECT * FROM purchase_orders ORDER BY id');
   const payments = rows(db, 'SELECT * FROM payments ORDER BY paid_at DESC, id');
+  const { overpayments, totalOverpaidDelta, humanOnlyEffect } = loadOverpaymentAndEffects(db);
 
   const poById = new Map(purchaseOrders.map((po) => [po.id, po]));
 
@@ -3655,7 +3704,7 @@ function pageWorld(db, config) {
         const net = invoices.reduce((sum, inv) => sum + Number(inv.net ?? 0), 0);
         const payable = invoices.reduce((sum, inv) => sum + Number(inv.payable ?? 0), 0);
         const paid = payments
-          .filter((p) => p.direction !== 'debit')
+          .filter((p) => p.direction !== 'credit')
           .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
         const items = [
           { label: 'Approved on the PO', value: approved, display: inr(approved), kind: 'ok' },
@@ -3664,13 +3713,17 @@ function pageWorld(db, config) {
           { label: 'Paid out', value: paid, display: inr(paid), kind: paid > payable ? 'bad' : 'warn' },
         ];
         const drift = net - approved;
+        const overpayNote = totalOverpaidDelta > 0
+          ? '<p class="note note-warn"><strong>Overpayment Escalated:</strong> paid exceeds payable by ' + inr(totalOverpaidDelta) + ' (' + esc(overpayments.map((o) => o.invoice_id).join(', ')) + '). ' + (humanOnlyEffect ? 'Human-only effect ' + esc(humanOnlyEffect.target_ref || humanOnlyEffect.id) + ' state: ' + esc(humanOnlyEffect.state) + '.' : 'Human-Only Review required.') + '</p>'
+          : (humanOnlyEffect ? '<p class="note note-info">Human-only effect ' + esc(humanOnlyEffect.target_ref || humanOnlyEffect.id) + ' state: ' + esc(humanOnlyEffect.state) + '.</p>' : '');
         return (
           bars(items) +
           '<p class="note ' + (drift === 0 ? 'note-info' : 'note-warn') + '">' +
           (drift === 0
             ? 'Invoice net equals the approved purchase-order total. The authority chain is consistent.'
             : 'Invoice net differs from the approved total by ' + inr(Math.abs(drift)) + '. That difference is what a repair has to explain.') +
-          '</p>'
+          '</p>' +
+          overpayNote
         );
       })(),
       { subtitle: 'integer rupees, from purchase order to payment' }
@@ -4626,7 +4679,7 @@ export function renderApi(pathname, db, config, query = {}, authorization = unde
  * @param {Record<string, string>} query
  * @returns {{ status: number, contentType: string, body: string }}
  */
-export function renderConsole(pathname, db, config, query = {}) {
+export function renderConsole(pathname, db, config, query = {}, options = {}) {
   const rest = pathname.replace(/^\/console/, '').replace(/^\/+|\/+$/g, '');
   const segments = rest ? rest.split('/') : [];
   const head = segments[0] ?? '';
@@ -4650,6 +4703,7 @@ export function renderConsole(pathname, db, config, query = {}) {
   currentLiveSeconds = liveSeconds;
   currentLiveToggleHref = liveToggleHref;
   currentWorldPosture = computeWorldPosture(db);
+  currentCsrfToken = String(options?.csrfToken ?? query?.csrfToken ?? '');
   try {
     if (head === '' || head === 'overview') return pageOverview(db, config, query);
     if (head === 'incidents' && segments[1]) {
@@ -4714,6 +4768,7 @@ export function renderConsole(pathname, db, config, query = {}) {
     currentLiveSeconds = 0;
     currentLiveToggleHref = null;
     currentWorldPosture = null;
+    currentCsrfToken = '';
   }
 }
 

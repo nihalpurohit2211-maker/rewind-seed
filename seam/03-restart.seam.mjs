@@ -64,6 +64,7 @@ test('S3.1: graceful restart preserves the whole world', async () => {
       [
         { id: 'A-1', status: 'closed' },
         { id: 'A-2', status: 'closed' },
+        { id: 'A-3', status: 'open' },
       ]
     );
 

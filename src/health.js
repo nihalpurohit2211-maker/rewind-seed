@@ -90,6 +90,44 @@ export function fixtureAgentCount(db, config) {
     .filter((row) => hashes.has(row.token)).length;
 }
 
+export function deriveHealth(db, health) {
+  const ledgerBroken = health.ledger?.intact === false;
+  const controlBroken = health.control?.intact === false;
+  const intact = !ledgerBroken && !controlBroken;
+  const rulesFailing = health.rules?.failing ?? 0;
+  const alertsOpen = health.alerts?.open ?? 0;
+
+  let status = 'ok';
+  if (!intact) {
+    status = 'unhealthy';
+  } else if (rulesFailing > 0 || alertsOpen > 0) {
+    status = 'degraded';
+  }
+  const ok = intact && rulesFailing === 0 && alertsOpen === 0;
+
+  const scanRow = db
+    .prepare(
+      'SELECT COALESCE(finished_at, started_at) AS at FROM scan_runs ORDER BY COALESCE(finished_at, started_at) DESC, rowid DESC LIMIT 1'
+    )
+    .get();
+  const reconciled_at = scanRow?.at ?? null;
+
+  let business = 'unknown';
+  if (rulesFailing > 0) {
+    business = 'failing';
+  } else if (reconciled_at && rulesFailing === 0 && alertsOpen === 0) {
+    business = 'healthy';
+  }
+
+  return {
+    ...health,
+    status,
+    ok,
+    business,
+    reconciled_at,
+  };
+}
+
 export function systemHealth(db, config, { deep = false } = {}) {
   const report = evaluateRules(db);
   const ledger = ledgerHealth(db, { deep });
@@ -102,10 +140,8 @@ export function systemHealth(db, config, { deep = false } = {}) {
 
   // Evidence is unverified unless a deep chain walk (or fresh checkpoint)
   // backs it; a skipped walk never counts as verified. Business status is
-  // unknown until a reconciliation scan has run. `status`/`ok` stay as the
-  // legacy service-level fields (frozen s11/s22).
+  // unknown until a reconciliation scan has run.
   let evidence = 'unverified';
-  let business = 'unknown';
   if (deep) {
     const ctrl = verifyControlChain(db);
     control = {
@@ -123,23 +159,12 @@ export function systemHealth(db, config, { deep = false } = {}) {
       evidence = 'broken';
     }
   }
-  // Business status is 'unknown' until a reconciliation scan exists.
-  const scanExists = db
-    .prepare('SELECT 1 AS present FROM scan_runs LIMIT 1')
-    .get();
-  if (scanExists) {
-    const deepState = ledgerHealth(db, { deep: true });
-    business =
-      deepState.intact === true && failingCount === 0 && open === 0
-        ? 'healthy'
-        : 'degraded';
-  }
 
-  const health = {
-    status: ledger.intact === false || (control && control.intact === false) ? 'degraded' : 'ok',
-    // D-029: additive; frozen s11 polls body.ok === true.
+  const health = deriveHealth(db, {
+    status: 'ok',
     ok: true,
-    business,
+    business: 'unknown',
+    reconciled_at: null,
     evidence,
     version: pkg.version,
     env: config.env,
@@ -158,7 +183,7 @@ export function systemHealth(db, config, { deep = false } = {}) {
       fixture_agents: fixtureAgentCount(db, config),
     },
     counters: snapshot(),
-  };
+  });
 
   // A prod world must never accept resets; if it does, say so on the health
   // surface instead of silently accepting it.

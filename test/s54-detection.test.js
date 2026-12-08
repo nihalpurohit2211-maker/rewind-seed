@@ -79,7 +79,7 @@ test('reconcile_world records a scan_run and returns rule results [DET-01 DET-02
 
   const result = reconcileWorld(db, { actor: 'AG-CONTROL' });
   assert.equal(result.status, 'completed');
-  assert.equal(result.rules_evaluated, 14, '7 rules x 2 invoices');
+  assert.equal(result.rules_evaluated, 16, '8 rules x 2 invoices');
   assert.equal(typeof result.scan_id, 'string');
   assert.ok(result.scan_id.startsWith('scan-'));
 
@@ -87,7 +87,7 @@ test('reconcile_world records a scan_run and returns rule results [DET-01 DET-02
     .prepare('SELECT * FROM scan_runs WHERE id = ?')
     .get(result.scan_id);
   assert.ok(scan, 'scan_run row recorded');
-  assert.equal(scan.rules_evaluated, 14);
+  assert.equal(scan.rules_evaluated, 16);
   assert.equal(scan.status, 'completed');
 
   // No scans before reconcile → business unknown; after → derived from scan.

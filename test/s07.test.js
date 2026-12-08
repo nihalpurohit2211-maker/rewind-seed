@@ -5,6 +5,7 @@ import { seed } from '../src/seed.js';
 import { runScenario } from '../src/agents.js';
 import { repair } from '../src/repair.js';
 import { rules } from '../src/rules.js';
+import { markEffectResolved } from '../src/engine/effects.js';
 import { hashToken, authorityOf } from '../src/tokens.js';
 
 // A fresh, seeded in-memory world with the f1 scenario applied. The seed owns
@@ -60,7 +61,26 @@ test('after repair every rule passes and the counterfactual is 15 / 3 / 0', asyn
 
   const result = repair(db, 'A-1');
 
-  // All seven rules pass for the repaired invoice and for the untouched one.
+  // Before resolving PAY-1042, INV-PAID-VS-PAYABLE flags the 76,464 overpayment
+  // on INV-1042 while the other 7 rules pass for INV-1042 and all 8 pass for INV-1017.
+  for (const entity of ['INV-1042', 'INV-1017']) {
+    for (const rule of rules) {
+      const outcome = rule.check(db, entity);
+      if (entity === 'INV-1042' && rule.id === 'INV-PAID-VS-PAYABLE') {
+        assert.equal(outcome.pass, false);
+        assert.match(outcome.detail, /overpaid_delta 76464/);
+      } else {
+        assert.equal(
+          outcome.pass,
+          true,
+          `${rule.id} should pass for ${entity}: ${outcome.detail}`
+        );
+      }
+    }
+  }
+
+  // Once PAY-1042 is marked compensated, all eight rules pass for both invoices.
+  markEffectResolved(db, { effectId: 'PAY-1042', resolver: 'human', state: 'compensated' });
   for (const entity of ['INV-1042', 'INV-1017']) {
     for (const rule of rules) {
       const outcome = rule.check(db, entity);

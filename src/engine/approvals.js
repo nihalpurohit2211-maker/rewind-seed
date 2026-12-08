@@ -71,6 +71,20 @@ export function storePlan(db, { plan, proposer, at, ttlMs = TTL_MS }) {
     expires
   );
 
+  const policyVersion = plan.policy_version || 'v1';
+  const ruleVersions = plan.rule_versions ? JSON.stringify(plan.rule_versions) : null;
+  const basisSeq = typeof plan.basis_seq === 'number' ? plan.basis_seq : null;
+  const nextStep = plan.approval_requirement === false ? 'execute' : 'approve';
+  db.prepare(
+    `UPDATE incidents
+        SET policy_version = COALESCE(policy_version, ?),
+            rule_versions = COALESCE(?, rule_versions),
+            basis_seq = COALESCE(?, basis_seq),
+            owner = COALESCE(owner, ?),
+            next_step = COALESCE(next_step, ?)
+      WHERE id = ?`
+  ).run(policyVersion, ruleVersions, basisSeq, proposer || null, nextStep, plan.incident_id);
+
   return { planId, plan_hash: planHashValue, expiresAt: expires };
 }
 
@@ -121,6 +135,11 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
   // writes the approval row, control event, and incident transition in one
   // immediate transaction so concurrent calls cannot race.
   return db.transaction(() => {
+    if (!approver || typeof approver !== 'string' || approver.trim() === '') {
+      const error = new Error('approve_plan: approver is required');
+      error.code = 'APPROVER_REQUIRED';
+      throw error;
+    }
     const plan = getPlan(db, planId);
     if (!plan) {
       const error = new Error(`approve_plan: unknown plan "${planId}"`);
@@ -134,7 +153,16 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
       error.code = 'PLAN_NOT_PROPOSED';
       throw error;
     }
-    if (planHash !== undefined && planHash !== plan.plan_hash) {
+    if (
+      planHash === undefined ||
+      planHash === null ||
+      (typeof planHash === 'string' && planHash.trim() === '')
+    ) {
+      const error = new Error(`approve_plan: plan_hash is required for plan "${planId}"`);
+      error.code = 'PLAN_HASH_REQUIRED';
+      throw error;
+    }
+    if (planHash !== plan.plan_hash) {
       const error = new Error(
         `approve_plan: plan hash does not match stored plan "${planId}"`
       );
@@ -167,7 +195,33 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
     const currentIncident = db
       .prepare('SELECT id, state FROM incidents WHERE id = ?')
       .get(plan.incident_id);
-    if (currentIncident && currentIncident.state === 'planned' && plan.status === 'proposed') {
+    if (
+      currentIncident &&
+      currentIncident.state === 'reconciling' &&
+      plan.status === 'proposed'
+    ) {
+      transitionIncident(db, plan.incident_id, 're_plan', {
+        actor: approver,
+        actorRole: approverRole,
+        at: decidedAt,
+        nextStep: 'approve',
+      });
+    } else if (
+      currentIncident &&
+      (currentIncident.state === 'open' || currentIncident.state === 'investigating') &&
+      plan.status === 'proposed'
+    ) {
+      transitionIncident(db, plan.incident_id, 'propose', {
+        actor: approver,
+        actorRole: approverRole,
+        at: decidedAt,
+        nextStep: 'approve',
+      });
+    }
+    const refreshedIncident = db
+      .prepare('SELECT id, state FROM incidents WHERE id = ?')
+      .get(plan.incident_id);
+    if (refreshedIncident && refreshedIncident.state === 'planned' && plan.status === 'proposed') {
       transitionIncident(db, plan.incident_id, 'require_approval', {
         actor: approver,
         actorRole: approverRole,
@@ -208,9 +262,22 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
       'UPDATE repair_plans SET status = ? WHERE plan_id = ?'
     ).run('approved', planId);
 
+    const planPolicyVersion = plan.plan?.policy_version || null;
+    const planRuleVersions = plan.plan?.rule_versions
+      ? JSON.stringify(plan.plan.rule_versions)
+      : null;
+    if (planPolicyVersion || planRuleVersions) {
+      db.prepare(
+        `UPDATE incidents
+            SET policy_version = COALESCE(policy_version, ?),
+                rule_versions = COALESCE(rule_versions, ?)
+          WHERE id = ?`
+      ).run(planPolicyVersion, planRuleVersions, plan.incident_id);
+    }
+
     transitionIncident(db, plan.incident_id, 'approve', {
       actor: approver,
-      actor_role: approverRole,
+      actorRole: approverRole,
       at: decidedAt,
       owner: approver,
       nextStep: 'execute',
@@ -241,10 +308,15 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
  * @param {{ planId: string, approver: string, approverRole: string, comment?: string, at?: string }} input
  * @returns {{ planId: string, plan_hash: string, decision: string, approver: string, at: string }}
  */
-export function rejectPlan(db, { planId, approver, approverRole, comment, at }) {
+export function rejectPlan(db, { planId, plan_hash: planHash, approver, approverRole, comment, at }) {
   const decidedAt = now(at);
 
   return db.transaction(() => {
+    if (!approver || typeof approver !== 'string' || approver.trim() === '') {
+      const error = new Error('reject_plan: approver is required');
+      error.code = 'APPROVER_REQUIRED';
+      throw error;
+    }
     const plan = getPlan(db, planId);
     if (!plan) {
       const error = new Error(`reject_plan: unknown plan "${planId}"`);
@@ -256,6 +328,13 @@ export function rejectPlan(db, { planId, approver, approverRole, comment, at }) 
         `reject_plan: plan "${planId}" is ${plan.status}, not proposed`
       );
       error.code = 'PLAN_NOT_PROPOSED';
+      throw error;
+    }
+    if (planHash !== undefined && planHash !== plan.plan_hash) {
+      const error = new Error(
+        `reject_plan: plan hash does not match stored plan "${planId}"`
+      );
+      error.code = 'PLAN_HASH_MISMATCH';
       throw error;
     }
     if (approver === plan.proposer) {
@@ -329,6 +408,8 @@ export function rejectPlan(db, { planId, approver, approverRole, comment, at }) 
  * @returns {{ planId: string, plan_hash: string, expiresAt: string }}
  */
 const MONEY_FIELDS = new Set(['discount', 'net', 'tax', 'payable', 'unit_price', 'approved_total', 'amount']);
+const RESTORATIVE_ACTIONS = new Set(['restore', 'recompute']);
+const RESTORATIVE_FIELDS = new Set(['qty', 'unit_price', 'discount', 'net', 'tax']);
 
 function validateRevisedPlan(revised, basePlan) {
   const errors = [];
@@ -357,9 +438,19 @@ function validateRevisedPlan(revised, basePlan) {
       if (!ACTION_ALLOWLIST.includes(action.action)) {
         errors.push(`action ${action.action} not in allowlist`);
       }
+      if (!RESTORATIVE_ACTIONS.has(action.action)) {
+        errors.push(`action "${action.action}" is not restorative`);
+      }
       if (typeof action.step !== 'number') errors.push('action step must be number');
       if (!action.entity || typeof action.entity !== 'string') errors.push('action entity required');
-      if (!action.field || typeof action.field !== 'string') errors.push('action field required');
+      if (!action.field || typeof action.field !== 'string') {
+        errors.push('action field required');
+      } else if (!RESTORATIVE_FIELDS.has(action.field)) {
+        errors.push(`field "${action.field}" is not restorable`);
+      }
+      if (typeof action.value !== 'number' || !Number.isFinite(action.value)) {
+        errors.push(`value for ${action.entity}.${action.field} must be a finite number`);
+      }
       if (action.basis_seq === undefined) {
         action.basis_seq = revised.basis_seq ?? basePlan?.basis_seq ?? 0;
       }

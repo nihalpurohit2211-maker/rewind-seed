@@ -100,12 +100,13 @@ test('approvals: a failed approve transition writes nothing [SAF-03 EXE-01]', as
     source_doc: 'PO-1042',
   }, { evaluate: evaluateWrite });
 
-  // A plan stored without advancing the incident leaves it 'open'; approving
-  // must then fail without leaving the plan marked approved.
+  // Moving the incident to 'resolved' makes an approve transition illegal;
+  // approving must then fail without leaving the plan marked approved.
   const { planIncident } = await import('../src/engine/plan.js');
   const { storePlan } = await import('../src/engine/approvals.js');
   const { plan } = planIncident(db, 'INC-A-1');
   storePlan(db, { plan, proposer: 'system' });
+  db.prepare("UPDATE incidents SET state = 'resolved' WHERE id = 'INC-A-1'").run();
 
   const result = handler('approve_plan')(db, {
     plan_id: plan.plan_id,

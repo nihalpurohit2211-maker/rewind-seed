@@ -236,7 +236,7 @@ test('console: /api/* is read-only JSON with the same auth as MCP [DSH-01]', asy
   assert.match(overview.headers.get('content-type') ?? '', /application\/json/);
   const body = await overview.json();
   assert.equal(body.ok, true);
-  assert.equal(body.data.rules.total, 7);
+  assert.equal(body.data.rules.total, 8);
   assert.match(body.data.ledger.head_hash, /^[0-9a-f]{64}$/);
 
   const incident = insertFault(world.db);
@@ -258,7 +258,7 @@ test('console: /api/* is read-only JSON with the same auth as MCP [DSH-01]', asy
 
   const policies = await (await fetch(world.base + '/api/policies')).json();
   assert.equal(policies.ok, true);
-  assert.equal(policies.data.rules.length, 7);
+  assert.equal(policies.data.rules.length, 8);
 });
 
 test('console: /api/* requires a bearer token outside the demo profile [DSH-01]', async (t) => {

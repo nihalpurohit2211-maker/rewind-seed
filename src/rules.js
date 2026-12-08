@@ -239,6 +239,56 @@ export const rules = [
       };
     },
   },
+  {
+    id: 'INV-PAID-VS-PAYABLE',
+    sentence: 'Total payments for an invoice must not exceed its payable amount.',
+    fields: ['payable'],
+    field: 'payable',
+    check(db, entity) {
+      let invoiceId = entity;
+      if (typeof entity === 'string' && entity.startsWith('PAY-')) {
+        const payment = db
+          .prepare('SELECT invoice_id FROM payments WHERE id = ?')
+          .get(entity);
+        if (!payment?.invoice_id) return { pass: true, detail: 'no payment row' };
+        invoiceId = payment.invoice_id;
+      }
+      const world = loadInvoice(db, invoiceId);
+      if (!world) return { pass: true, detail: 'no invoice row' };
+      const { invoice } = world;
+      const { paid } = db
+        .prepare(
+          "SELECT COALESCE(SUM(amount), 0) AS paid FROM payments WHERE invoice_id = ? AND direction != 'credit'"
+        )
+        .get(invoiceId);
+      if (paid <= invoice.payable) {
+        return {
+          pass: true,
+          detail: `paid ${paid} <= payable ${invoice.payable}`,
+        };
+      }
+      const overpaidDelta = paid - invoice.payable;
+      const resolvedEffect = db
+        .prepare(
+          `SELECT id, state FROM external_effects
+            WHERE state IN ('compensated', 'confirmed_irreversible')
+              AND (evidence_ref = ? OR target_ref IN (SELECT id FROM payments WHERE invoice_id = ?))
+            LIMIT 1`
+        )
+        .get(invoiceId, invoiceId);
+      if (resolvedEffect) {
+        return {
+          pass: true,
+          detail: `paid ${paid} > payable ${invoice.payable} (overpaid_delta ${overpaidDelta}), resolved by ${resolvedEffect.id} (${resolvedEffect.state})`,
+        };
+      }
+      return {
+        pass: false,
+        overpaid_delta: overpaidDelta,
+        detail: `paid ${paid} exceeds payable ${invoice.payable} (overpaid_delta ${overpaidDelta})`,
+      };
+    },
+  },
 ];
 
 export default rules;

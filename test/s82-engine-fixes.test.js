@@ -47,6 +47,10 @@ test('verify: resolves entity and field from alerts and counts later writes accu
   const inc = db.prepare('SELECT repaired_field, repaired_seq FROM incidents WHERE id = ?').get('INC-A-1');
   assert.equal(inc.repaired_field, 'qty');
 
+  const preComp = verifyIncident(db, 'INC-A-1');
+  assert.equal(preComp.outcome, 'partially_verified');
+
+  markEffectResolved(db, { effectId: 'PAY-1042', resolver: 'human', state: 'compensated' });
   const result = verifyIncident(db, 'INC-A-1');
   assert.equal(result.outcome, 'verified');
   const targetCheck = result.checks.find((c) => c.name === 'target_exists');

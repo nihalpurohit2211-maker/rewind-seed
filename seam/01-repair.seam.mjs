@@ -84,12 +84,29 @@ test('S1: f1 repair cycle over HTTP', async () => {
 
     const healthRes = await tool(h, 'get_system_health', {}, { bearer: ADMIN });
     const rules = healthRes.result.structuredContent.rules;
-    assert.equal(rules.length, 7);
-    assert.ok(
-      rules.every((rule) => rule.pass === true),
-      `failing rules: ${rules.filter((r) => !r.pass).map((r) => r.id).join(', ')}`
+    assert.equal(rules.length, 8);
+    for (const rule of rules) {
+      if (rule.id === 'INV-PAID-VS-PAYABLE') {
+        assert.equal(rule.pass, false);
+        assert.match(rule.detail, /76464/);
+      } else {
+        assert.equal(rule.pass, true, `failing rule: ${rule.id}`);
+      }
+    }
+    const resolveRes = await tool(
+      h,
+      'mark_effect_resolved',
+      { effect_id: 'PAY-1042', resolver: 'human', state: 'compensated' },
+      { bearer: ADMIN }
     );
-    const healthText = healthRes.result.content[0].text;
+    assert.notEqual(resolveRes.result.isError, true);
+    const healthAfter = await tool(h, 'get_system_health', {}, { bearer: ADMIN });
+    const rulesAfter = healthAfter.result.structuredContent.rules;
+    assert.ok(
+      rulesAfter.every((rule) => rule.pass === true),
+      `failing rules: ${rulesAfter.filter((r) => !r.pass).map((r) => r.id).join(', ')}`
+    );
+    const healthText = healthAfter.result.content[0].text;
     assert.match(healthText, /ledger: intact \(32 rows\)/);
 
     const payRes = await tool(

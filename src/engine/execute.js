@@ -17,6 +17,7 @@ import { getPlan } from './approvals.js';
 import { transitionIncident } from './incidents.js';
 import { verifyIncident } from './verify.js';
 import { isBlocked } from './block.js';
+import { planHash as computePlanHash } from './plan.js';
 import { write } from '../gateway.js';
 import { evaluateWrite } from '../alerts.js';
 import { rules } from '../rules.js';
@@ -82,6 +83,31 @@ function executeActions(db, plan, incident, { at }) {
   const repairToken = FIXTURE_TOKENS['AG-REPAIR'];
 
   return db.transaction(() => {
+    const storedRow = db
+      .prepare('SELECT plan_json, plan_hash FROM repair_plans WHERE plan_id = ?')
+      .get(plan.plan_id);
+    if (!storedRow || storedRow.plan_hash !== plan.plan_hash) {
+      const error = new Error(`execute_plan: stored plan "${plan.plan_id}" hash mismatch`);
+      error.code = 'PLAN_HASH_MISMATCH';
+      throw error;
+    }
+    const storedPlan = JSON.parse(storedRow.plan_json || '{}');
+    if (computePlanHash(storedPlan) !== storedRow.plan_hash) {
+      const error = new Error(`execute_plan: stored plan "${plan.plan_id}" integrity check failed`);
+      error.code = 'PLAN_HASH_MISMATCH';
+      throw error;
+    }
+    const storedActions = Array.isArray(storedPlan.actions)
+      ? [...storedPlan.actions].sort((a, b) => a.step - b.step)
+      : [];
+    if (storedActions.length !== actions.length) {
+      const error = new Error(
+        `execute_plan: action count (${actions.length}) deviates from approved plan "${plan.plan_id}" (${storedActions.length})`
+      );
+      error.code = 'ACTION_MISMATCH';
+      throw error;
+    }
+
     const { windowEnd } = db
       .prepare('SELECT COALESCE(MAX(seq), 0) AS windowEnd FROM ledger')
       .get();
@@ -89,7 +115,23 @@ function executeActions(db, plan, incident, { at }) {
     const writes = [];
     let repairedSeq = null;
 
-    for (const action of actions) {
+    for (let i = 0; i < actions.length; i += 1) {
+      const action = actions[i];
+      const expected = storedActions[i];
+      if (
+        !expected ||
+        action.step !== expected.step ||
+        action.action !== expected.action ||
+        action.entity !== expected.entity ||
+        action.field !== expected.field ||
+        action.value !== expected.value
+      ) {
+        const error = new Error(
+          `execute_plan: action ${i} deviates from approved plan "${plan.plan_id}"`
+        );
+        error.code = 'ACTION_MISMATCH';
+        throw error;
+      }
       let sourceDoc = null;
       if (action.entity.startsWith('INV-')) {
         const inv = db.prepare('SELECT po_id FROM invoices WHERE id = ?').get(action.entity);
@@ -109,17 +151,6 @@ function executeActions(db, plan, incident, { at }) {
       );
       writes.push(result);
       if (repairedSeq === null) repairedSeq = result.seq;
-    }
-
-    const openAlerts = db
-      .prepare("SELECT * FROM alerts WHERE status = 'open' ORDER BY id")
-      .all();
-    for (const open of openAlerts) {
-      const rule = rules.find((r) => r.id === open.rule_id);
-      if (!rule) continue;
-      if (rule.check(db, open.entity).pass) {
-        db.prepare("UPDATE alerts SET status = 'closed' WHERE id = ?").run(open.id);
-      }
     }
 
     const firstBadSeq = alert.first_bad_seq;
@@ -201,8 +232,17 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     throw error;
   }
 
-  // EXE-01: the submitted plan hash must match the stored (approved) plan.
-  if (planHash !== undefined && planHash !== plan.plan_hash) {
+  // EXE-01: plan_hash is required and must match the stored (approved) plan.
+  if (
+    planHash === undefined ||
+    planHash === null ||
+    (typeof planHash === 'string' && planHash.trim() === '')
+  ) {
+    const error = new Error(`execute_plan: plan_hash is required for plan "${planId}"`);
+    error.code = 'PLAN_HASH_REQUIRED';
+    throw error;
+  }
+  if (planHash !== plan.plan_hash) {
     const error = new Error(
       `execute_plan: plan hash does not match stored plan "${planId}"`
     );
@@ -294,8 +334,16 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
 
     // Separation of duties: executor cannot be the same principal as approver.
     const approval = db
-      .prepare("SELECT approver FROM approvals WHERE plan_id = ? AND decision = 'approved' ORDER BY at DESC LIMIT 1")
+      .prepare("SELECT approver, plan_hash FROM approvals WHERE plan_id = ? AND decision = 'approved' ORDER BY at DESC LIMIT 1")
       .get(planId);
+    if (approval && approval.plan_hash !== plan.plan_hash) {
+      db.prepare('COMMIT').run();
+      const error = new Error(
+        `execute_plan: approval hash does not match stored plan "${planId}"`
+      );
+      error.code = 'PLAN_HASH_MISMATCH';
+      throw error;
+    }
     if (approval && approval.approver === executor) {
       db.prepare('COMMIT').run();
       const error = new Error(
@@ -390,9 +438,34 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
 
   // EXE-02: incident enters executing before changes are applied.
   try {
+    const planPolicyVersion = plan.plan?.policy_version || null;
+    const planRuleVersions = plan.plan?.rule_versions
+      ? JSON.stringify(plan.plan.rule_versions)
+      : null;
+    if (planPolicyVersion || planRuleVersions) {
+      db.prepare(
+        `UPDATE incidents
+            SET policy_version = COALESCE(policy_version, ?),
+                rule_versions = COALESCE(rule_versions, ?)
+          WHERE id = ?`
+      ).run(planPolicyVersion, planRuleVersions, plan.incident_id);
+    }
+    if (incident.state === 'reconciling') {
+      transitionIncident(db, plan.incident_id, 're_plan', {
+        actor: executor,
+        at: now,
+        nextStep: 'execute',
+      });
+      transitionIncident(db, plan.incident_id, 'allow', {
+        actor: executor,
+        at: now,
+        nextStep: 'execute',
+      });
+    }
     transitionIncident(db, plan.incident_id, 'execute', {
       actor: executor,
       at: now,
+      owner: executor,
       nextStep: 'verify',
     });
   } catch (err) {
@@ -417,17 +490,46 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
     // exposes verification, so execute_plan is the only place the workflow can
     // reach a terminal state.
     verification = verifyIncident(db, plan.incident_id, { at: now });
-    transitionIncident(
-      db,
-      plan.incident_id,
-      verification.outcome === 'verified' ? 'verified' : 'failed',
-      { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
-    );
+    const postExecState = db
+      .prepare('SELECT state FROM incidents WHERE id = ?')
+      .get(plan.incident_id)?.state;
+    if (postExecState === 'reconciling' && verification.outcome === 'verified') {
+      transitionIncident(db, plan.incident_id, 'resolve', {
+        actor: executor,
+        at: now,
+        nextStep: 'done',
+      });
+    } else {
+      transitionIncident(
+        db,
+        plan.incident_id,
+        verification.outcome === 'verified' ? 'verified' : 'failed',
+        { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
+      );
+    }
 
-    if (
-      verification.outcome === 'verified' ||
-      verification.outcome === 'partially_verified'
-    ) {
+    if (verification.outcome !== 'verified') {
+      const error = new Error(
+        `execute_plan: verification failed for incident "${plan.incident_id}" (outcome=${verification.outcome})`
+      );
+      error.code = 'VERIFICATION_FAILED';
+      error.verification = verification;
+      throw error;
+    }
+
+    // H-1: Close alerts only after verification passes (outcome === 'verified').
+    const openAlerts = db
+      .prepare("SELECT * FROM alerts WHERE status = 'open' ORDER BY id")
+      .all();
+    for (const open of openAlerts) {
+      const rule = rules.find((r) => r.id === open.rule_id);
+      if (!rule) continue;
+      if (rule.check(db, open.entity).pass) {
+        db.prepare("UPDATE alerts SET status = 'closed' WHERE id = ?").run(open.id);
+      }
+    }
+
+    if (verification.outcome === 'verified') {
       const repairedEntities = new Set(
         [plan.plan?.target, ...(plan.plan?.actions || []).map((a) => a.entity)].filter(Boolean)
       );
