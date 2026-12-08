@@ -959,6 +959,14 @@ function agentActionTool(db, args = {}, config = loadConfig()) {
     return fail(`No agent "${agentInput}" exists.`);
   }
 
+  const SYSTEM_ACTORS = new Set(['AG-SEED', 'AG-REPAIR', 'AG-OPERATOR', 'AG-CONTROL']);
+  if (
+    SYSTEM_ACTORS.has(agent.id) ||
+    ['system', 'repair', 'control'].includes(String(agent.role || '').toLowerCase())
+  ) {
+    return fail(`agent_action: system actor "${agent.id}" cannot be impersonated.`);
+  }
+
   const token =
     agent.id === 'AG-CONTROL'
       ? systemActorToken('AG-CONTROL', config.tokenSecret)

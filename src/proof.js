@@ -323,13 +323,16 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   <p class="legend">${int(total)} writes in the scenario window: every unrelated write survives, the named field is restored, dependents are replayed, nothing is lost.</p>
 </section>`;
   } else {
+    const recoveryStatus = incident
+      ? 'not yet repaired — incident open.'
+      : 'clean — no open incident.';
     bandRecovery = `
 <section class="band">
   <div class="band-head">
     <h2>4 · Recovery</h2>
     <div class="note">${incident ? 'incident ' + esc(incident.id) + ' open · no repair recorded' : 'no incident row'}</div>
   </div>
-  <p class="status">not yet repaired — incident open.</p>
+  <p class="status">${recoveryStatus}</p>
   <ul class="modes pending">
     <li>— preserved</li>
     <li>— recomputed</li>

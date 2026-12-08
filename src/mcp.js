@@ -163,6 +163,7 @@ function corsHeadersFor(req) {
       'Access-Control-Allow-Origin': hasOrigin ? origin : '*',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id',
+      'Access-Control-Expose-Headers': 'Mcp-Session-Id',
       ...(hasOrigin ? { Vary: 'Origin' } : {}),
     };
   }
@@ -172,6 +173,7 @@ function corsHeadersFor(req) {
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id',
+      'Access-Control-Expose-Headers': 'Mcp-Session-Id',
       Vary: 'Origin',
     };
   }
@@ -671,16 +673,20 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   }
 
   if (req.method === 'GET' && pathname === '/health') {
+    const healthHeaders = {
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    };
     try {
       const deep = url.searchParams.get('deep') === '1';
       const body = systemHealth(db, config, { deep });
       // The platform health check keys on the status code, so a broken chain
       // must fail it: deep + intact === false answers 503 with the same body.
       const status = deep && body.ledger.intact === false ? 503 : 200;
-      sendJson(res, status, body, protocol);
+      sendJson(res, status, body, protocol, healthHeaders);
     } catch (err) {
       log('error', 'health.error', { message: err.message });
-      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol);
+      sendJson(res, 503, { status: 'error', error: 'db_unreachable' }, protocol, healthHeaders);
     }
     return;
   }
@@ -829,6 +835,29 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   if (req.method !== 'POST') {
     sendEmpty(res, 405, protocol, { Allow: 'POST, OPTIONS', ...corsHeaders });
     return;
+  }
+
+  const acceptHeader = req.headers.accept;
+  if (typeof acceptHeader === 'string' && acceptHeader.trim().length > 0) {
+    const lowerAccept = acceptHeader.toLowerCase();
+    if (
+      !lowerAccept.includes('application/json') &&
+      !lowerAccept.includes('text/event-stream') &&
+      !lowerAccept.includes('*/*')
+    ) {
+      sendJson(
+        res,
+        406,
+        {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'not acceptable' },
+        },
+        protocol,
+        corsHeaders
+      );
+      return;
+    }
   }
 
   if (!isJsonContentType(req.headers['content-type'])) {

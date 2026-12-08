@@ -54,6 +54,14 @@ const TOOL_DOMAIN_PREFIX = Object.freeze({
   mark_paid: 'payments',
 });
 
+const TABLE_ACTION_CLASSES = Object.freeze({
+  invoices: ['update_invoice', 'billing.update_invoice'],
+  orders: ['update_order', 'orders.update_order'],
+  payments: ['pay_invoice', 'payment', 'payments.pay_invoice'],
+  shipments: ['update_shipment', 'shipping.update_shipment'],
+  comms: ['send_comms', 'comms.send_comms'],
+});
+
 function reject(reason, message) {
   const error = new Error(message);
   error.reason = reason;
@@ -271,6 +279,13 @@ function assertNumericValue(entity, field, value) {
     );
   }
 
+  if (!Number.isInteger(num)) {
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: value ${num} for ${entity}.${field} must be an integer`
+    );
+  }
+
   if (NON_NEGATIVE_COLUMNS.has(field) && num < 0) {
     throw reject(
       REJECTION_REASONS.BAD_INPUT,
@@ -462,15 +477,15 @@ export function write(db, input, options = {}) {
       TOOL_DOMAIN_PREFIX[String(tool || '').trim().toLowerCase()] ||
       '';
     const toolLower = tool ? String(tool).trim().toLowerCase() : '';
-    const candidates = explicitActionClass
-      ? [explicitActionClass]
-      : [...new Set([
-          derivedClass,
-          rolePrefix && derivedClass ? `${rolePrefix}.${derivedClass}` : '',
-          rolePrefix && toolLower ? `${rolePrefix}.${toolLower}` : '',
-          domainPrefix && derivedClass ? `${domainPrefix}.${derivedClass}` : '',
-          domainPrefix && toolLower ? `${domainPrefix}.${toolLower}` : '',
-        ].filter(Boolean))];
+    const candidates = [...new Set([
+      explicitActionClass,
+      derivedClass,
+      rolePrefix && derivedClass ? `${rolePrefix}.${derivedClass}` : '',
+      rolePrefix && toolLower ? `${rolePrefix}.${toolLower}` : '',
+      domainPrefix && derivedClass ? `${domainPrefix}.${derivedClass}` : '',
+      domainPrefix && toolLower ? `${domainPrefix}.${toolLower}` : '',
+      ...(TABLE_ACTION_CLASSES[table] || []),
+    ].filter(Boolean))];
     for (const actionClass of candidates) {
       const blocked = isBlocked(db, { action_class: actionClass, entity, field });
       if (blocked.blocked) {
