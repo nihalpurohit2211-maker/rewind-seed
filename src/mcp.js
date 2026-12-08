@@ -270,6 +270,8 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
       const rawVal = params.get('value');
       const numVal = rawVal !== null && rawVal.trim() !== '' ? Number(rawVal) : NaN;
       const value = Number.isFinite(numVal) ? numVal : rawVal;
+      const sourceDoc = params.get('source_doc') ? params.get('source_doc').trim() : undefined;
+      const actionClass = params.get('action_class') ? params.get('action_class').trim() : undefined;
       const result = await findTool('agent_action').handler(
         db,
         {
@@ -279,10 +281,61 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
           entity_id: params.get('entity_id') || params.get('entity') || '',
           field: params.get('field') || '',
           value,
+          source_doc: sourceDoc,
+          action_class: actionClass,
         },
         config
       );
       const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent action processed.';
+      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    if (segments[0] === 'actions' && segments[1] === 'quarantine') {
+      const result = await findTool('quarantine_agent').handler(
+        db,
+        {
+          agent_id: params.get('agent_id') || '',
+          reason: params.get('reason') || 'Quarantined via console',
+        },
+        config,
+        DEMO_OPERATOR_PRINCIPAL
+      );
+      const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent quarantined.';
+      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    if (segments[0] === 'actions' && segments[1] === 'release') {
+      const result = await findTool('release_agent').handler(
+        db,
+        {
+          agent_id: params.get('agent_id') || '',
+          reason: params.get('reason') || 'Released via console',
+        },
+        config,
+        DEMO_OPERATOR_PRINCIPAL
+      );
+      const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent released.';
+      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    if (segments[0] === 'actions' && segments[1] === 'block-class') {
+      const result = await findTool('block_action_class').handler(
+        db,
+        {
+          action_class: params.get('action_class') || '',
+          entity: params.get('entity') || undefined,
+          field: params.get('field') || undefined,
+          mode: params.get('mode') || 'stop-new',
+          reason: params.get('reason') || 'Blocked via console',
+          owner: 'demo-operator',
+        },
+        config,
+        DEMO_OPERATOR_PRINCIPAL
+      );
+      const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Action class blocked.';
       redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
       return;
     }

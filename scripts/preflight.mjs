@@ -41,7 +41,7 @@ const TOTAL = 8;
 // The exact number of in-process tests the suite must report; bump when a test
 // file is added or removed. A green `fail 0` is not enough: deleting a test
 // file lowers the pass count and must fail check 1.
-const EXPECTED_TESTS = 475;
+const EXPECTED_TESTS = 479;
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 

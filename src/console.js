@@ -36,6 +36,7 @@ import { attributeV2, buildTimeline, findContradictions, findGaps, stateTrusted 
 import { computeScope } from './engine/impact.js';
 import { runScenario, compareRuns } from './lab/runner.js';
 import { authenticatePrincipal } from './principals.js';
+import { renderSurgicalDiffCard } from './landing.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -770,10 +771,13 @@ const STYLES = `
   --surface: #ffffff;
   --surface-2: #f1f5f9;
   --surface-3: #e2e8f0;
+  --card: #ffffff;
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
   --text: #0f172a;
   --text-2: #334155;
+  --ink: #0f172a;
+  --ink-soft: #334155;
   --muted: #64748b;
   --faint: #94a3b8;
   --accent: #4f46e5;
@@ -1002,8 +1006,13 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .nowrap { white-space: nowrap; }
 .truncate { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 .filters { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
-.field { display: flex; flex-direction: column; gap: 4px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .field label { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.field input, .field select {
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  padding: 7px 9px; font: inherit; font-size: 12.5px; color: var(--text); width: 100%; box-sizing: border-box;
+}
+.field input:focus, .field select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .input, .select {
   padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--surface); font: inherit; font-size: 13px; color: var(--text); min-width: 0;
@@ -1017,7 +1026,20 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .btn:hover { background: var(--surface-2); text-decoration: none; transform: translateY(-1px); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-text); }
+.btn-danger { background: var(--bad-soft); border-color: #fecaca; color: var(--bad); font-weight: 600; }
+.btn-danger:hover { background: #fee2e2; color: var(--bad); }
+.btn-ok { background: var(--ok-soft); border-color: #a7f3d0; color: var(--ok); font-weight: 600; }
+.btn-ok:hover { background: #d1fae5; color: var(--ok); }
 .btn-sm { padding: 4px 9px; font-size: 12px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.control-sub { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; align-items: end; }
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.agent-card {
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
 .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .panel { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--surface); }
 .panel h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
@@ -1031,6 +1053,14 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
   border-radius: var(--radius-sm); font-size: 12.5px;
 }
 .banner strong { font-weight: 650; }
+.notice-banner {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 16px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: var(--radius-sm); font-size: 12.5px;
+}
+.notice-banner strong { font-weight: 650; }
+.notice-ok { background: var(--ok-soft); border-color: #a7f3d0; color: var(--ok); }
+.notice-err { background: var(--bad-soft); border-color: #fecaca; color: var(--bad); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 10px; }
@@ -1308,32 +1338,158 @@ function layout(options) {
   ].join('');
 }
 
+function noticeTone(msg) {
+  return /rejected|blocked|cannot|error|failed|not found|unknown|must be/i.test(String(msg ?? ''))
+    ? 'notice-err'
+    : 'notice-ok';
+}
+
 function noticeBanner(query) {
   const msg = query?.notice ? String(query.notice).trim() : '';
   if (!msg) return '';
-  return '<div class="banner"><strong>Action result:</strong> ' + esc(msg) + '</div>';
+  const cls = 'notice-banner ' + noticeTone(msg);
+  const links = [];
+  if (/incident|fault|scenario|f[1-4]|c1|open|propos|approv|inv-/i.test(msg)) {
+    links.push('<a class="btn btn-sm" href="/console/incidents">Open Incidents</a>');
+  }
+  if (/execut|repair|reconcil|proof|reset|rollback|quarantin|releas|block|scenario/i.test(msg)) {
+    links.push('<a class="btn btn-sm" href="/proof">View /proof</a>');
+  }
+  const linkHtml = links.length ? '<span class="btn-row" style="margin-left:auto">' + links.join('') + '</span>' : '';
+  return '<div class="' + cls + '"><strong>Action result:</strong> <span>' + esc(msg) + '</span>' + linkHtml + '</div>';
 }
 
-function renderOverviewControls(config) {
+function renderOverviewControls(config, db) {
   const authMode = config?.authMode ?? config?.mcpAuthMode ?? config?.writes;
   if (authMode !== 'open') return '';
+
+  const agents = tableExists(db, 'agents')
+    ? rows(
+        db,
+        "SELECT id, name, status FROM agents WHERE id IN ('AG-BILL','AG-ORDERS','AG-PAY','AG-SHIP','AG-COMMS') ORDER BY id"
+      )
+    : [];
+
+  const agentCards = agents.length
+    ? agents
+        .map((agent) => {
+          const isActive = agent.status === 'active';
+          const statusBadge = pill(agent.status || 'unknown', isActive ? 'ok' : 'bad');
+          const toggleForm = isActive
+            ? '<form method="POST" action="/console/actions/quarantine">' +
+                '<input type="hidden" name="agent_id" value="' + attr(agent.id) + '">' +
+                '<input type="hidden" name="reason" value="Quarantined via console">' +
+                '<button class="btn btn-sm btn-danger" type="submit">Quarantine</button>' +
+              '</form>'
+            : '<form method="POST" action="/console/actions/release">' +
+                '<input type="hidden" name="agent_id" value="' + attr(agent.id) + '">' +
+                '<input type="hidden" name="reason" value="Released via console">' +
+                '<button class="btn btn-sm btn-ok" type="submit">Release</button>' +
+              '</form>';
+          return (
+            '<div class="agent-card">' +
+              '<div>' +
+                '<div style="font-weight:600;font-size:13px;">' + esc(agent.name || agent.id) + '</div>' +
+                '<div style="display:flex;align-items:center;gap:6px;margin-top:2px;">' +
+                  '<span class="mono muted" style="font-size:11.5px;">' + esc(agent.id) + '</span>' +
+                  statusBadge +
+                '</div>' +
+              '</div>' +
+              toggleForm +
+            '</div>'
+          );
+        })
+        .join('')
+    : '<p class="muted" style="margin:0;font-size:12.5px;">No operational agents found in the current world.</p>';
+
+  const panel3A =
+    '<div class="panel">' +
+      '<h3>Scenario Lab &amp; World State</h3>' +
+      '<p class="control-sub">Run Deterministic Scenarios</p>' +
+      '<div class="btn-row" style="margin-bottom:12px;">' +
+        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f1"><button class="btn btn-sm btn-primary" type="submit">Run f1 (Invoice Fault)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f2"><button class="btn btn-sm" type="submit">Run f2</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f3"><button class="btn btn-sm" type="submit">Run f3 (Comms/Hold)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f4"><button class="btn btn-sm" type="submit">Run f4 (Multi-Fault Escalate)</button></form>' +
+        '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="c1"><button class="btn btn-sm" type="submit">Run c1 (Policy/Commerce)</button></form>' +
+      '</div>' +
+      '<p class="control-sub">World Actions &amp; Views</p>' +
+      '<div class="btn-row">' +
+        '<form method="POST" action="/console/actions/reset"><button class="btn btn-sm btn-danger" type="submit">Reset Demo World</button></form>' +
+        '<a class="btn btn-sm" href="/console/incidents">Open Incidents</a>' +
+        '<a class="btn btn-sm" href="/proof">View /proof</a>' +
+      '</div>' +
+    '</div>';
+
+  const panel3B =
+    '<div class="panel">' +
+      '<h3>Live Kill Switch &amp; Policy Blocks</h3>' +
+      '<p class="control-sub">Agent Quarantine Controls</p>' +
+      '<div class="agent-grid" style="margin-bottom:14px;">' + agentCards + '</div>' +
+      '<p class="control-sub">Block Action Class</p>' +
+      '<form method="POST" action="/console/actions/block-class" class="form-grid">' +
+        '<label class="field">Action Class<input name="action_class" value="billing.update_invoice" required></label>' +
+        '<label class="field">Entity<input name="entity" placeholder="INV-1042"></label>' +
+        '<label class="field">Field<input name="field" placeholder="tax"></label>' +
+        '<label class="field">Mode' +
+          '<select name="mode">' +
+            '<option value="stop-new">stop-new</option>' +
+            '<option value="quarantine">quarantine</option>' +
+            '<option value="escalate">escalate</option>' +
+          '</select>' +
+        '</label>' +
+        '<label class="field">Reason<input name="reason" value="Blocked via console"></label>' +
+        '<div><button class="btn btn-sm btn-danger" type="submit">Block Class</button></div>' +
+      '</form>' +
+    '</div>';
+
+  const panel3C =
+    '<div class="panel">' +
+      '<h3>Custom agent_action Injector</h3>' +
+      '<p class="control-sub">1-Click Fault Presets</p>' +
+      '<div class="btn-row" style="margin-bottom:12px;">' +
+        '<form method="POST" action="/console/actions/agent-action">' +
+          '<input type="hidden" name="agent_id" value="AG-BILL">' +
+          '<input type="hidden" name="tool" value="update_invoice">' +
+          '<input type="hidden" name="entity_id" value="INV-1042">' +
+          '<input type="hidden" name="field" value="tax">' +
+          '<input type="hidden" name="value" value="999">' +
+          '<button class="btn btn-sm btn-danger" type="submit">Inject Tax Corruption (INV-1042.tax = 999)</button>' +
+        '</form>' +
+        '<form method="POST" action="/console/actions/agent-action">' +
+          '<input type="hidden" name="agent_id" value="AG-BILL">' +
+          '<input type="hidden" name="tool" value="update_invoice">' +
+          '<input type="hidden" name="entity_id" value="INV-1042">' +
+          '<input type="hidden" name="field" value="tax">' +
+          '<input type="hidden" name="value" value="5000">' +
+          '<input type="hidden" name="source_doc" value="BAD-DOC-1">' +
+          '<button class="btn btn-sm btn-danger" type="submit">Inject Bad PO Source (INV-1042.tax = 5000, BAD-DOC-1)</button>' +
+        '</form>' +
+      '</div>' +
+      '<p class="control-sub">Custom Write</p>' +
+      '<form method="POST" action="/console/actions/agent-action" class="form-grid">' +
+        '<label class="field">Agent' +
+          '<select name="agent_id">' +
+            '<option value="AG-BILL">AG-BILL (BillingBot)</option>' +
+            '<option value="AG-ORDERS">AG-ORDERS (OrdersBot)</option>' +
+            '<option value="AG-PAY">AG-PAY (PayBot)</option>' +
+            '<option value="AG-SHIP">AG-SHIP (ShipBot)</option>' +
+            '<option value="AG-COMMS">AG-COMMS (CommsBot)</option>' +
+          '</select>' +
+        '</label>' +
+        '<label class="field">Tool<input name="tool" value="update_invoice"></label>' +
+        '<label class="field">Entity ID<input name="entity_id" value="INV-1042"></label>' +
+        '<label class="field">Field<input name="field" value="tax"></label>' +
+        '<label class="field">Value<input name="value" value="999"></label>' +
+        '<label class="field">Source Doc<input name="source_doc" placeholder="PO-1042 or BAD-DOC-1"></label>' +
+        '<label class="field">Action Class<input name="action_class" placeholder="optional"></label>' +
+        '<div><button class="btn btn-sm btn-primary" type="submit">Execute agent_action</button></div>' +
+      '</form>' +
+    '</div>';
+
   return card(
     'Interactive Lab Controls (Zero-JS)',
-    '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">' +
-      '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f1"><button class="btn btn-sm" type="submit">Run f1 (Invoice Fault)</button></form>' +
-      '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f4"><button class="btn btn-sm" type="submit">Run f4 (Multi-Fault)</button></form>' +
-      '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="c1"><button class="btn btn-sm" type="submit">Run c1 (Kill-Switch)</button></form>' +
-      '<form method="POST" action="/console/actions/reset"><button class="btn btn-sm" type="submit">Reset Demo World</button></form>' +
-    '</div>' +
-    '<form method="POST" action="/console/actions/agent-action" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;">' +
-      '<label style="font-size:12px;">Agent<br><input name="agent_id" value="BillingBot" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:110px;"></label>' +
-      '<label style="font-size:12px;">Tool / Action<br><input name="tool" value="set_tax_rate" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:120px;"></label>' +
-      '<label style="font-size:12px;">Entity Type<br><input name="entity_type" value="invoice" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:90px;"></label>' +
-      '<label style="font-size:12px;">Entity ID<br><input name="entity_id" value="INV-1042" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:100px;"></label>' +
-      '<label style="font-size:12px;">Field<br><input name="field" value="tax" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:80px;"></label>' +
-      '<label style="font-size:12px;">Value<br><input name="value" value="999" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:80px;"></label>' +
-      '<button class="btn btn-sm" type="submit">Inject Fault / Write</button>' +
-    '</form>',
+    '<div class="control-grid">' + panel3A + panel3B + '</div>' + panel3C,
     { subtitle: 'Strict-CSP-safe POST forms routed through the real gateway and deterministic invariant engine' }
   );
 }
@@ -1843,12 +1999,13 @@ function pageOverview(db, config, query = {}) {
   });
 
   const body = [
-    demoBanner(config),
     noticeBanner(query),
-    renderOverviewControls(config),
+    demoBanner(config),
     renderStageProgressStrip(db),
     renderFinancialHero(db),
     '<div class="grid grid-kpi">' + kpis + '</div>',
+    renderSurgicalDiffCard(db),
+    renderOverviewControls(config, db),
     '<div class="grid grid-2">',
     card(
       'Dual chain & engine telemetry',
