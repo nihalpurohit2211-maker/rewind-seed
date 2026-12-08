@@ -22,7 +22,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    healthCheckPath: /health?deep=1
+    healthCheckPath: /health
     envVars:
       - key: REWIND_ENV
         # Ephemeral demo-only instance (server.js refuses production + ALLOW_RESET=true).
