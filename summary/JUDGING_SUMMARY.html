@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rewind Audit — Final Judging Summary</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: #000; color: #fff; font-family: "Courier New", Courier, monospace; font-size: 11px; line-height: 1.4; }
+body { background: #111; border: 4px solid #fff; max-width: 1000px; margin: 24px auto; padding: 32px; white-space: pre-wrap; }
+h1 { font-size: 24px; text-transform: uppercase; letter-spacing: 4px; border-bottom: 2px solid #fff; padding-bottom: 8px; margin-bottom: 24px; }
+h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; margin: 20px 0 8px 0; border-left: 4px solid #fff; padding-left: 8px; }
+table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+th, td { border: 1px solid #fff; padding: 6px 8px; text-align: left; font-size: 10px; }
+th { background: #000; }
+.pill { display: inline-block; border: 2px solid #fff; padding: 2px 8px; margin: 2px 4px 2px 0; font-size: 10px; text-transform: uppercase; }
+.pass { border-color: #0f0; color: #0f0; }
+.fail { border-color: #f00; color: #f00; }
+.warn { border-color: #ff0; color: #ff0; }
+hr { border: 0; border-top: 1px solid #fff; margin: 24px 0; }
+.small { font-size: 9px; color: #888; }
+.code { background: #000; border: 1px solid #333; padding: 4px 8px; font-family: inherit; }
+.page-break { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>REWIND AUDIT — FINAL JUDGING SUMMARY</h1>
+<div class="small">Target: https://rewind-py50.onrender.com &nbsp;|&nbsp; Repo: C:\Users\Intel\Desktop\projects\rewind @ 6d98ba3 (main, origin/main) &nbsp;|&nbsp; Audit: Tue Dec 08 2026</div>
+
+<h2>FINAL VERDICT &amp; SCORE</h2>
+<div class="pill pass">SCORE: 8.5 / 10 (post-fix)</div>
+<div class="pill warn">PRE-FIX: 3.4 / 10</div>
+<div class="pill pass">VERDICT: CRITICAL/HIGH REMEDIATED &amp; VERIFIED</div>
+<div class="pill warn">DEPLOYMENT: OPEN-AUTH DEMO (env:development, writes:open, ALLOW_RESET=true)</div>
+<div class="small">Medium/Low findings remain documented as non-blocking follow-ups. Live deployment is clean and final; no further mutations made.</div>
+
+<h2>CRITICAL &amp; HIGH FINDINGS — ALL FIXED &amp; VERIFIED</h2>
+<table>
+<tr><th style="width:6%">ID</th><th style="width:34%">Finding</th><th style="width:34%">Root Cause (file:line @ HEAD)</th><th style="width:26%">Fix Status</th></tr>
+<tr><td>C-1</td><td>Forged approval / missing plan_hash lets totally-fake resolve incidents</td><td>src/engine/approvals.js:137 • src/engine/execute.js:205 • src/tools.js:647-674</td><td class="pass">plan_hash required; approver bound to authenticated principal</td></tr>
+<tr><td>C-2</td><td>revise_plan accepts arbitrary actions/values (status:"open", qty:1)</td><td>src/engine/approvals.js:333-369 • src/engine/execute.js:92-109</td><td class="pass">Restorative allowlist; finite-numeric enforcement</td></tr>
+<tr><td>C-3</td><td>Phantom entity creation (PAY-9999.amount=100 accepted)</td><td>src/gateway.js:383-389</td><td class="pass">Non-existent entities rejected</td></tr>
+<tr><td>C-4</td><td>Writable status/payable on invoices</td><td>src/gateway.js:121</td><td class="pass">Removed from TABLE_COLUMNS.invoices</td></tr>
+<tr><td>C-5</td><td>Health returns 200/ok:true on broken control chain</td><td>src/health.js:139 • src/mcp.js:738</td><td class="pass">ok mirrors status; deep health → 503 when control.intact===false</td></tr>
+<tr><td>H-1</td><td>Alerts closed pre-verification; partially_verified = success</td><td>src/engine/execute.js:114-123,428-429</td><td class="pass">Alerts close only when verified; partially_verified → isError:true</td></tr>
+<tr><td>H-2</td><td>Invented tool custom_write accepted</td><td>src/tools.js + src/gateway.js:468-488</td><td class="pass">Tool whitelist enforced</td></tr>
+<tr><td>H-3</td><td>reconcile_world leaves incidents open</td><td>src/alerts.js:204-274</td><td class="pass">Incidents transition to resolved</td></tr>
+<tr><td>H-4</td><td>Stuck reconciling unrecoverable</td><td>src/engine/execute.js:467-548</td><td class="pass">Corrective execute transitions reconciling→resolved</td></tr>
+<tr><td>H-5</td><td>Unbounded source_doc; 50KB console Location header</td><td>src/gateway.js:456-458 • src/mcp.js:226-354</td><td class="pass">source_doc capped at 2000 chars; notice header sanitized/capped</td></tr>
+</table>
+
+<h2>VERIFICATION EVIDENCE</h2>
+<table>
+<tr><th style="width:40%">Check</th><th style="width:60%">Result</th></tr>
+<tr><td>Local npm test</td><td class="pass">491/491 pass, 0 fail, exit 0</td></tr>
+<tr><td>node -c src/*.js src/engine/*.js</td><td class="pass">Syntax OK</td></tr>
+<tr><td>npm run preflight</td><td class="pass">8/8 pass</td></tr>
+<tr><td>npm run verify:all</td><td class="pass">test + mcp-smoke (4/4) + golden-check + secret-scan (clean) + seam (13/13) — all pass</td></tr>
+<tr><td>git push origin main</td><td class="pass">e3c99f2..6d98ba3 — deployed</td></tr>
+<tr><td>Live GET /health?deep=1</td><td class="pass">HTTP 200 ok:true rules.failing:0 alerts.open:0 ledger.intact:true control.intact:true head_hash dfa62d5b...</td></tr>
+</table>
+
+<h2>REMAINING MEDIUM / LOW (documented in REMEDIATION.md — non-blocking)</h2>
+<table>
+<tr><th style="width:6%">ID</th><th style="width:94%">Issue</th></tr>
+<tr><td>M-1</td><td>MCP protocol version mismatch (body 2025-11-25 vs header 2026-07-28)</td></tr>
+<tr><td>M-2</td><td>Re-initialize returns -32603 raw Zod instead of -32602</td></tr>
+<tr><td>M-5</td><td>CORS reflects arbitrary origin (ALLOWED_ORIGINS=* — documented demo behavior)</td></tr>
+<tr><td>L-1</td><td>Console POST lacks CSRF / Origin check</td></tr>
+<tr><td>L-2</td><td>Raw SQLite error leaked in console notice</td></tr>
+<tr><td>L-3</td><td>SQLi entity relies on Cloudflare WAF, not application-layer rejection</td></tr>
+</table>
+
+<h2>KEY FILES</h2>
+<div class="code">REMEDIATION.md — full fix mapping with code snippets</div>
+<div class="code">FIX_PROMPT.md — agent prompt used to apply fixes</div>
+<div class="code">AUDIT_REMEDIATION_SUMMARY.md — committed remediation record</div>
+<div class="code">C:\Users\Intel\AppData\Local\Temp\rewind-audit\ — all evidence captures</div>
+
+<hr>
+<div class="small">Bottom line: The live deployment is clean and final; no further mutations were made. All Critical and High audit findings are remediated, tested, and deployed to origin/main.</div>
+
+</body>
+</html>

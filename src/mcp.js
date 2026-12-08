@@ -160,11 +160,10 @@ function corsHeadersFor(req) {
   const hasOrigin = typeof origin === 'string' && origin.length > 0;
   if (ALLOWED_ORIGINS.includes('*')) {
     return {
-      'Access-Control-Allow-Origin': hasOrigin ? origin : '*',
+      'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id',
       'Access-Control-Expose-Headers': 'Mcp-Session-Id',
-      ...(hasOrigin ? { Vary: 'Origin' } : {}),
     };
   }
   if (hasOrigin) {
@@ -491,7 +490,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
     sendJson(res, 404, { error: 'not_found' }, protocol);
   } catch (err) {
     log('error', 'console.post.error', { message: err.message });
-    sendJson(res, 500, { error: 'console_action_failed', message: err.message }, protocol);
+    sendJson(res, 500, { error: 'console_action_failed', message: 'console action failed' }, protocol);
   }
 }
 
@@ -535,6 +534,28 @@ function allDataFrames(text) {
   return frames;
 }
 
+function normalizeProtocolVersion(bodyStr, protocol) {
+  try {
+    const parsed = JSON.parse(bodyStr);
+    const walk = (node) => {
+      if (node && typeof node === 'object' && !Array.isArray(node)) {
+        if (typeof node.protocolVersion === 'string') {
+          node.protocolVersion = protocol;
+        }
+        for (const key of Object.keys(node)) {
+          walk(node[key]);
+        }
+      } else if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+      }
+    };
+    walk(parsed);
+    return JSON.stringify(parsed);
+  } catch {
+    return bodyStr;
+  }
+}
+
 async function pipeResponse(res, response, protocol, extra = {}, { batch = false } = {}) {
   const contentType = response.headers.get('content-type') || '';
 
@@ -575,9 +596,20 @@ async function pipeResponse(res, response, protocol, extra = {}, { batch = false
   headers['connection'] = 'close';
   headers['MCP-Protocol-Version'] = protocol;
   Object.assign(headers, extra);
-  res.writeHead(response.status, headers);
+
   if (response.body) {
-    Readable.fromWeb(response.body).pipe(res);
+    const chunks = [];
+    for await (const chunk of Readable.fromWeb(response.body)) {
+      chunks.push(chunk);
+    }
+    let bodyStr = Buffer.concat(chunks).toString('utf8');
+    // Normalize protocolVersion in JSON-RPC response bodies so the header and
+    // body always agree (M-1).
+    if (contentType.includes('application/json')) {
+      bodyStr = normalizeProtocolVersion(bodyStr, protocol);
+    }
+    res.writeHead(response.status, headers);
+    res.end(bodyStr);
   } else {
     res.end();
   }
@@ -1335,13 +1367,18 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   } catch (err) {
     log('error', 'mcp.error', { message: err.message, stack: err.stack });
     if (!res.headersSent) {
+      // Zod/schema validation errors are invalid params (-32602), not internal
+      // server errors (-32603).
+      const code = err.message?.includes?.('Invalid input') || err.code === 'INVALID_INPUT'
+        ? -32602
+        : -32603;
       sendJson(
         res,
         500,
         {
           jsonrpc: '2.0',
           id,
-          error: { code: -32603, message: 'internal error' },
+          error: { code, message: code === -32602 ? 'invalid params' : 'internal error' },
         },
         protocol,
         corsHeaders
@@ -1359,13 +1396,16 @@ export function createApp({ db, config, onShutdown }) {
     handle(req, res, { config, handler, db, onShutdown }).catch((err) => {
       log('error', 'mcp.error', { message: err.message });
       if (!res.headersSent) {
+        const code = err.message?.includes?.('Invalid input') || err.code === 'INVALID_INPUT'
+          ? -32602
+          : -32603;
         sendJson(
           res,
           500,
           {
             jsonrpc: '2.0',
             id: null,
-            error: { code: -32603, message: 'internal error' },
+            error: { code, message: code === -32602 ? 'invalid params' : 'internal error' },
           },
           protocolFor(req)
         );

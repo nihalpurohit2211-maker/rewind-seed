@@ -246,7 +246,7 @@ test('s94-5: OPTIONS /mcp preflight with ALLOWED_ORIGINS=* returns 204 with CORS
   assert.equal(res.status, 204);
   assert.equal(
     res.headers.get('access-control-allow-origin'),
-    'https://inspector.modelcontextprotocol.io'
+    '*'
   );
   assert.ok(res.headers.get('access-control-allow-methods'));
   assert.ok(res.headers.get('access-control-allow-headers'));

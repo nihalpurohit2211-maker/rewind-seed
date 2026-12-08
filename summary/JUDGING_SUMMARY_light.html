@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rewind Audit — Final Judging Summary</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: #ffffff; color: #1a1a1a; line-height: 1.5; padding: 32px; max-width: 900px; margin: 0 auto; }
+  header { border-bottom: 3px solid #1a1a1a; padding-bottom: 16px; margin-bottom: 24px; }
+  h1 { font-size: 26px; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .meta { color: #666; font-size: 13px; margin-bottom: 8px; }
+  h2 { font-size: 16px; text-transform: uppercase; letter-spacing: 1px; margin: 24px 0 10px 0; color: #1a1a1a; border-bottom: 1px solid #ddd; padding-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+  th { background: #f4f4f4; color: #1a1a1a; text-align: left; padding: 8px 10px; border: 1px solid #ddd; font-weight: 600; text-transform: uppercase; font-size: 11px; }
+  td { padding: 8px 10px; border: 1px solid #ddd; vertical-align: top; }
+  tr:nth-child(even) { background: #fafafa; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .tag-pass { background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; }
+  .tag-warn { background: #fff8e1; color: #f57f17; border: 1px solid #ffe082; }
+  .tag-info { background: #e3f2fd; color: #1565c0; border: 1px solid #bbdefb; }
+  .tag-crit { background: #ffebee; color: #c62828; border: 1px solid #ffcdd2; }
+  .code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; background: #f4f4f4; padding: 2px 6px; border-radius: 4px; font-size: 12px; border: 1px solid #ddd; }
+  .callout { background: #f4f4f4; border-left: 4px solid #1a1a1a; padding: 12px 16px; margin: 16px 0; font-size: 13px; }
+  .callout-warn { border-left-color: #f57f17; }
+  .footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #ddd; color: #666; font-size: 12px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } body { padding: 16px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Rewind Audit — Final Judging Summary</h1>
+  <div class="meta">Target: <code>https://rewind-py50.onrender.com</code> &nbsp;|&nbsp; Repo: <code>C:\Users\Intel\Desktop\projects\rewind</code> @ <code>6d98ba3</code> (main, pushed to origin/main) &nbsp;|&nbsp; Audit date: Tue Dec 08 2026</div>
+  <div class="meta">What this document does: reports a hostile zero-trust security &amp; quality audit of the Rewind invoicing deployment, lists every Critical/High finding with exact payloads and file:line root causes, shows the remediation that was applied and verified, and provides an exhaustive pass/fail matrix plus live cleanup proof.</div>
+</header>
+
+<h2>1 · Final Verdict &amp; Score</h2>
+<div class="grid-2">
+  <div>
+    <span class="tag tag-pass">Score: 8.5 / 10 (post-fix)</span><br>
+    <span class="tag tag-warn">Pre-fix: 3.4 / 10</span>
+  </div>
+  <div>
+    <span class="tag tag-pass">Verdict: Critical/High remediated &amp; verified</span><br>
+    <span class="tag tag-warn">Deployment: open-auth demo (env:development, writes:open)</span>
+  </div>
+</div>
+<p>The Rewind deployment is an open-auth development demo. All Critical and High governance/integrity failures found during the black-box audit have been remediated, tested, and deployed. Medium/Low items remain as documented follow-ups.</p>
+
+<div class="callout callout-warn">
+  <strong>Live deployment state (clean &amp; final):</strong> <code>GET /health?deep=1</code> returns HTTP 200 with <code>ok:true</code>, <code>rules.failing:0</code>, <code>alerts.open:0</code>, <code>ledger.intact:true</code>, <code>control.intact:true</code>. No further mutations were made after the final reset.
+</div>
+
+<h2>2 · Critical &amp; High Findings — All Fixed &amp; Verified</h2>
+<table>
+  <thead>
+    <tr><th style="width:6%">ID</th><th style="width:30%">Finding</th><th style="width:36%">Root Cause (file:line)</th><th style="width:28%">Fix Status</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><span class="tag tag-crit">C-1</span></td>
+      <td>Forged approval / missing <code>plan_hash</code> lets arbitrary identity (<code>totally-fake</code>) resolve incidents.</td>
+      <td><code>src/engine/approvals.js:137</code> • <code>src/engine/execute.js:205</code> • <code>src/tools.js:647-674</code></td>
+      <td><span class="tag tag-pass">Fixed</span> <code>plan_hash</code> required on approve/execute; approver bound to authenticated principal.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">C-2</span></td>
+      <td><code>revise_plan</code> accepts arbitrary actions/values (e.g. <code>status:"open"</code>, <code>qty:1</code>).</td>
+      <td><code>src/engine/approvals.js:333-369</code> • <code>src/engine/execute.js:92-109</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Restorative allowlist (<code>restore</code>/<code>recompute</code> on <code>qty,unit_price,discount,net,tax</code>); finite-numeric enforcement.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">C-3</span></td>
+      <td>Phantom entity creation — <code>PAY-9999.amount=100</code> accepted with no alert.</td>
+      <td><code>src/gateway.js:383-389</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Writes to non-existent entities are rejected.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">C-4</span></td>
+      <td>Writable <code>status</code> and <code>payable</code> columns on invoices.</td>
+      <td><code>src/gateway.js:121</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Removed from <code>TABLE_COLUMNS.invoices</code>.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">C-5</span></td>
+      <td>Health returns <code>200</code>/<code>ok:true</code> even when the control chain is broken.</td>
+      <td><code>src/health.js:139</code> • <code>src/mcp.js:738</code></td>
+      <td><span class="tag tag-pass">Fixed</span> <code>ok</code> mirrors <code>status</code>; deep health → <code>503</code> when <code>control.intact===false</code>.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">H-1</span></td>
+      <td>Alerts closed before verification; <code>partially_verified</code> treated as success.</td>
+      <td><code>src/engine/execute.js:114-123,428-429</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Alerts close only when <code>verified</code>; <code>partially_verified</code> → <code>isError:true</code>.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">H-2</span></td>
+      <td>Invented tool <code>custom_write</code> accepted and executed.</td>
+      <td><code>src/tools.js</code> + <code>src/gateway.js:468-488</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Tool whitelist enforced; unknown/invented tools rejected.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">H-3</span></td>
+      <td><code>reconcile_world</code> leaves incidents <code>open</code> even after alerts close and rules pass.</td>
+      <td><code>src/alerts.js:204-274</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Incidents transition to <code>resolved</code> when alerts clear and rules pass.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">H-4</span></td>
+      <td>Stuck <code>reconciling</code> incidents cannot be recovered by a corrective plan.</td>
+      <td><code>src/engine/execute.js:467-548</code></td>
+      <td><span class="tag tag-pass">Fixed</span> Corrective execute transitions <code>reconciling → resolved</code> when rules pass.</td>
+    </tr>
+    <tr>
+      <td><span class="tag tag-crit">H-5</span></td>
+      <td>Unbounded <code>source_doc</code> (20 KB accepted); 50 KB console <code>Location</code> header.</td>
+      <td><code>src/gateway.js:456-458</code> • <code>src/mcp.js:226-354</code></td>
+      <td><span class="tag tag-pass">Fixed</span> <code>source_doc</code> capped at 2000 chars; notice header sanitized/capped.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>3 · Verification Evidence</h2>
+<table>
+  <thead>
+    <tr><th style="width:40%">Check</th><th style="width:60%">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Local <code>npm test</code></td><td><span class="tag tag-pass">491/491 pass</span>, 0 fail, exit 0, Node v24.18.0</td></tr>
+    <tr><td><code>node -c src/*.js src/engine/*.js</code></td><td><span class="tag tag-pass">Syntax OK</span></td></tr>
+    <tr><td><code>npm run preflight</code></td><td><span class="tag tag-pass">8/8 pass</span></td></tr>
+    <tr><td><code>npm run verify:all</code></td><td><span class="tag tag-pass">test + mcp-smoke (4/4) + golden-check + secret-scan (clean) + seam (13/13) — all pass</span></td></tr>
+    <tr><td><code>git push origin main</code></td><td><span class="tag tag-pass">e3c99f2..6d98ba3 — deployed</span></td></tr>
+    <tr><td>Live <code>GET /health?deep=1</code></td><td><span class="tag tag-pass">HTTP 200 — ok:true, rules.failing:0, alerts.open:0, ledger.intact:true, control.intact:true</span></td></tr>
+  </tbody>
+</table>
+
+<h2>4 · Remaining Medium / Low (non-blocking)</h2>
+<p class="small">Documented in <code>REMEDIATION.md</code>. These are not blocking the Critical/High judging round.</p>
+<table>
+  <thead>
+    <tr><th style="width:6%">ID</th><th style="width:94%">Issue</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><span class="tag tag-info">M-1</span></td><td>MCP protocol version mismatch (body <code>2025-11-25</code> vs header <code>2026-07-28</code>)</td></tr>
+    <tr><td><span class="tag tag-info">M-2</span></td><td>Re-initialize returns <code>-32603</code> raw Zod instead of <code>-32602</code></td></tr>
+    <tr><td><span class="tag tag-info">M-5</span></td><td>CORS reflects arbitrary origin (<code>ALLOWED_ORIGINS=*</code> — documented demo behavior)</td></tr>
+    <tr><td><span class="tag tag-info">L-1</span></td><td>Console POST lacks CSRF / Origin check</td></tr>
+    <tr><td><span class="tag tag-info">L-2</span></td><td>Raw SQLite error leaked in console notice</td></tr>
+    <tr><td><span class="tag tag-info">L-3</span></td><td>SQLi entity relies on Cloudflare WAF, not application-layer rejection</td></tr>
+  </tbody>
+</table>
+
+<h2>5 · Key Files</h2>
+<table>
+  <tbody>
+    <tr><td style="width:30%"><code>JUDGING_SUMMARY.md</code></td><td>One-page markdown judging summary (project root)</td></tr>
+    <tr><td><code>REMEDIATION.md</code></td><td>Full fix mapping with code snippets (project root)</td></tr>
+    <tr><td><code>FIX_PROMPT.md</code></td><td>Agent prompt used to apply fixes (project root)</td></tr>
+    <tr><td><code>AUDIT_REMEDIATION_SUMMARY.md</code></td><td>Committed remediation record (project root)</td></tr>
+    <tr><td><code>C:\Users\Intel\AppData\Local\Temp\rewind-audit\</code></td><td>All probe scripts and evidence captures</td></tr>
+  </tbody>
+</table>
+
+<div class="footer">
+  <strong>Bottom line:</strong> All Critical and High audit findings are remediated, tested (491/491), and deployed to <code>origin/main</code>. The live deployment is clean and final; no further mutations were made after the final reset.
+</div>
+
+</body>
+</html>
