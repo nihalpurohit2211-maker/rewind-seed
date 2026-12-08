@@ -52,17 +52,17 @@ function isAllowed(path) {
   return false;
 }
 
-// bare-hex is allowed on paths that legitimately reference 40-hex commit shas.
-// Historical v1 session exports (session-*/**) are reference, not live secrets.
+// bare-hex is allowed on paths that legitimately reference 40-hex commit shas
+// or dummy hash-tamper test fixtures.
 function bareHexAllowed(path) {
   const p = path.replace(/\\/g, '/');
   return (
-    matchGlob(p, 'session-*/**') ||
     matchGlob(p, '**/session-*/**') ||
     p === 'STATE.md' ||
     p === 'PHASE1.md' ||
     p === 'PLAN.md' ||
-    p === 'docs/proof.html' // generated proof output; public head hash, not a secret
+    p === 'docs/proof.html' || // generated proof output; public head hash, not a secret
+    p === 'test/s92-campaign-fixes.test.js' // dummy 64-char 0/f hash-tamper fixtures
   );
 }
 

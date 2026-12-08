@@ -78,10 +78,10 @@ function readSafetySnapshot(db) {
       )
     : 0;
   const heldComms = tableExists(db, 'c_communications')
-    ? safeCount(db, "SELECT COUNT(*) AS n FROM c_communications WHERE kill_switch = 1 OR status = 'held'")
+    ? safeCount(db, "SELECT COUNT(*) AS n FROM c_communications WHERE kill_switch = 'on' OR status = 'blocked'")
     : 0;
   const heldShips = tableExists(db, 'c_shipments')
-    ? safeCount(db, "SELECT COUNT(*) AS n FROM c_shipments WHERE kill_switch = 1 OR status = 'held'")
+    ? safeCount(db, "SELECT COUNT(*) AS n FROM c_shipments WHERE kill_switch = 'on' OR status = 'blocked'")
     : 0;
   const openIncidents = tableExists(db, 'incidents')
     ? safeCount(db, "SELECT COUNT(*) AS n FROM incidents WHERE state = 'open'")
@@ -89,8 +89,8 @@ function readSafetySnapshot(db) {
   const totalIncidents = tableExists(db, 'incidents')
     ? safeCount(db, 'SELECT COUNT(*) AS n FROM incidents')
     : 0;
-  const executedPlans = tableExists(db, 'repair_plans')
-    ? safeCount(db, "SELECT COUNT(*) AS n FROM repair_plans WHERE status = 'executed'")
+  const executedPlans = tableExists(db, 'control_events')
+    ? safeCount(db, "SELECT COUNT(DISTINCT ref_id) AS n FROM control_events WHERE event_type = 'execute_plan'")
     : 0;
 
   return {
@@ -103,6 +103,135 @@ function readSafetySnapshot(db) {
     totalIncidents,
     executedPlans,
   };
+}
+
+function readSurgicalDiffSnapshot(db) {
+  let inc = { preserved: 0, recomputed: 0, lost: 0, repaired_incidents: 0 };
+  if (tableExists(db, 'incidents')) {
+    try {
+      const row = db
+        .prepare(
+          'SELECT COALESCE(SUM(preserved), 0) AS preserved, COALESCE(SUM(recomputed), 0) AS recomputed, COALESCE(SUM(lost), 0) AS lost, COUNT(*) AS repaired_incidents FROM incidents WHERE repaired_seq > 0'
+        )
+        .get();
+      if (row) {
+        inc = {
+          preserved: Number(row.preserved ?? 0),
+          recomputed: Number(row.recomputed ?? 0),
+          lost: Number(row.lost ?? 0),
+          repaired_incidents: Number(row.repaired_incidents ?? 0),
+        };
+      }
+    } catch {
+      // Keep zero defaults if schema differs
+    }
+  }
+
+  const ledgerTotal = tableExists(db, 'ledger')
+    ? safeCount(db, 'SELECT COUNT(*) AS n FROM ledger')
+    : 0;
+  const repairedWrites = tableExists(db, 'ledger')
+    ? safeCount(db, "SELECT COUNT(*) AS n FROM ledger WHERE tool = 'rollback_agent'")
+    : 0;
+  const executedPlans = tableExists(db, 'control_events')
+    ? safeCount(db, "SELECT COUNT(DISTINCT ref_id) AS n FROM control_events WHERE event_type = 'execute_plan'")
+    : 0;
+  const proposedPlans = tableExists(db, 'repair_plans')
+    ? safeCount(db, 'SELECT COUNT(*) AS n FROM repair_plans')
+    : 0;
+
+  let payment = null;
+  if (tableExists(db, 'payments')) {
+    try {
+      payment =
+        db.prepare("SELECT id, amount, direction FROM payments WHERE id = 'PAY-1042' LIMIT 1").get() ??
+        db.prepare('SELECT id, amount, direction FROM payments ORDER BY paid_at DESC LIMIT 1').get() ??
+        null;
+    } catch {
+      payment = null;
+    }
+  }
+
+  let extEffect = null;
+  if (tableExists(db, 'external_effects')) {
+    try {
+      extEffect =
+        db
+          .prepare(
+            "SELECT target_ref, state FROM external_effects WHERE target_ref = 'PAY-1042' OR type = 'payment' ORDER BY created_at DESC LIMIT 1"
+          )
+          .get() ?? null;
+    } catch {
+      extEffect = null;
+    }
+  }
+
+  const repairedRows = repairedWrites > 0 ? repairedWrites : inc.repaired_incidents;
+  return {
+    preserved: inc.preserved,
+    repairedRows,
+    recomputedRows: inc.recomputed,
+    repairedOrRecomputed: repairedRows + inc.recomputed,
+    lost: inc.lost,
+    repairedIncidents: inc.repaired_incidents,
+    ledgerTotal,
+    executedPlans,
+    proposedPlans,
+    payId: extEffect?.target_ref || payment?.id || 'PAY-1042',
+    payState: extEffect?.state || 'pending_human',
+    payAmount: payment?.amount != null ? `₹${Number(payment.amount).toLocaleString('en-IN')}` : 'external effect',
+  };
+}
+
+export function renderSurgicalDiffCard(db) {
+  const diff = readSurgicalDiffSnapshot(db);
+  const statusLabel = diff.repairedIncidents > 0 ? 'Surgically Repaired' : 'Awaiting Repair';
+  const statusBg = diff.repairedIncidents > 0 ? 'var(--ok-soft, #ecfdf5)' : 'var(--warn-soft, #fffbeb)';
+  const statusColor = diff.repairedIncidents > 0 ? 'var(--ok, #047857)' : 'var(--warn, #b45309)';
+  const wouldLoseLabel = diff.repairedIncidents > 0 ? `${diff.preserved} writes lost` : 'All post-fault writes lost';
+
+  return [
+    '<section aria-label="Before vs After Surgical Diff" style="background:var(--card,#ffffff);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius,14px);padding:1.35rem 1.4rem;margin:0 0 2rem;box-shadow:var(--shadow-sm,0 1px 2px rgba(15,23,42,0.04));">',
+    '  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;margin-bottom:1rem;">',
+    '    <div>',
+    '      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted,#64748b);">Before vs. After · Surgical Ledger Diff</div>',
+    '      <h3 style="margin:0.2rem 0 0;font-size:1.05rem;font-weight:700;color:var(--ink,#0f172a);">Field-Level Recovery Without Discarding Valid Work</h3>',
+    '    </div>',
+    `    <span style="font-size:0.75rem;font-weight:700;padding:0.22rem 0.65rem;border-radius:999px;background:${statusBg};color:${statusColor};">${esc(statusLabel)} · ${esc(diff.executedPlans)}/${esc(diff.proposedPlans)} plans executed</span>`,
+    '  </div>',
+    '  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:0.9rem;margin-bottom:1rem;">',
+    '    <div style="background:var(--bad-soft,#fef2f2);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-sm,10px);padding:0.95rem 1rem;">',
+    '      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--bad,#b91c1c);margin-bottom:0.35rem;">Before · Naive Snapshot Rollback</div>',
+    `      <div style="font-size:0.86rem;color:var(--ink-soft,#334155);line-height:1.5;">Rewinds the entire database to before <span style="font-family:var(--mono,monospace);">first_bad_seq</span>: <strong>${esc(wouldLoseLabel)}</strong>, and risks silently rewriting external money.</div>`,
+    '    </div>',
+    '    <div style="background:var(--ok-soft,#ecfdf5);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-sm,10px);padding:0.95rem 1rem;">',
+    '      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--ok,#047857);margin-bottom:0.35rem;">After · Rewind Surgical Recovery</div>',
+    `      <div style="font-size:0.86rem;color:var(--ink-soft,#334155);line-height:1.5;">Appends compensating rows only for corrupted fields across <strong>${esc(diff.ledgerTotal)}</strong> ledger entries while keeping valid writes intact.</div>`,
+    '    </div>',
+    '  </div>',
+    '  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr));gap:0.75rem;">',
+    '    <dl style="margin:0;padding:0.8rem 0.9rem;background:var(--surface,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-sm,10px);">',
+    '      <dt style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#64748b);">Preserved Legitimate Writes</dt>',
+    `      <dd style="margin:0.2rem 0 0;font-size:1.35rem;font-weight:800;color:var(--ok,#047857);font-variant-numeric:tabular-nums;">${esc(diff.preserved)}</dd>`,
+    '    </dl>',
+    '    <dl style="margin:0;padding:0.8rem 0.9rem;background:var(--surface,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-sm,10px);">',
+    '      <dt style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#64748b);">Recomputed / Repaired Rows</dt>',
+    `      <dd style="margin:0.2rem 0 0;font-size:1.35rem;font-weight:800;color:var(--ink,#0f172a);font-variant-numeric:tabular-nums;">${esc(diff.repairedOrRecomputed)}</dd>`,
+    `      <dd style="margin:0.15rem 0 0;font-size:0.72rem;font-family:var(--mono,monospace);color:var(--muted,#64748b);">${esc(diff.repairedRows)} repaired · ${esc(diff.recomputedRows)} recomputed</dd>`,
+    '    </dl>',
+    '    <dl style="margin:0;padding:0.8rem 0.9rem;background:var(--surface,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-sm,10px);">',
+    '      <dt style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#64748b);">Lost / Unexplained</dt>',
+    `      <dd style="margin:0.2rem 0 0;font-size:1.35rem;font-weight:800;color:var(--ok,#047857);font-variant-numeric:tabular-nums;">${esc(diff.lost)}</dd>`,
+    '      <dd style="margin:0.15rem 0 0;font-size:0.72rem;font-family:var(--mono,monospace);color:var(--muted,#64748b);">zero data loss</dd>',
+    '    </dl>',
+    '    <dl style="margin:0;padding:0.8rem 0.9rem;background:var(--warn-soft,#fffbeb);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius-sm,10px);">',
+    `      <dt style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--warn,#b45309);">${esc(diff.payId)} · Human-Only</dt>`,
+    `      <dd style="margin:0.2rem 0 0;font-size:1.05rem;font-weight:800;color:var(--warn,#b45309);font-family:var(--mono,monospace);">${esc(diff.payState)}</dd>`,
+    `      <dd style="margin:0.15rem 0 0;font-size:0.72rem;font-family:var(--mono,monospace);color:var(--ink-soft,#334155);">${esc(diff.payAmount)} · never rewritten</dd>`,
+    '    </dl>',
+    '  </div>',
+    '</section>',
+  ].join('\n');
 }
 
 export function renderLanding(db, config) {
@@ -346,6 +475,7 @@ export function renderLanding(db, config) {
     '      <dd class="stat-sub">' + esc(health.alerts.open) + ' open alerts · ' + esc(safety.openIncidents) + '/' + esc(safety.totalIncidents) + ' open incidents · ' + esc(safety.executedPlans) + ' repairs</dd>',
     '    </dl>',
     '  </section>',
+    renderSurgicalDiffCard(db),
     '  <h2 class="section-label">Operator &amp; Machine Surfaces</h2>',
     '  <nav class="nav-grid" aria-label="Primary surfaces">',
     '    <a class="nav-card" href="/console">',

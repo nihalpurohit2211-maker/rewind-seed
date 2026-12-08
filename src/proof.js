@@ -25,6 +25,7 @@ import { basename } from 'node:path';
 import { evaluateRules } from './health.js';
 import { verifyReceipt, verifyChain } from './receipt.js';
 import { verifyControlChain } from './control.js';
+import { renderSurgicalDiffCard } from './landing.js';
 
 const esc = (value) =>
   String(value ?? '')
@@ -529,6 +530,9 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       <span class="chip">incident <b>${repairedIncident ? 'repaired' : 'open'}</b></span>
     </div>
   </header>
+  <div style="--card:var(--panel);--surface:var(--bg);--border:var(--line);--ink-soft:#cbd5e1;--ok:var(--green);--ok-soft:var(--green-bg);--warn:var(--amber);--warn-soft:var(--amber-bg);--bad:var(--red);--bad-soft:var(--red-bg);">
+${renderSurgicalDiffCard(db)}
+  </div>
 ${bandSpine}
 ${bandWorld}
 ${bandRules}

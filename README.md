@@ -2,7 +2,7 @@
 
 [![verify](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml/badge.svg)](https://github.com/nihalpurohit2211-maker/rewind-seed/actions/workflows/verify.yml)
 
-**Live:** https://rewind-ledger.fly.dev/ (prod) · https://rewind-q6zr.onrender.com/ (demo) · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
+**Live:** https://rewind-py50.onrender.com/ (demo) · **Repo:** https://github.com/nihalpurohit2211-maker/rewind-seed
 
 The write path proves **who** broke **what**, at **which write**, and repairs that one field while preserving the other fifteen writes in the window.
 
@@ -20,17 +20,30 @@ npm start
 
 `npm ci` installs the pinned dependencies (`better-sqlite3`, `@modelcontextprotocol/server`, `zod`) on Node 24. `npm run demo` rebuilds `data/world.db` and prints the eight-section transcript. `npm start` starts the MCP server (`node --env-file-if-exists=.env src/server.js`); `npm run mcp` runs the same server directly, on `127.0.0.1:8790` by default.
 
-## Connect to OpenCode
+## Connect (Open Demo & Bearer Auth)
 
-Add the live server to OpenCode with full access (all 25 tools, including writes):
+The live Render demo runs with `MCP_AUTH_MODE=open` — no bearer token is required, so any MCP client can connect immediately with all 26 tools enabled.
 
-```bash
-opencode mcp add rewind --url https://rewind-q6zr.onrender.com/mcp --header "Authorization=Bearer <ADMIN_TOKEN>"
+Zero-barrier `.mcp.json` quickstart:
+
+```json
+{
+  "mcpServers": {
+    "rewind": {
+      "type": "http",
+      "url": "https://rewind-py50.onrender.com/mcp"
+    }
+  }
+}
 ```
 
-Replace `<ADMIN_TOKEN>` with your admin token (16+ chars of `[A-Za-z0-9_-]`). Read tools work without it; write tools require it.
+Or add the live server to OpenCode:
 
-Or edit `opencode.json`:
+```bash
+opencode mcp add rewind --url https://rewind-py50.onrender.com/mcp
+```
+
+Or in `opencode.json`:
 
 ```json
 {
@@ -38,16 +51,15 @@ Or edit `opencode.json`:
     "servers": {
       "rewind": {
         "type": "remote",
-        "url": "https://rewind-q6zr.onrender.com/mcp",
-        "oauth": false,
-        "headers": {
-          "Authorization": "Bearer <ADMIN_TOKEN>"
-        }
+        "url": "https://rewind-py50.onrender.com/mcp",
+        "oauth": false
       }
     }
   }
 }
 ```
+
+For production deployments, set `MCP_AUTH_MODE=bearer` to enforce 4-role bearer authentication (`viewer`, `operator`, `approver`, `admin`) via `Authorization: Bearer <token>`.
 
 Then run `opencode mcp list` (or `/mcps` inside OpenCode) to confirm it's connected, and ask OpenCode in plain English:
 
@@ -58,7 +70,7 @@ Then run `opencode mcp list` (or `/mcps` inside OpenCode) to confirm it's connec
 
 ## Tools
 
-The MCP surface is 25 tools, defined once in `src/tools.js` (spec §15). Nine legacy tools are frozen and listed below; the remaining tools cover incidents, plans, simulation, effects, escalation, blocking and consulting.
+The MCP surface is 26 tools, defined once in `src/tools.js` (spec §15). Nine legacy tools are frozen and listed below; the remaining tools cover incidents, plans, simulation, effects, escalation, blocking, consulting, and `agent_action` for open unscripted fault injection (when `ALLOW_FAULTS=true`).
 
 | Tool | What it does |
 |---|---|
@@ -78,7 +90,13 @@ Writes may target only the columns in `src/gateway.js`: `invoices.po_id`, `purch
 
 ## HTTP surface
 
-`GET /` serves a landing page rendered from the same deep health snapshot the operator sees. `GET /proof` is a read-only exhibit with no inputs, no controls and no write path. A disallowed `Origin` or `Host` header is refused with `403` before any routing, so a hostile page or a DNS-rebinding request cannot reach the server (the platform probe `GET /health` is exempt so Fly's internal health check can reach it; every other path refuses). `GET /health` returns a shallow snapshot; `GET /health?deep=1` walks the whole hash chain.
+- `GET /` serves a landing page rendered from the same deep health snapshot the operator sees.
+- `GET /console` serves an interactive zero-JS walkthrough of the incident, attribution, repair, and receipt flow.
+- `GET /proof` is a read-only exhibit with no inputs, no controls and no write path.
+- `GET /health` returns a shallow snapshot; `GET /health?deep=1` walks the whole hash chain.
+- `POST /mcp` (plus `GET /mcp` and `DELETE /mcp`) serves the Streamable HTTP MCP endpoint.
+
+A disallowed `Origin` or `Host` header is refused with `403` before any routing, so a hostile page or a DNS-rebinding request cannot reach the server (the platform probe `GET /health` is exempt so internal health checks can reach it; the Render demo sets `ALLOWED_ORIGINS=*` so browser MCP Inspectors can connect).
 
 ## The demo
 
@@ -119,14 +137,13 @@ Local: `npm run verify:all` runs the in-process suite plus 13 process seam tests
 - `demo.mp4` — the 2:46 walkthrough (landing → deep health → attribution → repair → receipt → `/proof` → Origin 403 + preflight).
 - `docs/proof.html` — the static proof exhibit for the completed run (32 rows, 15/3/1/0, receipt `R-1-32`); regenerate with `node scripts/build-proof.mjs`.
 - `DONE.md` — the seven-binary done record with observed values, the commit list and the submission table.
-- https://rewind-ledger.fly.dev/proof — the live render of the current world (28 rows, incident open); `docs/proof.html` is the completed run.
+- https://rewind-py50.onrender.com/proof — the live render of the current world; `docs/proof.html` is the completed run.
 
 ## Deploy
 
-`DEPLOY.md` is the Fly.io runbook (one machine, one volume, `fly.toml`). For a **free** public endpoint with no credit card, the repo also ships `render.yaml` — a Render Blueprint. Connect your GitHub repo at https://dashboard.render.com/blueprint, select `nihalpurohit2211-maker/rewind-seed`, and set `ADMIN_TOKEN` when prompted. The service sleeps after ~15 min idle on the free tier and re-seeds a clean world on restart (no persistent disk), which is fine for judging/demo.
+The repo ships `render.yaml` — a Render Blueprint for a free public endpoint with no credit card. Connect your GitHub repo at https://dashboard.render.com/blueprint and select `nihalpurohit2211-maker/rewind-seed`. It deploys with `MCP_AUTH_MODE=open`, `ALLOW_RESET=true`, `ALLOW_FAULTS=true`, `ALLOWED_ORIGINS=*`, and `healthCheckPath: /health?deep=1`. The service sleeps after ~15 min idle on the free tier and re-seeds a clean world on restart (ephemeral disk), which is fine for judging/demo.
 
-Live Fly URL: https://rewind-ledger.fly.dev (app `rewind-ledger`, org `personal`, region `sin`, one machine, 1 GB volume; the Fly health check probes `GET /health?deep=1` → `intact: true`, and after `run_scenario f1` → `rows: 28`, `alerts.open: 2`).
-Live Render URL: https://rewind-q6zr.onrender.com (`GET /health` → `status: ok`, all 7 rules PASS).
+Live Render URL: https://rewind-py50.onrender.com (`GET /health?deep=1` → `status: ok`, `intact: true`).
 
 ## Configuration
 
@@ -139,7 +156,7 @@ Every variable and its default is in `.env.example` — database path, host and 
 3. Attribution names the first write that broke a rule, not intent. Confidence 0.5 means no baseline; 0.8 means same entity and same timestamp, not a true batch.
 4. The ledger is tamper-evident, not tamper-proof. Triggers block edits through SQL and the hash chain detects edits to the file, but someone with file access can rewrite the whole chain consistently. Record `head_hash` from `/health` somewhere you trust to anchor it; this is not automated.
 5. One process, one SQLite file on one volume; every write is serialised by one immediate transaction, so concurrent writers take turns and both rows survive with last-writer-wins on the value. No high availability, no horizontal scale; backups are provider volume snapshots plus `VACUUM INTO`.
-6. Auth is one admin secret for the five write tools; reads, `initialize` and `tools/list` are deliberately unauthenticated, and the alternative capability URL puts that secret in a path (logged as `/mcp/[redacted]`). Scripted agents use demo fixture tokens that are never reachable from the network. No per-user identity, no rate limiting. Rotating `TOKEN_SECRET` invalidates every token; rotate each agent afterwards.
+6. Auth has two modes: `MCP_AUTH_MODE=open` (the public demo default, requiring no bearer token) and `MCP_AUTH_MODE=bearer` for production with four roles (`viewer`, `operator`, `approver`, `admin`). Scripted agents use demo fixture tokens that are never reachable from the network. No rate limiting; rotating `TOKEN_SECRET` invalidates issued tokens.
 7. Money is integer rupees; rates are data on the purchase order; rounding is `Math.round`.
 8. Reset archives the old world and starts a new one; it is disabled unless `ALLOW_RESET=true`. Scripted agents only; no LLM decides anything.
 9. A `purchase_orders` write can move the reference truth — `approved_total` stays writable because f1 seq 16 and the seed need it; removing it would break the golden transcript.

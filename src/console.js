@@ -1308,6 +1308,53 @@ function layout(options) {
   ].join('');
 }
 
+function noticeBanner(query) {
+  const msg = query?.notice ? String(query.notice).trim() : '';
+  if (!msg) return '';
+  return '<div class="banner"><strong>Action result:</strong> ' + esc(msg) + '</div>';
+}
+
+function renderOverviewControls(config) {
+  const authMode = config?.authMode ?? config?.mcpAuthMode ?? config?.writes;
+  if (authMode !== 'open') return '';
+  return card(
+    'Interactive Lab Controls (Zero-JS)',
+    '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">' +
+      '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f1"><button class="btn btn-sm" type="submit">Run f1 (Invoice Fault)</button></form>' +
+      '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="f4"><button class="btn btn-sm" type="submit">Run f4 (Multi-Fault)</button></form>' +
+      '<form method="POST" action="/console/actions/run-scenario"><input type="hidden" name="id" value="c1"><button class="btn btn-sm" type="submit">Run c1 (Kill-Switch)</button></form>' +
+      '<form method="POST" action="/console/actions/reset"><button class="btn btn-sm" type="submit">Reset Demo World</button></form>' +
+    '</div>' +
+    '<form method="POST" action="/console/actions/agent-action" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;">' +
+      '<label style="font-size:12px;">Agent<br><input name="agent_id" value="BillingBot" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:110px;"></label>' +
+      '<label style="font-size:12px;">Tool / Action<br><input name="tool" value="set_tax_rate" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:120px;"></label>' +
+      '<label style="font-size:12px;">Entity Type<br><input name="entity_type" value="invoice" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:90px;"></label>' +
+      '<label style="font-size:12px;">Entity ID<br><input name="entity_id" value="INV-1042" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:100px;"></label>' +
+      '<label style="font-size:12px;">Field<br><input name="field" value="tax" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:80px;"></label>' +
+      '<label style="font-size:12px;">Value<br><input name="value" value="999" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;width:80px;"></label>' +
+      '<button class="btn btn-sm" type="submit">Inject Fault / Write</button>' +
+    '</form>',
+    { subtitle: 'Strict-CSP-safe POST forms routed through the real gateway and deterministic invariant engine' }
+  );
+}
+
+function renderIncidentControls(config, incidentId) {
+  const authMode = config?.authMode ?? config?.mcpAuthMode ?? config?.writes;
+  if (authMode !== 'open') return '';
+  const base = '/console/incidents/' + encodeURIComponent(incidentId);
+  return card(
+    'Incident Actions (Zero-JS)',
+    '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
+      '<form method="POST" action="' + base + '/investigate"><button class="btn btn-sm" type="submit">1. Investigate</button></form>' +
+      '<form method="POST" action="' + base + '/propose"><button class="btn btn-sm" type="submit">2. Propose Plan</button></form>' +
+      '<form method="POST" action="' + base + '/approve"><button class="btn btn-sm" type="submit">3. Approve Plan</button></form>' +
+      '<form method="POST" action="' + base + '/execute"><button class="btn btn-sm" type="submit">4. Execute Plan</button></form>' +
+      '<a class="btn btn-sm" href="/proof">5. View /proof</a>' +
+    '</div>',
+    { subtitle: 'Governed recovery pipeline: investigate → propose → approve → execute → proof' }
+  );
+}
+
 function demoBanner(config) {
   const profile = String(config?.profile ?? '');
   const openAuth = String(config?.writes ?? '') === 'open';
@@ -1609,7 +1656,7 @@ function renderStageProgressStrip(db) {
   );
 }
 
-function pageOverview(db, config) {
+function pageOverview(db, config, query = {}) {
   const health = systemHealth(db, config, { deep: true });
   const tech = safetyTelemetry(db);
   const incidentStates = rows(
@@ -1797,6 +1844,8 @@ function pageOverview(db, config) {
 
   const body = [
     demoBanner(config),
+    noticeBanner(query),
+    renderOverviewControls(config),
     renderStageProgressStrip(db),
     renderFinancialHero(db),
     '<div class="grid grid-kpi">' + kpis + '</div>',
@@ -2103,7 +2152,7 @@ function timelineItem(kind, head, detail) {
   );
 }
 
-function pageIncidentDetail(db, config, incidentId) {
+function pageIncidentDetail(db, config, incidentId, query = {}) {
   const health = systemHealth(db, config, { deep: true });
   const incident = row(db, 'SELECT * FROM incidents WHERE id = ?', [incidentId]);
   if (!incident) {
@@ -2336,6 +2385,8 @@ function pageIncidentDetail(db, config, incidentId) {
 
   const body = [
     demoBanner(config),
+    noticeBanner(query),
+    renderIncidentControls(config, incidentId),
     card(
       'Recovery state',
       stateStepper(incident.state) +
@@ -4443,7 +4494,7 @@ export function renderConsole(pathname, db, config, query = {}) {
   currentLiveToggleHref = liveToggleHref;
   currentWorldPosture = computeWorldPosture(db);
   try {
-    if (head === '' || head === 'overview') return pageOverview(db, config);
+    if (head === '' || head === 'overview') return pageOverview(db, config, query);
     if (head === 'incidents' && segments[1]) {
       let incidentId;
       try {
@@ -4471,7 +4522,7 @@ export function renderConsole(pathname, db, config, query = {}) {
           }),
         };
       }
-      return pageIncidentDetail(db, config, incidentId);
+      return pageIncidentDetail(db, config, incidentId, query);
     }
     if (head === 'incidents') return pageIncidents(db, config, query);
     if (head === 'world') return pageWorld(db, config);

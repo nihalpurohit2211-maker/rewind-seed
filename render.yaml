@@ -43,6 +43,8 @@ services:
         value: "true"
       - key: ALLOW_FAULTS
         value: "true"
+      - key: ALLOWED_ORIGINS
+        value: "*"
       # Render generates 32+ char random secrets for these keys automatically.
       - key: TOKEN_SECRET
         generateValue: true

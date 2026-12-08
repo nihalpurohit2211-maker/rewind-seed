@@ -24,7 +24,8 @@ import { resetWorld } from './reset.js';
 import { loadConfig } from './config.js';
 import { systemHealth } from './health.js';
 import { write } from './gateway.js';
-import { systemActorToken } from './seed.js';
+import { systemActorToken, FIXTURE_TOKENS } from './seed.js';
+import { evaluateWrite } from './alerts.js';
 import { investigateIncident, attributeV2 } from './engine/investigate.js';
 import {
   buildEdges,
@@ -284,10 +285,13 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
     const dispatched = items.filter((item) => item.dispatched).length;
     const blocked = items.filter((item) => item.blocked).length;
     const explanation = explainScenario(db, id, summary);
+    const plainSummary =
+      `Scenario ${summary.id} ran: ${summary.writes} writes, ${summary.blocked ?? 0} policy-blocked, commerce ${dispatched} dispatched / ${blocked} blocked. ${explanation.what_happened}`;
     const payload = {
       ...summary,
       commerce: { dispatched, blocked, items },
       explanation,
+      summary: plainSummary,
     };
     return ok(
       `Scenario ${summary.id} ran: ${summary.writes} writes, ${summary.blocked ?? 0} policy-blocked, commerce ${dispatched} dispatched / ${blocked} blocked.\nWhat Happened: ${explanation.what_happened}\nNext: ${explanation.next_step}`,
@@ -296,9 +300,10 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
   }
 
   const explanation = explainScenario(db, id, summary);
+  const plainSummary = `Scenario ${summary.id} ran: ${summary.writes} writes. ${explanation.what_happened}`;
   return ok(
     `Scenario ${summary.id} ran: ${summary.writes} writes.\nWhat Happened: ${explanation.what_happened}\nNext: ${explanation.next_step}`,
-    { ...summary, explanation }
+    { ...summary, explanation, summary: plainSummary }
   );
 }
 
@@ -356,7 +361,7 @@ function rollbackAgent(db, args = {}) {
     `Repaired ${result.repaired_field} for ${alert.entity}. ` +
     `Preserved ${result.preserved}, recomputed ${result.recomputed}, lost ${result.lost}.`;
 
-  return ok(text, { ...result, attribution, counterfactual, receipt });
+  return ok(text, { ...result, attribution, counterfactual, receipt, summary: text });
 }
 
 function setAgentStatus(db, args, status, verb, config = loadConfig()) {
@@ -475,7 +480,9 @@ function investigateIncidentTool(db, args) {
         );
       }
     }
-    return ok(lines.join('\n'), report);
+    const firstBadSeq = report.attribution?.first_bad_seq ?? report.first_bad_seq ?? 'unknown';
+    const summary = `Incident ${args.incident_id}: state_trusted=${report.state_trusted}, ${report.timeline?.length ?? 0} timeline event(s), first_bad_seq=${firstBadSeq}.`;
+    return ok(lines.join('\n'), { ...report, summary });
   } catch (err) {
     return fail(err.message);
   }
@@ -623,9 +630,10 @@ function proposePlan(db, args, config = loadConfig(), principal) {
       });
     }
 
+    const summary = `Proposed plan ${plan.plan_id} for ${incidentId} (${plan.steps?.length ?? 0} step(s), approval_required=${Boolean(plan.approval_requirement)}).`;
     return ok(
       `Proposed plan ${plan.plan_id} for ${incidentId}`,
-      plan
+      { ...plan, summary }
     );
   } catch (err) {
     return fail(err.message);
@@ -733,9 +741,10 @@ function executePlanTool(db, args = {}, config = loadConfig(), principal) {
       planHash: args.plan_hash,
       at: args.at,
     });
+    const summary = `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor || executor}.`;
     return ok(
-      `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor || executor}`,
-      result
+      summary,
+      { ...result, summary }
     );
   } catch (err) {
     return fail(err.message);
@@ -890,6 +899,147 @@ function compareRunsTool(db, args) {
   } catch (err) {
     return fail(err.message);
   }
+}
+
+const ENTITY_TYPE_PREFIXES = Object.freeze({
+  invoice: 'INV-',
+  invoices: 'INV-',
+  order: 'ORD-',
+  orders: 'ORD-',
+  purchase_order: 'PO-',
+  purchase_orders: 'PO-',
+  receipt: 'RCPT-',
+  receipts: 'RCPT-',
+  payment: 'PAY-',
+  payments: 'PAY-',
+  agent: 'AG-',
+  agents: 'AG-',
+});
+
+function resolveAgentActionEntity(args) {
+  const raw = args.entity || args.entity_id;
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes('-')) return trimmed;
+  const prefix = args.entity_type
+    ? ENTITY_TYPE_PREFIXES[String(args.entity_type).trim().toLowerCase()]
+    : null;
+  return prefix ? `${prefix}${trimmed}` : trimmed;
+}
+
+function resolveAgentActionFieldValue(args) {
+  if (typeof args.field === 'string' && args.field.trim()) {
+    return { field: args.field.trim(), value: args.value };
+  }
+  if (args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload)) {
+    if (typeof args.payload.field === 'string' && args.payload.field.trim()) {
+      return { field: args.payload.field.trim(), value: args.payload.value };
+    }
+    const entries = Object.entries(args.payload);
+    if (entries.length > 0) {
+      return { field: entries[0][0], value: entries[0][1] };
+    }
+  }
+  return { field: null, value: undefined };
+}
+
+function agentActionTool(db, args = {}, config = loadConfig()) {
+  const agentInput = String(args.agent_id || 'BillingBot').trim();
+  const agent = db
+    .prepare(
+      'SELECT id, name, role, status, permissions FROM agents WHERE id = ? OR LOWER(name) = LOWER(?) LIMIT 1'
+    )
+    .get(agentInput, agentInput);
+  if (!agent) {
+    return fail(`No agent "${agentInput}" exists.`);
+  }
+
+  const token =
+    agent.id === 'AG-CONTROL'
+      ? systemActorToken('AG-CONTROL', config.tokenSecret)
+      : FIXTURE_TOKENS[agent.id];
+  if (!token) {
+    return fail(`No demo token configured for agent "${agent.id}".`);
+  }
+
+  const toolName = String(args.tool || args.action || 'agent_action').trim() || 'agent_action';
+  const entity = resolveAgentActionEntity(args);
+  if (!entity) {
+    return fail('An entity or entity_id is required.');
+  }
+
+  const { field, value } = resolveAgentActionFieldValue(args);
+  if (!field) {
+    return fail('A field (or payload object) is required.');
+  }
+
+  const actionClass = args.action_class ? String(args.action_class).trim() : toolName;
+  const sourceDoc = args.source_doc ?? null;
+
+  let result;
+  try {
+    result = write(
+      db,
+      {
+        token,
+        tool: toolName,
+        entity,
+        field,
+        value,
+        source_doc: sourceDoc,
+        action_class: actionClass,
+      },
+      { evaluate: evaluateWrite }
+    );
+  } catch (err) {
+    if (!err?.reason || err.reason === 'bad_input') {
+      return fail(err?.message || 'agent_action failed.');
+    }
+    const summary = `Blocked ${agent.name} (${agent.id}) from ${toolName} on ${entity}.${field}: ${err.reason} (${err.message}).`;
+    return ok(summary, {
+      allowed: false,
+      blocked: true,
+      reason: err.reason,
+      message: err.message,
+      agent_id: agent.id,
+      agent_name: agent.name,
+      tool: toolName,
+      entity,
+      field,
+      value: value ?? null,
+      summary,
+    });
+  }
+
+  const openAlerts = db
+    .prepare(
+      "SELECT id, rule_id, entity, field, first_bad_seq, status FROM alerts WHERE entity = ? AND status = 'open' ORDER BY rowid DESC"
+    )
+    .all(entity);
+
+  let attribution = null;
+  if (openAlerts.length > 0) {
+    try {
+      attribution = attribute(db, openAlerts[0].id);
+    } catch {
+      attribution = null;
+    }
+  }
+
+  const summary =
+    openAlerts.length > 0
+      ? `Executed ${agent.name} (${agent.id}) ${toolName} on ${entity}.${field} (seq ${result.seq}, ${result.old ?? 'null'} -> ${result.new}). Triggered ${openAlerts.length} open alert(s): ${openAlerts.map((a) => `${a.id} [${a.rule_id}] first_bad_seq=${a.first_bad_seq}`).join(', ')}.`
+      : `Executed ${agent.name} (${agent.id}) ${toolName} on ${entity}.${field} (seq ${result.seq}, ${result.old ?? 'null'} -> ${result.new}). All invariants passed.`;
+
+  return ok(summary, {
+    allowed: true,
+    blocked: false,
+    ...result,
+    alerts: openAlerts,
+    attribution,
+    summary,
+  });
 }
 
 function getCapabilities(db) {
@@ -1269,6 +1419,33 @@ export const tools = [
     annotations: READ_ONLY,
     handler: (db, args) => compareRunsTool(db, args),
   },
+  {
+    name: 'agent_action',
+    description:
+      'Submit an arbitrary agent write or fault through the gateway (enforces quarantine, policy blocks, action-class blocks, ledger append, and deterministic invariant alerts).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent_id: { type: 'string', description: 'Agent id or name (default BillingBot / AG-BILL).' },
+        tool: { type: 'string', description: 'Tool or action name (e.g. set_tax_rate, issue_refund, dispatch_comm).' },
+        action: { type: 'string', description: 'Alias for tool.' },
+        action_class: { type: 'string', description: 'Optional action class for policy block checks.' },
+        entity_type: { type: 'string', description: 'Optional entity type (invoice, order, purchase_order, receipt, payment, agent).' },
+        entity_id: { type: 'string', description: 'Target entity id, e.g. INV-1042.' },
+        entity: { type: 'string', description: 'Alias for entity_id.' },
+        field: { type: 'string', description: 'Target field/column name, e.g. tax, qty, discount.' },
+        value: {
+          oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }],
+          description: 'New value to write.',
+        },
+        payload: { type: 'object', description: 'Optional { field: value } object if field/value are not top-level.' },
+        source_doc: { type: 'string', description: 'Optional source document reference.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+    handler: (db, args, config = loadConfig()) => agentActionTool(db, args, config),
+  },
 ];
 
 export const toolNames = tools.map((tool) => tool.name);
@@ -1290,6 +1467,7 @@ export const WRITE_TOOLS = new Set([
   'mark_effect_resolved',
   'escalate_incident',
   'block_action_class',
+  'agent_action',
 ]);
 
 export default tools;

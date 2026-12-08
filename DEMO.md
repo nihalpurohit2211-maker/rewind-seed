@@ -1,6 +1,6 @@
 # Rewind — the three-minute demo
 
-Six beats, 180 seconds. The interface is the chat and the terminal transcript; there is no UI. `/proof` is a read-only exhibit with no inputs and no write path. Every number below is the demo contract, not an estimate.
+Six beats, 180 seconds. The primary interface is MCP and the terminal transcript, alongside the `/` landing page, the `/console` zero-JS interactive walkthrough, and `/proof` (a read-only exhibit with no inputs and no write path). Every number below is the demo contract, not an estimate.
 
 The proof page's "controls" are five copyable commands, not interactive buttons: the demo transcript, the live deep health probe, the live page itself, an admin `run_scenario f1` call, and the eight-check preflight. `/proof` stays read-only — no inputs, no buttons, no write path — so a screenshot can never be mistaken for a fault-injection dashboard.
 
@@ -68,4 +68,4 @@ Tool call:
 tools/list {}
 ```
 
-Say: "Three limits to remember: the payment is never rewritten; attribution names the first bad write, not intent; the ledger is tamper-evident, not tamper-proof. 25 tools, one URL."
+Say: "Three limits to remember: the payment is never rewritten; attribution names the first bad write, not intent; the ledger is tamper-evident, not tamper-proof. 26 tools, one URL."

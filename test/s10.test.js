@@ -33,8 +33,9 @@ test('mcp-smoke passes all four checks over loopback', () => {
   assert.match(result.stdout, /mcp-smoke: 4\/4/);
 });
 
-test('tools.js exposes exactly 25 tools with the required annotations', () => {
+test('tools.js exposes exactly 26 tools with the required annotations', () => {
   const expected = [
+    'agent_action',
     'analyze_impact',
     'approve_plan',
     'block_action_class',
@@ -62,7 +63,7 @@ test('tools.js exposes exactly 25 tools with the required annotations', () => {
     'simulate_plan',
   ];
 
-  assert.equal(tools.length, 25);
+  assert.equal(tools.length, 26);
   assert.deepEqual(tools.map((tool) => tool.name).sort(), expected);
 
   for (const tool of tools) {

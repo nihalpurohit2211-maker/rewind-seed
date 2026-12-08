@@ -137,9 +137,9 @@ try {
   // 2. tools/list on a fresh request, with no initialize first.
   const list = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const toolList = list.json && list.json.result && list.json.result.tools;
-  if (!Array.isArray(toolList) || toolList.length !== 25) {
+  if (!Array.isArray(toolList) || toolList.length !== 26) {
     throw new Error(
-      `tools/list: expected 9 tools, got ${Array.isArray(toolList) ? toolList.length : 'none'}`
+      `tools/list: expected 26 tools, got ${Array.isArray(toolList) ? toolList.length : 'none'}`
     );
   }
   for (const tool of toolList) {

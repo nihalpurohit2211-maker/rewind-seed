@@ -344,9 +344,34 @@
         "additionalProperties": false
       },
       "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "agent_action",
+      "description": "Submit an arbitrary agent write or fault through the gateway (enforces quarantine, policy blocks, action-class blocks, ledger append, and deterministic invariant alerts).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent_id": { "type": "string", "description": "Agent id or name (default BillingBot / AG-BILL)." },
+          "tool": { "type": "string", "description": "Tool or action name (e.g. set_tax_rate, issue_refund, dispatch_comm)." },
+          "action": { "type": "string", "description": "Alias for tool." },
+          "action_class": { "type": "string", "description": "Optional action class for policy block checks." },
+          "entity_type": { "type": "string", "description": "Optional entity type (invoice, order, purchase_order, receipt, payment, agent)." },
+          "entity_id": { "type": "string", "description": "Target entity id, e.g. INV-1042." },
+          "entity": { "type": "string", "description": "Alias for entity_id." },
+          "field": { "type": "string", "description": "Target field/column name, e.g. tax, qty, discount." },
+          "value": {
+            "oneOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }],
+            "description": "New value to write."
+          },
+          "payload": { "type": "object", "description": "Optional { field: value } object if field/value are not top-level." },
+          "source_doc": { "type": "string", "description": "Optional source document reference." }
+        },
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false }
     }
   ],
-  "count": 25,
+  "count": 26,
   "frozen_tools": [
     "list_agents",
     "get_system_health",

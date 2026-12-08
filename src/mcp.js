@@ -185,6 +185,158 @@ function readBody(req, limit) {
   });
 }
 
+function findTool(name) {
+  return tools.find((t) => t.name === name);
+}
+
+function redirectConsole(res, location, protocol) {
+  res.writeHead(303, {
+    location,
+    ...CONSOLE_HEADERS,
+    'MCP-Protocol-Version': protocol,
+  });
+  res.end();
+}
+
+async function handleConsolePost(req, res, pathname, db, config, protocol) {
+  const authMode = config?.authMode ?? config?.mcpAuthMode ?? config?.writes;
+  if (authMode !== 'open') {
+    res.writeHead(403, {
+      'content-type': 'application/json',
+      ...CONSOLE_HEADERS,
+      'MCP-Protocol-Version': protocol,
+    });
+    res.end(
+      JSON.stringify({
+        error: 'console_post_disabled',
+        message: 'Interactive console actions require MCP_AUTH_MODE=open',
+      })
+    );
+    return;
+  }
+
+  const body = await readBody(req, MAX_BODY);
+  if (body.tooLarge) {
+    sendJson(res, 413, { error: 'payload_too_large' }, protocol);
+    return;
+  }
+
+  const params = new URLSearchParams(body.raw.toString('utf8'));
+  const rest = pathname.replace(/^\/console/, '').replace(/^\/+|\/+$/g, '');
+  const segments = rest ? rest.split('/') : [];
+
+  try {
+    if (segments[0] === 'actions' && segments[1] === 'run-scenario') {
+      const id = params.get('id') || 'f1';
+      const result = await findTool('run_scenario').handler(db, { id }, config);
+      const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || `Scenario ${id} ran.`;
+      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    if (segments[0] === 'actions' && segments[1] === 'reset') {
+      const result = await findTool('reset_demo_data').handler(db, {}, config);
+      const notice = result?.content?.[0]?.text || 'Demo world reset.';
+      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    if (segments[0] === 'actions' && segments[1] === 'agent-action') {
+      const rawVal = params.get('value');
+      const numVal = rawVal !== null && rawVal.trim() !== '' ? Number(rawVal) : NaN;
+      const value = Number.isFinite(numVal) ? numVal : rawVal;
+      const result = await findTool('agent_action').handler(
+        db,
+        {
+          agent_id: params.get('agent_id') || 'BillingBot',
+          tool: params.get('tool') || params.get('action') || 'agent_action',
+          entity_type: params.get('entity_type') || undefined,
+          entity_id: params.get('entity_id') || params.get('entity') || '',
+          field: params.get('field') || '',
+          value,
+        },
+        config
+      );
+      const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Agent action processed.';
+      redirectConsole(res, '/console?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    if (segments[0] === 'incidents' && segments[1] && segments[2]) {
+      const incidentId = decodeURIComponent(segments[1]);
+      const action = segments[2];
+      const back = '/console/incidents/' + encodeURIComponent(incidentId);
+      let notice = '';
+
+      if (action === 'investigate') {
+        const result = await findTool('investigate_incident').handler(
+          db,
+          { incident_id: incidentId },
+          config
+        );
+        notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Investigated.';
+      } else if (action === 'propose') {
+        const result = await findTool('propose_plan').handler(
+          db,
+          { incident_id: incidentId, proposer: 'demo-operator' },
+          config,
+          DEMO_OPERATOR_PRINCIPAL
+        );
+        notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'Plan proposed.';
+      } else if (action === 'approve') {
+        const row = db
+          .prepare(
+            "SELECT plan_id FROM repair_plans WHERE incident_id = ? AND status = 'proposed' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+          )
+          .get(incidentId);
+        if (!row) {
+          notice = `No proposed plan found for ${incidentId}.`;
+        } else {
+          const result = await findTool('approve_plan').handler(
+            db,
+            { plan_id: row.plan_id, approver: 'demo-approver', reason: 'Approved via console' },
+            config,
+            DEMO_APPROVER_PRINCIPAL
+          );
+          notice = result?.content?.[0]?.text || `Approved ${row.plan_id}.`;
+        }
+      } else if (action === 'execute') {
+        const row = db
+          .prepare(
+            "SELECT plan_id FROM repair_plans WHERE incident_id = ? AND status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+          )
+          .get(incidentId);
+        if (!row) {
+          notice = `No approved plan found for ${incidentId}.`;
+        } else {
+          const result = await findTool('execute_plan').handler(
+            db,
+            {
+              plan_id: row.plan_id,
+              executor: 'demo-operator',
+              idempotency_key: `console-${row.plan_id}-${Date.now()}`,
+            },
+            config,
+            DEMO_OPERATOR_PRINCIPAL
+          );
+          notice = result?.structuredContent?.summary || result?.content?.[0]?.text || `Executed ${row.plan_id}.`;
+        }
+      } else {
+        sendJson(res, 404, { error: 'not_found' }, protocol);
+        return;
+      }
+
+      redirectConsole(res, back + '?notice=' + encodeURIComponent(notice), protocol);
+      return;
+    }
+
+    sendJson(res, 404, { error: 'not_found' }, protocol);
+  } catch (err) {
+    log('error', 'console.post.error', { message: err.message });
+    sendJson(res, 500, { error: 'console_action_failed', message: err.message }, protocol);
+  }
+}
+
 function forwardHeaders(req, method) {
   const headers = {};
   for (const [key, value] of Object.entries(req.headers)) {
@@ -304,6 +456,7 @@ const TOOL_ROLES = new Map([
   ['block_action_class', new Set(['operator', 'admin'])],
   ['simulate_plan', new Set(['operator', 'approver', 'admin'])],
   ['reconcile_world', new Set(['operator', 'approver', 'admin'])],
+  ['agent_action', new Set(['operator', 'admin'])],
 ]);
 
 // Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).
@@ -340,6 +493,7 @@ const DEMO_OPERATOR_TOOLS = new Set([
   'reset_demo_data',
   'simulate_plan',
   'reconcile_world',
+  'agent_action',
 ]);
 
 // Tools that map to demo-approver in open mode.
@@ -451,9 +605,12 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
   const isPlatformHealth = req.method === 'GET' && pathname === '/health';
   if (!isPlatformHealth) {
     const headers = new Headers(req.headers);
+    const originCheck = ALLOWED_ORIGINS.includes('*')
+      ? null
+      : originValidationResponse({ headers }, ALLOWED_ORIGINS);
     const rejected =
       hostHeaderValidationResponse({ headers }, ALLOWED_HOSTS) ||
-      originValidationResponse({ headers }, ALLOWED_ORIGINS);
+      originCheck;
     if (rejected) {
       req.resume();
       await pipeResponse(res, rejected, protocol);
@@ -591,6 +748,15 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       log('error', 'api.error', { message: err.message });
       sendJson(res, 500, { status: 'error', error: 'internal_error' }, protocol);
     }
+    return;
+  }
+
+  // Interactive zero-JS console actions (MCP_AUTH_MODE=open only).
+  if (
+    req.method === 'POST' &&
+    (pathname === '/console' || pathname.startsWith('/console/'))
+  ) {
+    await handleConsolePost(req, res, pathname, db, config, protocol);
     return;
   }
 
