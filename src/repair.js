@@ -16,6 +16,7 @@
 // ---------------------------------------------------------------------------
 
 import { write } from './gateway.js';
+import { isBlocked } from './engine/block.js';
 import { evaluateWrite } from './alerts.js';
 import { rules } from './rules.js';
 import { mintReceipt } from './receipt.js';
@@ -138,6 +139,20 @@ function repairAtomic(db, alertId, options = {}) {
   let repairedSeq = null;
 
   const writeField = (fieldToWrite, value, sourceDoc) => {
+    const blocked = isBlocked(db, {
+      action_class: 'recovery',
+      entity: invoiceId,
+      field: fieldToWrite,
+    });
+    if (blocked.blocked) {
+      const error = new Error(
+        `repair: write blocked by action class "recovery" (${blocked.block.mode}: ${blocked.block.reason})`
+      );
+      error.code = 'BLOCKED_BY_POLICY';
+      error.reason = 'blocked_by_policy';
+      error.blockedBy = blocked.block;
+      throw error;
+    }
     const result = write(
       db,
       {
@@ -147,12 +162,29 @@ function repairAtomic(db, alertId, options = {}) {
         field: fieldToWrite,
         value,
         source_doc: sourceDoc,
+        action_class: 'recovery',
       },
       { at: options.at, evaluate: evaluateWrite }
     );
     writes.push(result);
     return result;
   };
+
+  // Check policy block before attempting any repair writes on the primary field.
+  const primaryBlocked = isBlocked(db, {
+    action_class: 'recovery',
+    entity: invoiceId,
+    field,
+  });
+  if (primaryBlocked.blocked) {
+    const error = new Error(
+      `repair: blocked by action class "recovery" on ${invoiceId}.${field} (${primaryBlocked.block.mode}: ${primaryBlocked.block.reason})`
+    );
+    error.code = 'BLOCKED_BY_POLICY';
+    error.reason = 'blocked_by_policy';
+    error.blockedBy = primaryBlocked.block;
+    throw error;
+  }
 
   // --- Primary restore -----------------------------------------------------
   let { invoice, po } = loadInvoiceAndPo(db, invoiceId);

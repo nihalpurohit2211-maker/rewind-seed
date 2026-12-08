@@ -99,50 +99,53 @@ export function escalateIncident(db, {
   const now = nowTs(at);
   const pkg = validatePackage(escalationPackage);
 
-  const incident = db
-    .prepare('SELECT * FROM incidents WHERE id = ?')
-    .get(incidentId);
-  if (!incident) {
-    const error = new Error(`escalate_incident: unknown incident "${incidentId}"`);
-    error.code = 'UNKNOWN_INCIDENT';
-    throw error;
-  }
+  return db.transaction(() => {
+    const incident = db
+      .prepare('SELECT * FROM incidents WHERE id = ?')
+      .get(incidentId);
+    if (!incident) {
+      const error = new Error(`escalate_incident: unknown incident "${incidentId}"`);
+      error.code = 'UNKNOWN_INCIDENT';
+      throw error;
+    }
 
-  const escalationId = nextEscalationId();
+    const escalationId = nextEscalationId();
 
-  // Record the escalation as a control event (ESC-02: durable, owner + next step).
-  appendControlEvent(db, {
-    event_type: 'escalate_incident',
-    actor,
-    actor_role: actorRole,
-    ref_type: 'incident',
-    ref_id: incidentId,
-    payload: {
+    // Transition the incident to `escalated` first inside the transaction so an
+    // illegal transition rolls back without committing a phantom event.
+    transitionIncident(db, incidentId, 'escalate', {
+      actor,
+      actor_role: actorRole,
+      at: now,
+      owner,
+      nextStep,
+    });
+
+    // Record the escalation as a control event (ESC-02: durable, owner + next step).
+    appendControlEvent(db, {
+      event_type: 'escalate_incident',
+      actor,
+      actor_role: actorRole,
+      ref_type: 'incident',
+      ref_id: incidentId,
+      payload: {
+        escalation_id: escalationId,
+        incident_id: incidentId,
+        owner,
+        next_step: nextStep,
+        package: pkg,
+      },
+      at: now,
+    });
+
+    return {
       escalation_id: escalationId,
       incident_id: incidentId,
       owner,
       next_step: nextStep,
-      package: pkg,
-    },
-    at: now,
-  });
-
-  // Transition the incident to `escalated` (PRD §7.11 state machine).
-  transitionIncident(db, incidentId, 'escalate', {
-    actor,
-    actor_role: actorRole,
-    at: now,
-    owner,
-    nextStep,
-  });
-
-  return {
-    escalation_id: escalationId,
-    incident_id: incidentId,
-    owner,
-    next_step: nextStep,
-    at: now,
-  };
+      at: now,
+    };
+  }).immediate();
 }
 
 export { PACKAGE_FIELDS, OUTCOMES };

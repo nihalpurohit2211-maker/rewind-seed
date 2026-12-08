@@ -258,7 +258,7 @@ export function reconcileWorld(db, { actor, at } = {}) {
     }
   }
 
-  const scan_id = `scan-${Date.now()}`;
+  const scan_id = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   db.prepare(
     `INSERT INTO scan_runs (id, started_at, finished_at, status, rules_evaluated, rules_passing, rules_failing)
      VALUES (?, ?, ?, 'completed', ?, ?, ?)`

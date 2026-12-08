@@ -137,20 +137,22 @@ export function traverse(edges, startEntities, { maxNodes, maxDepth } = {}) {
     const { entity: current, depth } = queue.shift();
     const outs = adjacency[current] || [];
     for (const edge of outs) {
-      traversedEdges.push(edge);
       const target = edge.target;
       if (!visited.has(target)) {
+        if (depth + 1 > maxD) {
+          truncated = true;
+          continue;
+        }
         if (visited.size >= maxN) {
           truncated = true;
           break;
         }
         visited.add(target);
-        if (depth + 1 <= maxD) {
-          queue.push({ entity: target, depth: depth + 1 });
-        }
+        queue.push({ entity: target, depth: depth + 1 });
       }
+      traversedEdges.push(edge);
     }
-    if (truncated) break;
+    if (truncated && visited.size >= maxN) break;
   }
 
   return {

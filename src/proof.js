@@ -21,8 +21,10 @@
 // can answer; the broken field comes from the alerts table, never a hash.
 // ---------------------------------------------------------------------------
 
+import { basename } from 'node:path';
 import { evaluateRules } from './health.js';
-import { verifyReceipt } from './receipt.js';
+import { verifyReceipt, verifyChain } from './receipt.js';
+import { verifyControlChain } from './control.js';
 
 const esc = (value) =>
   String(value ?? '')
@@ -86,10 +88,10 @@ function alertTable(alerts) {
       </tr>`
     )
     .join('');
-  return `<table class="grid">
+  return `<div class="table-wrap"><table class="grid">
     <thead><tr><th>alert</th><th>rule</th><th>entity.field</th><th class="num">first_bad_seq</th><th>status</th></tr></thead>
     <tbody>${rows}</tbody>
-  </table>`;
+  </table></div>`;
 }
 
 export function renderProof(db, config, { now = new Date() } = {}) {
@@ -108,6 +110,13 @@ export function renderProof(db, config, { now = new Date() } = {}) {
 
   const { focus, invoice, po, receipt, payment } = loadWorld(db, alerts, incident);
   const report = evaluateRules(db);
+  const chainCheck = verifyChain(db);
+  let controlCheck = { ok: true, count: 0 };
+  try {
+    controlCheck = verifyControlChain(db);
+  } catch {
+    controlCheck = { ok: false, count: 0, first_bad_seq: 1 };
+  }
 
   const headSeq = ledger.length ? ledger[ledger.length - 1].seq : 0;
   const headHash = ledger.length ? ledger[ledger.length - 1].hash : null;
@@ -171,10 +180,10 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     <div class="note">${int(ledger.length)} rows · window seq ${int(windowStart)}–${int(windowEnd)} bracketed</div>
   </div>
   <p class="legend">The scenario window is bracketed. A row whose seq is an alert's <span class="mono">first_bad_seq</span> is marked as a first bad write.</p>
-  <table class="grid spine">
+  <div class="table-wrap"><table class="grid spine">
     <thead><tr><th class="num">seq</th><th>agent</th><th>entity</th><th>field</th><th>mark</th></tr></thead>
     <tbody>${spineRows}</tbody>
-  </table>
+  </table></div>
 </section>`;
 
   // --- 2. WORLD -----------------------------------------------------------
@@ -235,25 +244,25 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     <div class="note">current rows for ${esc(focusLabel)} · amber = a field an alert named</div>
   </div>
   <h3>invoices</h3>
-  <table class="grid">
+  <div class="table-wrap"><table class="grid">
     <thead><tr><th>id</th><th>po_id</th><th class="num">qty</th><th class="num">unit_price</th><th class="num">discount</th><th class="num">net</th><th class="num">tax</th><th class="num">payable</th><th>status</th></tr></thead>
     <tbody>${invoiceRow}</tbody>
-  </table>
+  </table></div>
   <h3>purchase_orders</h3>
-  <table class="grid">
+  <div class="table-wrap"><table class="grid">
     <thead><tr><th>id</th><th>order_id</th><th class="num">qty</th><th class="num">unit_price</th><th class="num">approved_total</th><th class="num">discount_rate</th><th class="num">tax_rate</th></tr></thead>
     <tbody>${poRow}</tbody>
-  </table>
+  </table></div>
   <h3>receipts</h3>
-  <table class="grid">
+  <div class="table-wrap"><table class="grid">
     <thead><tr><th>id</th><th>po_id</th><th class="num">qty</th><th>received_at</th></tr></thead>
     <tbody>${receiptRow}</tbody>
-  </table>
+  </table></div>
   <h3>payments · downstream, never rewritten</h3>
-  <table class="grid">
+  <div class="table-wrap"><table class="grid">
     <thead><tr><th>id</th><th>invoice_id</th><th class="num">amount</th><th>direction</th><th>paid_at</th></tr></thead>
     <tbody>${paymentRow}</tbody>
-  </table>
+  </table></div>
 </section>`;
 
   // --- 3. RULES -----------------------------------------------------------
@@ -273,10 +282,10 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     <h2>3 · Rules</h2>
     <div class="note">${int(report.rules.length)} invariants evaluated against ${esc(report.entity ?? 'no invoice')} · ${int(rulesPassing)} pass</div>
   </div>
-  <table class="grid">
+  <div class="table-wrap"><table class="grid">
     <thead><tr><th>rule</th><th>state</th><th>detail</th></tr></thead>
     <tbody>${ruleRows}</tbody>
-  </table>
+  </table></div>
 </section>`;
 
   // --- 4. RECOVERY --------------------------------------------------------
@@ -317,6 +326,19 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   }
 
   // --- 5. RECEIPT ---------------------------------------------------------
+  const chainLabel =
+    chainCheck.intact === true
+      ? 'intact'
+      : chainCheck.intact === false
+        ? `BROKEN at seq ${int(chainCheck.first_bad_seq)}`
+        : 'skipped';
+  const chainCls =
+    chainCheck.intact === true ? 'ok' : chainCheck.intact === false ? 'fail' : 'muted';
+  const controlLabel = controlCheck.ok
+    ? `intact (${int(controlCheck.count)} events)`
+    : `BROKEN at seq ${int(controlCheck.first_bad_seq)}`;
+  const controlCls = controlCheck.ok ? 'ok' : 'fail';
+
   let bandReceipt;
   if (incident && incident.receipt) {
     const match = /^R-(\d+)-(\d+)$/.exec(incident.receipt);
@@ -348,6 +370,8 @@ export function renderProof(db, config, { now = new Date() } = {}) {
     <dt>receipt id</dt><dd class="mono">${esc(incident.receipt)}</dd>
     <dt>rows</dt><dd>${int(verification.rows)}</dd>
     <dt>verified</dt><dd class="${verification.ok ? 'ok' : 'fail'}">${verification.ok ? 'receipt verified' : 'receipt NOT verified'}</dd>
+    <dt>ledger chain</dt><dd class="${chainCls}">${esc(chainLabel)}</dd>
+    <dt>control chain</dt><dd class="${controlCls}">${esc(controlLabel)}</dd>
     <dt>head hash</dt><dd class="mono hash">${esc(headHash ?? '—')}</dd>
   </dl>
   <h3>still wrong</h3>
@@ -409,7 +433,11 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   </figure>
 </section>`;
 
-  const dbName = config?.dbPath ? String(config.dbPath) : 'unknown';
+  const dbName = config?.dbPath
+    ? config.dbPath === ':memory:'
+      ? ':memory:'
+      : basename(String(config.dbPath))
+    : 'unknown';
 
   return `<!doctype html>
 <html lang="en">
@@ -443,6 +471,8 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   .fail { color: var(--red); }
   .hash { word-break: break-all; }
   .masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .back-link { color: var(--muted); text-decoration: none; font-size: 0.78rem; display: inline-block; margin-bottom: 4px; }
+  .back-link:hover { color: var(--ink); text-decoration: underline; }
   .brand { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; }
   .brand small { display: block; font-size: 0.8rem; font-weight: 400; color: var(--muted); letter-spacing: 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -455,6 +485,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   .note { color: var(--muted); font-size: 0.78rem; }
   .legend { margin: 8px 0 0; color: var(--muted); font-size: 0.78rem; }
   .status { margin: 6px 0; color: var(--amber); font-weight: 600; }
+  .table-wrap { overflow-x: auto; max-width: 100%; }
   table.grid { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
   table.grid th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line-strong); padding: 5px 7px; white-space: nowrap; }
   table.grid td { border-bottom: 1px solid var(--line); padding: 4px 7px; vertical-align: top; }
@@ -485,9 +516,14 @@ export function renderProof(db, config, { now = new Date() } = {}) {
 <body>
 <div class="wrap">
   <header class="masthead">
-    <div class="brand">Rewind · proof<small>who broke this number, at which write, was it repaired, can you prove it later</small></div>
+    <div>
+      <a class="back-link" href="/console">&larr; Back to Console</a>
+      <div class="brand">Rewind · proof<small>who broke this number, at which write, was it repaired, can you prove it later</small></div>
+    </div>
     <div class="chips">
       <span class="chip">ledger <b>${int(ledger.length)}</b></span>
+      <span class="chip">ledger chain <b class="${chainCls}">${chainCheck.intact === true ? 'intact' : chainCheck.intact === false ? 'BROKEN' : 'skipped'}</b></span>
+      <span class="chip">control chain <b class="${controlCls}">${controlCheck.ok ? 'intact' : 'BROKEN'}</b></span>
       <span class="chip">rules <b>${int(rulesPassing)}/${int(report.rules.length)}</b></span>
       <span class="chip">open alerts <b>${int(openAlerts.length)}</b></span>
       <span class="chip">incident <b>${repairedIncident ? 'repaired' : 'open'}</b></span>

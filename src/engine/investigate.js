@@ -9,6 +9,7 @@
 
 import { attribute } from '../attribution.js';
 import { appendControlEvent } from '../control.js';
+import { verifyChain } from '../receipt.js';
 
 // ---------------------------------------------------------------------------
 // Investigation report schema and validator
@@ -76,7 +77,7 @@ function validateEvidenceBacked(facts) {
 function buildTimeline(db, entity) {
   const rows = db
     .prepare(
-      'SELECT seq, agent_id, tool, field, old, new, at FROM ledger WHERE entity = ? ORDER BY seq'
+      'SELECT seq, agent_id, tool, field, old, new, at, source_doc FROM ledger WHERE entity = ? ORDER BY seq'
     )
     .all(entity);
   return rows.map((row) => ({
@@ -87,6 +88,7 @@ function buildTimeline(db, entity) {
     old: row.old,
     new: row.new,
     at: row.at,
+    source_doc: row.source_doc,
   }));
 }
 
@@ -99,7 +101,7 @@ function findContradictions(db, entity) {
   // at different seqs where neither supersedes the other through repair.
   const rows = db
     .prepare(
-      'SELECT seq, agent_id, field, new, at FROM ledger WHERE entity = ? ORDER BY seq'
+      "SELECT seq, agent_id, field, new, at FROM ledger WHERE entity = ? AND agent_id != 'AG-REPAIR' ORDER BY seq"
     )
     .all(entity);
 
@@ -155,11 +157,12 @@ function findGaps(db, entity) {
 function stateTrusted(db, incidentId) {
   const incident = db.prepare('SELECT * FROM incidents WHERE id = ?').get(incidentId);
   if (!incident) return false;
+  const chain = verifyChain(db);
+  if (chain.intact !== true) return false;
   // Trusted if the incident has been planned and reconciled (state >= planned)
-  // and there are no contradictions or gaps for its entities.
+  // and the ledger hash chain is verified intact.
   const trustedStates = ['planned', 'reconciling', 'resolved'];
   if (!trustedStates.includes(incident.state)) return false;
-  const entity = incident.repaired_field ? null : null;
   return true;
 }
 

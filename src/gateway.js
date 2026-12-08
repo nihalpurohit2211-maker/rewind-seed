@@ -416,7 +416,11 @@ export function write(db, input, options = {}) {
     }
 
     // P4-10: block_action_class check — refuse writes matching a blocked class.
-    const actionClass = input.action_class;
+    const rawActionClass = input.action_class;
+    const actionClass =
+      rawActionClass !== undefined && rawActionClass !== null
+        ? String(rawActionClass).trim().toLowerCase()
+        : '';
     if (actionClass) {
       const blocked = isBlocked(db, { action_class: actionClass, entity, field });
       if (blocked.blocked) {

@@ -35,7 +35,7 @@ import {
 } from './engine/impact.js';
 import { planIncident } from './engine/plan.js';
 import { storePlan, approvePlan, rejectPlan, revisePlan, supersedePlan, resetIncidentApprovalIfNeeded, autoApprovePlan } from './engine/approvals.js';
-import { executePlan } from './engine/execute.js';
+import { executePlan, EXECUTE_ALLOWLIST } from './engine/execute.js';
 import { recordEffect, markEffectResolved, getEffect } from './engine/effects.js';
 import { escalateIncident, validatePackage } from './engine/escalate.js';
 import { transitionIncident, createIncident } from './engine/incidents.js';
@@ -175,12 +175,24 @@ export function getActionLog(db, args = {}) {
   let afterSeq = null;
   if (paginated) {
     if (args.after_seq !== undefined && args.after_seq !== null) {
+      if (
+        typeof args.after_seq === 'boolean' ||
+        (typeof args.after_seq === 'string' && args.after_seq.trim() === '')
+      ) {
+        return fail('after_seq must be a non-negative integer.');
+      }
       afterSeq = Number(args.after_seq);
       if (!Number.isInteger(afterSeq) || afterSeq < 0) {
         return fail('after_seq must be a non-negative integer.');
       }
     }
     if (args.limit !== undefined && args.limit !== null) {
+      if (
+        typeof args.limit === 'boolean' ||
+        (typeof args.limit === 'string' && args.limit.trim() === '')
+      ) {
+        return fail('limit must be a positive integer.');
+      }
       limit = Number(args.limit);
       if (!Number.isInteger(limit) || limit < 1) {
         return fail('limit must be a positive integer.');
@@ -352,6 +364,9 @@ function setAgentStatus(db, args, status, verb, config = loadConfig()) {
   if (agentId === undefined || agentId === null || agentId === '') {
     return fail('An agent_id is required.');
   }
+  if (status === 'quarantined' && String(agentId) === 'AG-CONTROL') {
+    return fail('Cannot quarantine control agent AG-CONTROL.');
+  }
 
   const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(String(agentId));
   if (!agent) {
@@ -362,14 +377,18 @@ function setAgentStatus(db, args, status, verb, config = loadConfig()) {
   // The system actor AG-CONTROL holds `agents` permission and performs the
   // write; its token is derived from the server secret, never a literal.
   const controlToken = systemActorToken('AG-CONTROL', config.tokenSecret);
-  write(db, {
-    token: controlToken,
-    tool: verb === 'quarantined' ? 'quarantine_agent' : 'release_agent',
-    entity: agentId,
-    field: 'status',
-    value: status,
-    source_doc: null,
-  });
+  try {
+    write(db, {
+      token: controlToken,
+      tool: verb === 'quarantined' ? 'quarantine_agent' : 'release_agent',
+      entity: agentId,
+      field: 'status',
+      value: status,
+      source_doc: null,
+    });
+  } catch (err) {
+    return fail(err.message);
+  }
 
   return ok(`${agent.id} ${verb}: status=${status}.`, {
     id: agent.id,
@@ -481,7 +500,8 @@ function analyzeImpact(db, args) {
   }
 }
 
-function proposePlan(db, args, config = loadConfig()) {
+function proposePlan(db, args, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
   let incidentId = args.incident_id;
   if (!incidentId && args.alert_id) {
     const alertId = String(args.alert_id);
@@ -548,7 +568,7 @@ function proposePlan(db, args, config = loadConfig()) {
         .get(plan.plan_id);
       const toStore = used ? { ...plan } : plan;
       if (used) delete toStore.plan_id;
-      const proposer = args.proposer || 'system';
+      const proposer = usePrincipal ? principal.id : (args.proposer || 'system');
       const stored = storePlan(db, { plan: toStore, proposer, at: new Date().toISOString() });
       plan = { ...toStore, plan_id: stored.planId };
       // We created a fresh plan (re-plan or first plan); the old approval does
@@ -612,15 +632,25 @@ function proposePlan(db, args, config = loadConfig()) {
   }
 }
 
-function approvePlanTool(db, args = {}) {
+function approvePlanTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const approver = usePrincipal ? principal.id : args.approver;
+  const approverRole = usePrincipal ? principal.role : (args.approver_role || 'approver');
   if (!args.plan_id) return fail('A plan_id is required.');
-  if (!args.approver) return fail('An approver is required.');
+  if (!approver) return fail('An approver is required.');
+  if (
+    args.at !== undefined &&
+    args.at !== null &&
+    (typeof args.at !== 'string' || Number.isNaN(Date.parse(args.at)))
+  ) {
+    return fail(`approve_plan: invalid at timestamp "${args.at}"`);
+  }
   try {
     const result = approvePlan(db, {
       planId: args.plan_id,
       plan_hash: args.plan_hash,
-      approver: args.approver,
-      approverRole: args.approver_role || 'approver',
+      approver,
+      approverRole,
       at: args.at,
     });
     return ok(
@@ -632,14 +662,24 @@ function approvePlanTool(db, args = {}) {
   }
 }
 
-function rejectPlanTool(db, args = {}) {
+function rejectPlanTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const approver = usePrincipal ? principal.id : args.approver;
+  const approverRole = usePrincipal ? principal.role : (args.approver_role || 'approver');
   if (!args.plan_id) return fail('A plan_id is required.');
-  if (!args.approver) return fail('An approver is required.');
+  if (!approver) return fail('An approver is required.');
+  if (
+    args.at !== undefined &&
+    args.at !== null &&
+    (typeof args.at !== 'string' || Number.isNaN(Date.parse(args.at)))
+  ) {
+    return fail(`reject_plan: invalid at timestamp "${args.at}"`);
+  }
   try {
     const result = rejectPlan(db, {
       planId: args.plan_id,
-      approver: args.approver,
-      approverRole: args.approver_role || 'approver',
+      approver,
+      approverRole,
       comment: args.comment,
       at: args.at,
     });
@@ -652,14 +692,16 @@ function rejectPlanTool(db, args = {}) {
   }
 }
 
-function revisePlanTool(db, args = {}) {
+function revisePlanTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const proposer = usePrincipal ? principal.id : args.proposer;
   if (!args.plan_id) return fail('A plan_id is required.');
-  if (!args.proposer) return fail('A proposer is required.');
+  if (!proposer) return fail('A proposer is required.');
   if (!args.revised_plan) return fail('A revised_plan is required.');
   try {
     const result = revisePlan(db, {
       planId: args.plan_id,
-      proposer: args.proposer,
+      proposer,
       revisedPlan: args.revised_plan,
       at: args.at,
     });
@@ -672,20 +714,27 @@ function revisePlanTool(db, args = {}) {
   }
 }
 
-function executePlanTool(db, args = {}) {
+function executePlanTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const executor = usePrincipal ? principal.id : args.executor;
   if (!args.plan_id) return fail('A plan_id is required.');
-  if (!args.executor) return fail('An executor is required.');
+  if (!executor) return fail('An executor is required.');
   if (!args.idempotency_key) return fail('An idempotency_key is required.');
+  if (!EXECUTE_ALLOWLIST.includes(executor)) {
+    return fail(
+      `execute_plan: unauthorized executor "${executor}" (allowed: ${EXECUTE_ALLOWLIST.join(', ')})`
+    );
+  }
   try {
     const result = executePlan(db, {
       planId: args.plan_id,
-      executor: args.executor,
+      executor,
       idempotencyKey: args.idempotency_key,
       planHash: args.plan_hash,
       at: args.at,
     });
     return ok(
-      `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor || args.executor}`,
+      `Plan ${result.planId} executed${result.replayed ? ' (replayed)' : ''} by ${result.executor || executor}`,
       result
     );
   } catch (err) {
@@ -693,13 +742,15 @@ function executePlanTool(db, args = {}) {
   }
 }
 
-function markEffectResolvedTool(db, args = {}) {
+function markEffectResolvedTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const resolver = usePrincipal ? principal.id : args.resolver;
   if (!args.effect_id) return fail('An effect_id is required.');
-  if (!args.resolver) return fail('A resolver is required.');
+  if (!resolver) return fail('A resolver is required.');
   try {
     const result = markEffectResolved(db, {
       effectId: args.effect_id,
-      resolver: args.resolver,
+      resolver,
       state: args.state,
       at: args.at,
     });
@@ -712,20 +763,23 @@ function markEffectResolvedTool(db, args = {}) {
   }
 }
 
-function escalateIncidentTool(db, args = {}) {
+function escalateIncidentTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const actor = usePrincipal ? principal.id : args.actor;
+  const actorRole = usePrincipal ? principal.role : (args.actor_role || 'operator');
   if (!args.incident_id) return fail('An incident_id is required.');
   if (!args.owner) return fail('An owner is required.');
   if (!args.next_step) return fail('A next_step is required.');
   if (!args.package) return fail('An escalation package is required.');
-  if (!args.actor) return fail('An actor is required.');
+  if (!actor) return fail('An actor is required.');
   try {
     const result = escalateIncident(db, {
       incidentId: args.incident_id,
       owner: args.owner,
       nextStep: args.next_step,
       package: args.package,
-      actor: args.actor,
-      actorRole: args.actor_role || 'operator',
+      actor,
+      actorRole,
       at: args.at,
     });
     return ok(
@@ -737,11 +791,13 @@ function escalateIncidentTool(db, args = {}) {
   }
 }
 
-function blockActionClassTool(db, args = {}) {
+function blockActionClassTool(db, args = {}, config = loadConfig(), principal) {
+  const usePrincipal = config?.writes === 'bearer' && principal;
+  const owner = usePrincipal ? principal.id : args.owner;
   if (!args.action_class) return fail('An action_class is required.');
   if (!args.mode) return fail('A mode is required.');
   if (!args.reason) return fail('A reason is required.');
-  if (!args.owner) return fail('An owner is required.');
+  if (!owner) return fail('An owner is required.');
   try {
     const result = blockActionClass(db, {
       action_class: args.action_class,
@@ -749,7 +805,7 @@ function blockActionClassTool(db, args = {}) {
       field: args.field,
       mode: args.mode,
       reason: args.reason,
-      owner: args.owner,
+      owner,
       expiresAt: args.expires_at,
     });
     return ok(
@@ -821,6 +877,12 @@ function compareRunsTool(db, args) {
     !Array.isArray(args.faulted_run.writes)
   ) {
     return fail('compare_runs: clean_run and faulted_run must each have alerts and writes arrays.');
+  }
+  const isObj = (item) => item !== null && typeof item === 'object' && !Array.isArray(item);
+  for (const [label, run] of [['clean_run', args.clean_run], ['faulted_run', args.faulted_run]]) {
+    if (!run.alerts.every(isObj) || !run.writes.every(isObj)) {
+      return fail(`compare_runs: ${label}.alerts and ${label}.writes must contain only objects.`);
+    }
   }
   try {
     const diff = compareRuns(args.clean_run, args.faulted_run);
@@ -1036,7 +1098,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: WRITE,
-    handler: (db, args, config = loadConfig()) => proposePlan(db, args, config),
+    handler: (db, args, config = loadConfig(), principal) => proposePlan(db, args, config, principal),
   },
   {
     name: 'simulate_plan',
@@ -1048,7 +1110,7 @@ export const tools = [
         action: { type: 'string', description: 'Action to simulate, e.g. update_invoice.' },
         entity: { type: 'string', description: 'Entity id, e.g. INV-1042.' },
         field: { type: 'string', description: 'Field name, e.g. qty.' },
-        value: { type: 'number' },
+        value: { oneOf: [{ type: 'number' }, { type: 'string' }] },
         source_doc: { type: 'string', description: 'Source document, e.g. PO-1042.' },
       },
       required: ['incident_id', 'action', 'entity', 'field', 'value'],
@@ -1080,7 +1142,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args) => approvePlanTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => approvePlanTool(db, args, config, principal),
   },
   {
     name: 'reject_plan',
@@ -1098,7 +1160,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args) => rejectPlanTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => rejectPlanTool(db, args, config, principal),
   },
   {
     name: 'revise_plan',
@@ -1115,7 +1177,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
-    handler: (db, args) => revisePlanTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => revisePlanTool(db, args, config, principal),
   },
   {
     name: 'execute_plan',
@@ -1133,7 +1195,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
-    handler: (db, args) => executePlanTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => executePlanTool(db, args, config, principal),
   },
   {
     name: 'mark_effect_resolved',
@@ -1150,7 +1212,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
-    handler: (db, args) => markEffectResolvedTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => markEffectResolvedTool(db, args, config, principal),
   },
   {
     name: 'escalate_incident',
@@ -1170,7 +1232,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
-    handler: (db, args) => escalateIncidentTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => escalateIncidentTool(db, args, config, principal),
   },
   {
     name: 'block_action_class',
@@ -1190,7 +1252,7 @@ export const tools = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
-    handler: (db, args) => blockActionClassTool(db, args),
+    handler: (db, args, config = loadConfig(), principal) => blockActionClassTool(db, args, config, principal),
   },
   {
     name: 'compare_runs',

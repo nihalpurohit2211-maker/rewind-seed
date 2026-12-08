@@ -335,11 +335,15 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
       }
     }
 
-    db.prepare(
-      `INSERT INTO idempotency_keys
-         (key, plan_id, executor, state, result, at)
-       VALUES (?, ?, ?, 'pending', NULL, ?)`
-    ).run(idempotencyKey, planId, executor, now);
+    const planActions = Array.isArray(plan.plan?.actions) ? plan.plan.actions : [];
+    if (planActions.length === 0) {
+      db.prepare('COMMIT').run();
+      const error = new Error(
+        `execute_plan: plan "${planId}" has no executable actions (strategy=${plan.plan?.strategy || 'unknown'}); escalate or propose a recovery plan`
+      );
+      error.code = 'EMPTY_PLAN_ACTIONS';
+      throw error;
+    }
 
     // EXE-04: recheck versions inside the transaction. A newer legitimate write
     // to the plan's target moves that entity past the plan's basis_seq ->
@@ -358,6 +362,12 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
       error.code = 'STALE_PLAN';
       throw error;
     }
+
+    db.prepare(
+      `INSERT INTO idempotency_keys
+         (key, plan_id, executor, state, result, at)
+       VALUES (?, ?, ?, 'pending', NULL, ?)`
+    ).run(idempotencyKey, planId, executor, now);
 
     db.prepare('COMMIT').run();
   } catch (err) {
@@ -413,6 +423,46 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
       verification.outcome === 'verified' ? 'verified' : 'failed',
       { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
     );
+
+    if (verification.outcome === 'verified') {
+      const siblingIncidents = db
+        .prepare(
+          `SELECT i.id, i.state
+             FROM incidents i
+             JOIN alerts a ON a.id = i.alert_id
+            WHERE i.id != ?
+              AND i.state NOT IN ('resolved', 'escalated')
+              AND a.status = 'closed'`
+        )
+        .all(plan.incident_id);
+      for (const sib of siblingIncidents) {
+        let curState = sib.state;
+        const stepOpts = { actor: executor, actorRole: 'system', at: now, nextStep: 'done' };
+        if (curState === 'open' || curState === 'investigating') {
+          transitionIncident(db, sib.id, 'plan_proposed', stepOpts);
+          curState = 'planned';
+        } else if (curState === 'awaiting_approval') {
+          transitionIncident(db, sib.id, 'revise', stepOpts);
+          curState = 'planned';
+        } else if (curState === 'approved') {
+          transitionIncident(db, sib.id, 'stale', stepOpts);
+          curState = 'planned';
+        }
+        if (curState === 'planned') {
+          transitionIncident(db, sib.id, 'start_reconciliation', stepOpts);
+          curState = 'reconciling';
+        }
+        if (curState === 'reconciling') {
+          transitionIncident(db, sib.id, 'resolve', stepOpts);
+          curState = 'resolved';
+        }
+        if (curState === 'resolved') {
+          db.prepare(
+            "UPDATE incidents SET closed_at = ? WHERE id = ? AND (closed_at IS NULL OR closed_at = '')"
+          ).run(now, sib.id);
+        }
+      }
+    }
   } catch (err) {
     // EXE-08 (failure path): transition out of executing/verifying to reconciling
     // and release the key so it can be retried after re-plan.

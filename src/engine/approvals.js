@@ -12,7 +12,8 @@
 
 import { appendControlEvent } from '../control.js';
 import { transitionIncident } from './incidents.js';
-import { planHash } from './plan.js';
+import { planHash, PLAN_SCHEMA, ACTION_ALLOWLIST } from './plan.js';
+import { getPolicy, defaultPolicy, OUTCOME_MATRIX } from './policy.js';
 
 const TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -163,6 +164,18 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
     // state or invalidate an existing approval.
     resetIncidentApprovalIfNeeded(db, planId);
 
+    const currentIncident = db
+      .prepare('SELECT id, state FROM incidents WHERE id = ?')
+      .get(plan.incident_id);
+    if (currentIncident && currentIncident.state === 'planned' && plan.status === 'proposed') {
+      transitionIncident(db, plan.incident_id, 'require_approval', {
+        actor: approver,
+        actorRole: approverRole,
+        at: decidedAt,
+        nextStep: 'approve',
+      });
+    }
+
     const id = nextApprovalId();
 
     db.prepare(
@@ -229,31 +242,32 @@ export function approvePlan(db, { planId, plan_hash: planHash, approver, approve
  * @returns {{ planId: string, plan_hash: string, decision: string, approver: string, at: string }}
  */
 export function rejectPlan(db, { planId, approver, approverRole, comment, at }) {
-  const plan = getPlan(db, planId);
-  if (!plan) {
-    const error = new Error(`reject_plan: unknown plan "${planId}"`);
-    error.code = 'UNKNOWN_PLAN';
-    throw error;
-  }
-  if (plan.status !== 'proposed') {
-    const error = new Error(
-      `reject_plan: plan "${planId}" is ${plan.status}, not proposed`
-    );
-    error.code = 'PLAN_NOT_PROPOSED';
-    throw error;
-  }
-  if (approver === plan.proposer) {
-    const error = new Error(
-      `reject_plan: approver "${approver}" is the proposer; approver must be distinct`
-    );
-    error.code = 'APPROVER_IS_PROPOSER';
-    throw error;
-  }
-
-  const id = nextApprovalId();
   const decidedAt = now(at);
 
   return db.transaction(() => {
+    const plan = getPlan(db, planId);
+    if (!plan) {
+      const error = new Error(`reject_plan: unknown plan "${planId}"`);
+      error.code = 'UNKNOWN_PLAN';
+      throw error;
+    }
+    if (plan.status !== 'proposed') {
+      const error = new Error(
+        `reject_plan: plan "${planId}" is ${plan.status}, not proposed`
+      );
+      error.code = 'PLAN_NOT_PROPOSED';
+      throw error;
+    }
+    if (approver === plan.proposer) {
+      const error = new Error(
+        `reject_plan: approver "${approver}" is the proposer; approver must be distinct`
+      );
+      error.code = 'APPROVER_IS_PROPOSER';
+      throw error;
+    }
+
+    const id = nextApprovalId();
+
     db.prepare(
       `INSERT INTO approvals
          (id, plan_id, plan_hash, approver, approver_role, decision, comment, at, control_event_id)
@@ -299,7 +313,7 @@ export function rejectPlan(db, { planId, approver, approverRole, comment, at }) 
       approver,
       at: decidedAt,
     };
-  })();
+  }).immediate();
 }
 
 // ---------------------------------------------------------------------------
@@ -314,6 +328,47 @@ export function rejectPlan(db, { planId, approver, approverRole, comment, at }) 
  * @param {{ planId: string, proposer: string, revisedPlan: object, at?: string }} input
  * @returns {{ planId: string, plan_hash: string, expiresAt: string }}
  */
+const MONEY_FIELDS = new Set(['discount', 'net', 'tax', 'payable', 'unit_price', 'approved_total', 'amount']);
+
+function validateRevisedPlan(revised, basePlan) {
+  const errors = [];
+  const allowedStrategies = PLAN_SCHEMA.properties.strategy.enum;
+  const allowedRisks = PLAN_SCHEMA.properties.risk.enum;
+  if (!revised.incident_id || typeof revised.incident_id !== 'string') {
+    errors.push('incident_id required');
+  }
+  if (!revised.strategy || !allowedStrategies.includes(revised.strategy)) {
+    errors.push(`strategy must be one of ${allowedStrategies.join(', ')}`);
+  }
+  if (!revised.risk || !allowedRisks.includes(revised.risk)) {
+    errors.push(`risk must be one of ${allowedRisks.join(', ')}`);
+  }
+  if (!revised.target || typeof revised.target !== 'string') {
+    errors.push('target required');
+  }
+  if (!Array.isArray(revised.actions)) {
+    errors.push('actions must be an array');
+  } else {
+    for (const action of revised.actions) {
+      if (!action || typeof action !== 'object') {
+        errors.push('action must be an object');
+        continue;
+      }
+      if (!ACTION_ALLOWLIST.includes(action.action)) {
+        errors.push(`action ${action.action} not in allowlist`);
+      }
+      if (typeof action.step !== 'number') errors.push('action step must be number');
+      if (!action.entity || typeof action.entity !== 'string') errors.push('action entity required');
+      if (!action.field || typeof action.field !== 'string') errors.push('action field required');
+      if (action.basis_seq === undefined) {
+        action.basis_seq = revised.basis_seq ?? basePlan?.basis_seq ?? 0;
+      }
+      if (typeof action.basis_seq !== 'number') errors.push('action basis_seq required');
+    }
+  }
+  return errors;
+}
+
 export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
   return db.transaction(() => {
     const plan = getPlan(db, planId);
@@ -322,11 +377,24 @@ export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
       error.code = 'UNKNOWN_PLAN';
       throw error;
     }
-    if (!['proposed', 'approved'].includes(plan.status)) {
+    const priorDone = db
+      .prepare("SELECT 1 AS present FROM idempotency_keys WHERE plan_id = ? AND state = 'done' LIMIT 1")
+      .get(planId);
+    if (plan.status === 'executed' || priorDone || !['proposed', 'approved'].includes(plan.status)) {
       const error = new Error(
-        `revise_plan: plan "${planId}" is ${plan.status}, cannot be revised`
+        `revise_plan: plan "${planId}" is ${priorDone ? 'executed' : plan.status}, cannot be revised`
       );
       error.code = 'PLAN_NOT_REVISABLE';
+      throw error;
+    }
+    const incident = db
+      .prepare('SELECT id, state, policy_version FROM incidents WHERE id = ?')
+      .get(plan.incident_id);
+    if (incident && incident.state === 'resolved') {
+      const error = new Error(
+        `revise_plan: incident "${plan.incident_id}" is already resolved`
+      );
+      error.code = 'INCIDENT_RESOLVED';
       throw error;
     }
     if (!revisedPlan || revisedPlan.incident_id !== plan.incident_id) {
@@ -336,11 +404,48 @@ export function revisePlan(db, { planId, proposer, revisedPlan, at }) {
       error.code = 'INCIDENT_MISMATCH';
       throw error;
     }
-    supersedePlan(db, planId);
+
     // Drop the old plan_id so storePlan mints a fresh id for the revision.
-    const revised = { ...revisedPlan };
+    const revised = {
+      ...revisedPlan,
+      actions: Array.isArray(revisedPlan.actions)
+        ? revisedPlan.actions.map((a) => ({ ...a }))
+        : revisedPlan.actions,
+    };
     delete revised.plan_id;
-    return storePlan(db, { plan: revised, proposer, at });
+
+    const schemaErrors = validateRevisedPlan(revised, plan.plan);
+    if (schemaErrors.length > 0) {
+      const error = new Error(`revise_plan: invalid revised_plan: ${schemaErrors.join(', ')}`);
+      error.code = 'INVALID_PLAN';
+      throw error;
+    }
+
+    // Re-evaluate approval_requirement from policy so an operator cannot
+    // self-waive approval by passing approval_requirement: false.
+    const policyVersion = revised.policy_version || incident?.policy_version || 'v1';
+    const policy = getPolicy(db, policyVersion) || defaultPolicy({ version: policyVersion });
+    const touchesMoney = revised.actions.some((a) => MONEY_FIELDS.has(a.field));
+    const hasExternal = Array.isArray(revised.external_effects) && revised.external_effects.length > 0;
+    const isLowRiskLocal =
+      revised.risk === 'low' &&
+      revised.actions.length <= 2 &&
+      !touchesMoney &&
+      !hasExternal;
+    let requiresApproval = true;
+    if (policy.mode === 'controlled_recovery' && isLowRiskLocal) {
+      requiresApproval =
+        OUTCOME_MATRIX['low-risk local recompute']?.controlled_recovery === 'require_approval';
+    }
+    revised.approval_requirement = requiresApproval;
+
+    supersedePlan(db, planId);
+    const stored = storePlan(db, { plan: revised, proposer, at });
+
+    return {
+      ...stored,
+      plan_id: stored.planId,
+    };
   }).immediate();
 }
 

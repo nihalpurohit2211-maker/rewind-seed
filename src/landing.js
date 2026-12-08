@@ -7,9 +7,10 @@
 
 import { systemHealth } from './health.js';
 import { verifyControlChain } from './control.js';
+import { tools } from './tools.js';
 
 const esc = (value) =>
-  String(value)
+  String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -83,7 +84,7 @@ function readSafetySnapshot(db) {
     ? safeCount(db, "SELECT COUNT(*) AS n FROM c_shipments WHERE kill_switch = 1 OR status = 'held'")
     : 0;
   const openIncidents = tableExists(db, 'incidents')
-    ? safeCount(db, "SELECT COUNT(*) AS n FROM incidents WHERE COALESCE(state, 'open') != 'closed' AND COALESCE(state, 'open') != 'resolved'")
+    ? safeCount(db, "SELECT COUNT(*) AS n FROM incidents WHERE state = 'open'")
     : 0;
   const totalIncidents = tableExists(db, 'incidents')
     ? safeCount(db, 'SELECT COUNT(*) AS n FROM incidents')
@@ -114,6 +115,7 @@ export function renderLanding(db, config) {
   const ledgerChain = chainStatus(health.ledger.intact);
   const ctrlChain = chainStatus(safety.controlChain.ok);
 
+  const toolCount = tools.length;
   const hasSafetyHold = safety.quarantinedAgents > 0 || safety.activeBlocks > 0 || safety.heldDispatches > 0;
   const rulesCls = failing > 0 ? 'stat-bad' : 'stat-ok';
   const safetyCls = hasSafetyHold ? 'stat-warn' : 'stat-ok';
@@ -242,11 +244,12 @@ export function renderLanding(db, config) {
     '.stat dd.stat-ok, .stat-ok { color: var(--ok); }',
     '.stat dd.stat-warn, .stat-warn { color: var(--warn); }',
     '.stat dd.stat-bad, .stat-bad { color: var(--bad); }',
-    '.stat-sub { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); line-height: 1.4; }',
+    '.stat dd.stat-sub { font-family: var(--mono); font-size: 0.75rem; font-weight: 400; color: var(--muted); line-height: 1.4; }',
     '.nav-grid {',
-    '  display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));',
+    '  display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));',
     '  gap: 0.85rem; margin-bottom: 2.25rem;',
     '}',
+    'a:focus-visible, .btn:focus-visible, .nav-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }',
     '.nav-card {',
     '  display: flex; flex-direction: column; gap: 0.35rem;',
     '  padding: 1.1rem 1.15rem; background: var(--card);',
@@ -306,7 +309,7 @@ export function renderLanding(db, config) {
     '</header>',
     '<main class="main">',
     '  <section class="hero">',
-    '    <div class="hero-badge">Pre-Dispatch Kill Switch · Dual Hash Chain · 25 MCP Tools</div>',
+    '    <div class="hero-badge">Pre-Dispatch Kill Switch · Dual Hash Chain · ' + esc(toolCount) + ' MCP Tools</div>',
     '    <h1>Stop bad agent writes before dispatch. Recover only what broke.</h1>',
     '    <p class="thesis">Rewind attributes incidents to the first bad sequence—not the last writer—executes surgical field-level repairs without rewriting external money, and enforces a pre-dispatch kill switch backed by dual SHA-256 hash chains. Every figure below is read live from SQLite.</p>',
     '    <div class="hero-actions">',
@@ -320,27 +323,27 @@ export function renderLanding(db, config) {
     '    <dl class="stat">',
     '      <dt>Ledger rows</dt>',
     '      <dd>' + esc(health.ledger.rows) + '</dd>',
-    '      <span class="stat-sub">append-only · ' + esc(safety.executedPlans) + ' repairs</span>',
+    '      <dd class="stat-sub">append-only · ' + esc(safety.executedPlans) + ' repairs</dd>',
     '    </dl>',
     '    <dl class="stat">',
     '      <dt>Ledger Chain</dt>',
     '      <dd class="' + ledgerChain.cls + '">' + esc(ledgerChain.label) + '</dd>',
-    '      <span class="stat-sub">head #' + esc(health.ledger.head_seq) + ' · ' + esc(shortHash(health.ledger.head_hash)) + ' · ' + esc(health.ledger.rows) + ' rows</span>',
+    '      <dd class="stat-sub">head #' + esc(health.ledger.head_seq) + ' · ' + esc(shortHash(health.ledger.head_hash)) + ' · ' + esc(health.ledger.rows) + ' rows</dd>',
     '    </dl>',
     '    <dl class="stat">',
     '      <dt>Control Chain</dt>',
     '      <dd class="' + ctrlChain.cls + '">' + esc(ctrlChain.label) + '</dd>',
-    '      <span class="stat-sub">' + esc(safety.controlChain.count) + ' events · ' + esc(shortHash(safety.controlChain.head_hash)) + '</span>',
+    '      <dd class="stat-sub">' + esc(safety.controlChain.count) + ' events · ' + esc(shortHash(safety.controlChain.head_hash)) + '</dd>',
     '    </dl>',
     '    <dl class="stat">',
     '      <dt>Kill Switch &amp; Blocks</dt>',
     '      <dd class="' + safetyCls + '">' + esc(safety.quarantinedAgents) + ' quarantined</dd>',
-    '      <span class="stat-sub">' + esc(safety.activeBlocks) + ' policy blocks · ' + esc(safety.heldDispatches) + ' dispatches held · ' + esc(safety.activeAgents) + ' active</span>',
+    '      <dd class="stat-sub">' + esc(safety.activeBlocks) + ' policy blocks · ' + esc(safety.heldDispatches) + ' dispatches held · ' + esc(safety.activeAgents) + ' active</dd>',
     '    </dl>',
     '    <dl class="stat">',
     '      <dt>Invariants &amp; Incidents</dt>',
     '      <dd class="' + rulesCls + '">' + esc(passing) + '/' + esc(total) + ' passing</dd>',
-    '      <span class="stat-sub">' + esc(health.alerts.open) + ' open alerts · ' + esc(safety.openIncidents) + '/' + esc(safety.totalIncidents) + ' open incidents · ' + esc(safety.executedPlans) + ' repairs</span>',
+    '      <dd class="stat-sub">' + esc(health.alerts.open) + ' open alerts · ' + esc(safety.openIncidents) + '/' + esc(safety.totalIncidents) + ' open incidents · ' + esc(safety.executedPlans) + ' repairs</dd>',
     '    </dl>',
     '  </section>',
     '  <h2 class="section-label">Operator &amp; Machine Surfaces</h2>',
@@ -362,7 +365,7 @@ export function renderLanding(db, config) {
     '      <p>Full SHA-256 chain verification and deterministic rule invariants (JSON).</p>',
     '    </a>',
     '    <a class="nav-card" href="/console/integrations">',
-    '      <div class="nav-top"><h3>MCP Surface · 25 Tools</h3><span class="nav-route">POST /mcp</span></div>',
+    '      <div class="nav-top"><h3>MCP Surface · ' + esc(toolCount) + ' Tools</h3><span class="nav-route">POST /mcp</span></div>',
     '      <p>Streamable HTTP JSON-RPC endpoint, auth roles, and tool capabilities.</p>',
     '    </a>',
     '  </nav>',

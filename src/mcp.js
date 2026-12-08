@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 
 import http from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Readable } from 'node:stream';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -97,6 +98,8 @@ function rateBucketFor(key, config) {
 // Server + handler
 // ---------------------------------------------------------------------------
 
+const principalContext = new AsyncLocalStorage();
+
 export function buildServer(db, config) {
   const server = new McpServer({ name: 'rewind', version: PKG_VERSION });
 
@@ -108,9 +111,10 @@ export function buildServer(db, config) {
         inputSchema: toZod(tool.inputSchema),
         annotations: tool.annotations,
       },
-      // D-024: handlers keep `(db, args, config)`; only the registration is
-      // adapted to the SDK's `(args) => result` callback.
-      async (args) => tool.handler(db, args, config)
+      // D-024: handlers keep `(db, args, config)` (with optional 4th `principal`
+      // arg in request scope); only the registration is adapted to the SDK's
+      // `(args) => result` callback.
+      async (args) => tool.handler(db, args, config, principalContext.getStore())
     );
   }
 
@@ -221,12 +225,29 @@ function allDataFrames(text) {
   return frames;
 }
 
-async function pipeResponse(res, response, protocol, extra = {}) {
+async function pipeResponse(res, response, protocol, extra = {}, { batch = false } = {}) {
   const contentType = response.headers.get('content-type') || '';
 
   if (contentType.includes('text/event-stream')) {
-    // Unwrap the SSE envelope, not the JSON-RPC payload.
-    const payload = lastDataFrame(await response.text());
+    const text = await response.text();
+    let payload;
+    if (batch) {
+      const frames = allDataFrames(text)
+        .map((frame) => {
+          try {
+            return JSON.parse(frame);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+      payload = JSON.stringify(
+        frames.length === 1 && Array.isArray(frames[0]) ? frames[0] : frames
+      );
+    } else {
+      // Unwrap the SSE envelope, not the JSON-RPC payload.
+      payload = lastDataFrame(text);
+    }
     res.writeHead(response.status, {
       'content-type': 'application/json',
       'connection': 'close',
@@ -282,6 +303,7 @@ const TOOL_ROLES = new Map([
   ['escalate_incident', new Set(['operator', 'admin'])],
   ['block_action_class', new Set(['operator', 'admin'])],
   ['simulate_plan', new Set(['operator', 'approver', 'admin'])],
+  ['reconcile_world', new Set(['operator', 'approver', 'admin'])],
 ]);
 
 // Built-in demo principals for MCP_AUTH_MODE=open (SEED Hackathon Rules 1-6).
@@ -524,6 +546,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       if (!key) {
         res.writeHead(200, {
           'content-type': 'application/json',
+          ...CONSOLE_HEADERS,
           'MCP-Protocol-Version': protocol,
         });
         res.end(
@@ -540,12 +563,13 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       const result = await generateCheckpoints(config.dbPath, key);
       res.writeHead(200, {
         'content-type': 'application/json',
+        ...CONSOLE_HEADERS,
         'MCP-Protocol-Version': protocol,
       });
       res.end(JSON.stringify(result));
     } catch (err) {
       log('error', 'proof.checkpoints.error', { message: err.message });
-      res.writeHead(503, { 'content-type': 'application/json' });
+      res.writeHead(503, { 'content-type': 'application/json', ...CONSOLE_HEADERS });
       res.end(JSON.stringify({ status: 'error', error: err.message }));
     }
     return;
@@ -749,16 +773,19 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       : undefined;
 
   try {
-    // Bind the resolved actor token (bearer, capability URL pathSecret, or
-    // open-mode demo token) into the request-scoped simulation context so
-    // simulate_plan runs the preview as the caller.
-    const response = await simulationContext.run(simToken, () =>
-      handler.fetch(
-        new Request(`http://127.0.0.1${pathname}`, {
-          method: 'POST',
-          headers: forwardHeaders(req, method),
-          body: raw,
-        })
+    // Bind the resolved principal and actor token (bearer, capability URL
+    // pathSecret, or open-mode demo token) into the request-scoped contexts so
+    // handlers can derive identity from the verified principal and simulate_plan
+    // runs the preview as the caller.
+    const response = await principalContext.run(principal, () =>
+      simulationContext.run(simToken, () =>
+        handler.fetch(
+          new Request(`http://127.0.0.1${pathname}`, {
+            method: 'POST',
+            headers: forwardHeaders(req, method),
+            body: raw,
+          })
+        )
       )
     );
 
@@ -843,7 +870,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       return;
     }
 
-    await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId });
+    await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId }, { batch });
   } catch (err) {
     log('error', 'mcp.error', { message: err.message, stack: err.stack });
     if (!res.headersSent) {

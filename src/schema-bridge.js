@@ -22,6 +22,20 @@ function zodFor(schema) {
     );
   }
 
+  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
+    let base =
+      schema.oneOf.length === 1
+        ? zodFor(schema.oneOf[0])
+        : z.union(schema.oneOf.map((sub) => zodFor(sub)));
+    if (typeof schema.description === 'string' && schema.description.length > 0) {
+      base = base.describe(schema.description);
+    }
+    if (schema.default !== undefined) {
+      base = base.default(schema.default);
+    }
+    return base;
+  }
+
   const type = schema.type;
   let base;
 

@@ -12,6 +12,7 @@
 
 import pkg from '../package.json' with { type: 'json' };
 import { verifyChain } from './receipt.js';
+import { verifyControlChain } from './control.js';
 import { rules } from './rules.js';
 import { FIXTURE_TOKENS } from './seed.js';
 import { hashToken } from './tokens.js';
@@ -96,6 +97,9 @@ export function systemHealth(db, config, { deep = false } = {}) {
     .prepare("SELECT COUNT(*) AS n FROM alerts WHERE status = 'open'")
     .get().n;
 
+  const failingCount = report.rules.filter((rule) => !rule.pass).length;
+  let control = null;
+
   // Evidence is unverified unless a deep chain walk (or fresh checkpoint)
   // backs it; a skipped walk never counts as verified. Business status is
   // unknown until a reconciliation scan has run. `status`/`ok` stay as the
@@ -103,9 +107,21 @@ export function systemHealth(db, config, { deep = false } = {}) {
   let evidence = 'unverified';
   let business = 'unknown';
   if (deep) {
-    if (ledger.intact === true) evidence = 'verified';
-    else if (ledger.intact === false) evidence = 'broken';
-    // intact === null (skipped) stays 'unverified': never healthy when skipped.
+    const ctrl = verifyControlChain(db);
+    control = {
+      rows: ctrl.count,
+      intact: ctrl.ok,
+    };
+    if (ctrl.ok === false) {
+      control.first_bad_seq = ctrl.first_bad_seq;
+    }
+    if (ledger.intact === null) {
+      evidence = 'unverified';
+    } else if (ledger.intact === true && ctrl.ok === true) {
+      evidence = 'verified';
+    } else {
+      evidence = 'broken';
+    }
   }
   // Business status is 'unknown' until a reconciliation scan exists.
   const scanExists = db
@@ -113,11 +129,14 @@ export function systemHealth(db, config, { deep = false } = {}) {
     .get();
   if (scanExists) {
     const deepState = ledgerHealth(db, { deep: true });
-    business = deepState.intact === true ? 'healthy' : 'degraded';
+    business =
+      deepState.intact === true && failingCount === 0 && open === 0
+        ? 'healthy'
+        : 'degraded';
   }
 
   const health = {
-    status: ledger.intact === false ? 'degraded' : 'ok',
+    status: ledger.intact === false || (control && control.intact === false) ? 'degraded' : 'ok',
     // D-029: additive; frozen s11 polls body.ok === true.
     ok: true,
     business,
@@ -129,10 +148,11 @@ export function systemHealth(db, config, { deep = false } = {}) {
     db: { journal_mode: db.pragma('journal_mode', { simple: true }) },
     rules: {
       total: report.rules.length,
-      failing: report.rules.filter((rule) => !rule.pass).length,
+      failing: failingCount,
     },
     alerts: { open },
     ledger,
+    ...(control ? { control } : {}),
     auth: {
       writes: config.writes,
       fixture_agents: fixtureAgentCount(db, config),

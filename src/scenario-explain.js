@@ -35,7 +35,12 @@ function formatMutation(row) {
   if (!row) return null;
   const oldVal = row.old === null || row.old === undefined ? 'null' : row.old;
   const newVal = row.new === null || row.new === undefined ? 'null' : row.new;
-  return `${row.entity}.${row.field}: ${oldVal} -> ${newVal}`;
+  const base = `${row.entity}.${row.field}: ${oldVal} -> ${newVal}`;
+  if (row.old !== null && row.old !== undefined && String(row.old) === String(row.new)) {
+    const src = row.source_doc ?? 'unknown';
+    return `${base} (same value; cross-source violation source_doc=${src})`;
+  }
+  return base;
 }
 
 /**
