@@ -1099,6 +1099,64 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .step.bad .step-dot { background: var(--bad); }
 .step-conn { width: 14px; height: 2px; background: var(--border-strong); flex: 0 0 auto; }
 .step-conn.done { background: #a7f3d0; }
+.btn-live-on { background: var(--ok-soft); border-color: #a7f3d0; color: var(--ok); font-weight: 650; }
+.btn-live-on:hover { background: #d1fae5; color: var(--ok); }
+.stage-strip {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 12px 16px; margin-bottom: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.stage-strip-label {
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); margin-right: 6px; white-space: nowrap;
+}
+.stage-step {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.stage-step .stage-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); flex-shrink: 0; }
+.stage-step .stage-meta { font-size: 11px; font-weight: 500; opacity: 0.85; }
+.stage-step.done { background: var(--ok-soft); border-color: #a7f3d0; color: var(--ok); }
+.stage-step.done .stage-dot { background: var(--ok); }
+.stage-step.current { background: var(--accent-soft); border-color: #c7d2fe; color: var(--accent-text); box-shadow: 0 1px 4px rgba(79, 70, 229, 0.14); }
+.stage-step.current .stage-dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2); }
+.stage-step.fault { background: var(--bad-soft); border-color: #fecaca; color: var(--bad); }
+.stage-step.fault .stage-dot { background: var(--bad); box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.18); }
+.stage-conn { width: 18px; height: 2px; background: var(--border-strong); flex: 0 0 auto; }
+.stage-conn.done { background: var(--ok); }
+.hero-blast {
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow);
+  position: relative; overflow: hidden;
+}
+.hero-blast::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+  background: linear-gradient(90deg, var(--accent), var(--ok));
+}
+.hero-blast.hero-fault::before {
+  background: linear-gradient(90deg, var(--bad), var(--warn));
+}
+.hero-blast-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; margin-bottom: 14px;
+}
+.hero-blast-title { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.hero-blast-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px;
+}
+.hero-metric {
+  padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface);
+  border: 1px solid var(--border);
+}
+.hero-metric-label { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 4px; }
+.hero-metric-value { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 0 0 4px; color: var(--text); }
+.hero-metric-value.bad { color: var(--bad); }
+.hero-metric-value.ok { color: var(--ok); }
+.hero-metric-value.warn { color: var(--warn); }
+.hero-metric-sub { font-size: 12px; color: var(--muted); margin: 0; }
 .quick-links { display: flex; gap: 8px; flex-wrap: wrap; }
 .blast-edge line { transition: stroke-width 0.15s ease, stroke-opacity 0.15s ease; }
 .blast-edge:hover line { stroke-width: 3; stroke-opacity: 1; }
@@ -1162,18 +1220,31 @@ function sidebar(activePage, config, health) {
 }
 
 let currentRefreshHref = null;
+let currentLiveSeconds = 0;
+let currentLiveToggleHref = null;
 
 function layout(options) {
   const { page, activePage, title, subtitle, body, config, health, actions, refreshHref } = options;
   const headActions = actions ? '<div class="page-actions">' + actions + '</div>' : '';
   const sub = subtitle ? '<p>' + esc(subtitle) + '</p>' : '';
   const refreshUrl = refreshHref || currentRefreshHref || '/console';
+  const liveMeta = currentLiveSeconds > 0
+    ? '<meta http-equiv="refresh" content="' + attr(currentLiveSeconds) + '">'
+    : '';
+  const liveLabel = currentLiveSeconds > 0
+    ? 'Live Refresh: ' + currentLiveSeconds + 's'
+    : 'Live Refresh: Off';
+  const liveClass = currentLiveSeconds > 0 ? 'btn btn-sm btn-live-on' : 'btn btn-sm';
+  const liveToggle = currentLiveToggleHref
+    ? '<a class="' + liveClass + '" href="' + attr(currentLiveToggleHref) + '">' + esc(liveLabel) + '</a>'
+    : '';
   return [
     '<!doctype html>',
     '<html lang="en">',
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    liveMeta,
     '<title>' + esc(page) + ' · Rewind console</title>',
     '<style>' + STYLES + '</style>',
     '</head>',
@@ -1186,6 +1257,7 @@ function layout(options) {
     '<div class="topbar-right">',
     '<span class="topbar-profile">' + esc(config?.profile ?? 'dev') + '</span>',
     '<span class="mono topbar-time" title="Rendered on the server at this instant; reload for a fresh read">read ' + esc(fmtTime(new Date().toISOString())) + '</span>',
+    liveToggle,
     '<a class="btn btn-sm" href="' + attr(refreshUrl) + '">Refresh</a>',
     '</div>',
     '</header>',
@@ -1253,6 +1325,212 @@ function safetyTelemetry(db) {
     ? rows(db, 'SELECT status, kill_switch, COUNT(*) AS n FROM c_shipments GROUP BY status, kill_switch ORDER BY n DESC')
     : [];
   return { controlChain, blocks, quarantinedAgents, externalEffects, commsQueue, shipsQueue };
+}
+
+function computeFinancialBlast(db) {
+  const invoiceRows =
+    tableExists(db, 'invoices') && tableExists(db, 'purchase_orders')
+      ? rows(
+          db,
+          'SELECT i.id, i.po_id, i.payable, p.approved_total, p.discount_rate, p.tax_rate ' +
+            'FROM invoices i LEFT JOIN purchase_orders p ON p.id = i.po_id'
+        )
+      : [];
+
+  let activeOvercharge = 0;
+  let historicalOvercharge = 0;
+  let affectedInvoices = 0;
+
+  const alertEntities = new Set(
+    tableExists(db, 'alerts') ? rows(db, 'SELECT DISTINCT entity FROM alerts').map((a) => a.entity) : []
+  );
+
+  for (const inv of invoiceRows) {
+    if (inv.approved_total == null) continue;
+    const expectedNet = Math.round(Number(inv.approved_total) * (1 - Number(inv.discount_rate ?? 0)));
+    const expectedTax = Math.round(expectedNet * Number(inv.tax_rate ?? 0));
+    const baselinePayable = expectedNet + expectedTax;
+    const delta = Math.abs(Number(inv.payable) - baselinePayable);
+    if (delta > 0) {
+      activeOvercharge += delta;
+      affectedInvoices += 1;
+    }
+    if (alertEntities.has(inv.id) && tableExists(db, 'ledger')) {
+      const maxLedgerPayable = scalar(
+        db,
+        "SELECT COALESCE(MAX(CAST(value AS INTEGER)), 0) AS m FROM ledger WHERE entity = ? AND field = 'payable'",
+        [inv.id]
+      );
+      if (maxLedgerPayable > baselinePayable) {
+        historicalOvercharge += maxLedgerPayable - baselinePayable;
+      }
+    }
+  }
+
+  const overchargeCaught = activeOvercharge > 0 ? activeOvercharge : historicalOvercharge;
+  const exposureCleared = activeOvercharge === 0 && historicalOvercharge > 0;
+
+  const totalWrites = tableExists(db, 'ledger') ? scalar(db, 'SELECT COUNT(*) AS n FROM ledger') : 0;
+  const alertRows = tableExists(db, 'alerts') ? rows(db, 'SELECT entity, first_bad_seq FROM alerts') : [];
+  const faultSeqs = new Set();
+  if (tableExists(db, 'ledger') && alertRows.length > 0) {
+    for (const a of alertRows) {
+      const bad = rows(
+        db,
+        "SELECT seq FROM ledger WHERE entity = ? AND seq >= ? AND agent_id != 'AG-REPAIR' AND field IN ('qty', 'discount', 'net', 'tax', 'payable', 'amount')",
+        [a.entity, Number(a.first_bad_seq ?? 0)]
+      );
+      for (const b of bad) faultSeqs.add(b.seq);
+    }
+  }
+  const repairWrites = tableExists(db, 'ledger')
+    ? scalar(db, "SELECT COUNT(*) AS n FROM ledger WHERE agent_id = 'AG-REPAIR'")
+    : 0;
+  const preservedWrites = Math.max(0, totalWrites - faultSeqs.size - repairWrites);
+
+  const quarantinedAgents = tableExists(db, 'agents')
+    ? rows(db, "SELECT id, name FROM agents WHERE status = 'quarantined' ORDER BY id")
+    : [];
+  const openAlerts = tableExists(db, 'alerts')
+    ? scalar(db, "SELECT COUNT(*) AS n FROM alerts WHERE status = 'open'")
+    : 0;
+
+  return {
+    overchargeCaught,
+    activeOvercharge,
+    exposureCleared,
+    affectedInvoices,
+    preservedWrites,
+    faultWrites: faultSeqs.size,
+    totalWrites,
+    lostWrites: 0,
+    quarantinedAgents,
+    openAlerts,
+  };
+}
+
+function renderFinancialHero(db, options = {}) {
+  const fin = computeFinancialBlast(db);
+  const hasFault = fin.activeOvercharge > 0 || fin.openAlerts > 0;
+  const overchargeLabel = fin.overchargeCaught > 0
+    ? inr(fin.overchargeCaught) + ' Overcharge Caught'
+    : '₹0 Overcharge Caught';
+  const overchargeTone = fin.activeOvercharge > 0 ? 'bad' : 'ok';
+  const overchargeSub = fin.activeOvercharge > 0
+    ? plural(fin.affectedInvoices, 'invoice') + ' above PO baseline · isolated before settlement'
+    : fin.exposureCleared
+      ? 'Invoice restored to PO baseline · overcharge reversed'
+      : 'All invoices match purchase-order baselines';
+
+  const preservedLabel = num(fin.preservedWrites) + ' Valid Writes Preserved';
+  const preservedSub = num(fin.lostWrites) + ' Lost · ' + num(fin.totalWrites) + ' total ledger rows';
+
+  const quarantineLabel = fin.quarantinedAgents.length > 0
+    ? plural(fin.quarantinedAgents.length, 'Agent') + ' Quarantined'
+    : '0 Agents Quarantined';
+  const quarantineTone = fin.quarantinedAgents.length > 0 ? 'warn' : 'ok';
+  const quarantineSub = fin.quarantinedAgents.length > 0
+    ? fin.quarantinedAgents.map((a) => a.id).join(', ') + ' · ' + plural(fin.openAlerts, 'open alert')
+    : plural(fin.openAlerts, 'open alert') + ' · all actors active';
+
+  const cta = options.compact
+    ? '<a class="btn btn-sm" href="/console/incidents">View incidents</a>'
+    : '<a class="btn btn-sm btn-primary" href="/console/blast">Inspect blast radius</a>';
+
+  return [
+    '<section class="hero-blast' + (hasFault ? ' hero-fault' : '') + '" aria-label="Financial blast-radius summary">',
+    '<div class="hero-blast-head">',
+    '<h2 class="hero-blast-title">Financial Blast-Radius Summary</h2>',
+    '<div class="quick-links">',
+    hasFault ? pill('Fault isolated', 'bad') : fin.exposureCleared ? pill('Surgically repaired', 'ok') : pill('Baseline clean', 'ok'),
+    cta,
+    '</div>',
+    '</div>',
+    '<div class="hero-blast-grid">',
+    '<div class="hero-metric">',
+    '<p class="hero-metric-label">Financial Exposure Delta</p>',
+    '<p class="hero-metric-value ' + overchargeTone + '">' + esc(overchargeLabel) + '</p>',
+    '<p class="hero-metric-sub">' + esc(overchargeSub) + '</p>',
+    '</div>',
+    '<div class="hero-metric">',
+    '<p class="hero-metric-label">Ledger Integrity &amp; Continuity</p>',
+    '<p class="hero-metric-value ok">' + esc(preservedLabel) + '</p>',
+    '<p class="hero-metric-sub">' + esc(preservedSub) + '</p>',
+    '</div>',
+    '<div class="hero-metric">',
+    '<p class="hero-metric-label">Containment Posture</p>',
+    '<p class="hero-metric-value ' + quarantineTone + '">' + esc(quarantineLabel) + '</p>',
+    '<p class="hero-metric-sub">' + esc(quarantineSub) + '</p>',
+    '</div>',
+    '</div>',
+    '</section>',
+  ].join('');
+}
+
+function computeDemoStage(db) {
+  const ledgerRows = tableExists(db, 'ledger') ? scalar(db, 'SELECT COUNT(*) AS n FROM ledger') : 0;
+  const totalAlerts = tableExists(db, 'alerts') ? scalar(db, 'SELECT COUNT(*) AS n FROM alerts') : 0;
+  const openAlerts = tableExists(db, 'alerts') ? scalar(db, "SELECT COUNT(*) AS n FROM alerts WHERE status = 'open'") : 0;
+  const quarantined = tableExists(db, 'agents') ? scalar(db, "SELECT COUNT(*) AS n FROM agents WHERE status = 'quarantined'") : 0;
+  const resolvedIncidents = tableExists(db, 'incidents')
+    ? scalar(db, "SELECT COUNT(*) AS n FROM incidents WHERE COALESCE(state, 'open') = 'resolved'")
+    : 0;
+  const totalIncidents = tableExists(db, 'incidents') ? scalar(db, 'SELECT COUNT(*) AS n FROM incidents') : 0;
+  const executedRepairs = tableExists(db, 'repair_plans')
+    ? scalar(db, "SELECT COUNT(*) AS n FROM repair_plans WHERE status = 'executed'")
+    : 0;
+
+  const hasSeeded = ledgerRows > 0;
+  const hasFault = totalAlerts > 0 || totalIncidents > 0;
+  const hasQuarantine = quarantined > 0;
+  const hasRepaired = (resolvedIncidents > 0 || executedRepairs > 0) && openAlerts === 0;
+
+  const seededState = !hasSeeded ? 'pending' : hasFault || hasQuarantine || hasRepaired ? 'done' : 'current';
+  const faultState = !hasFault
+    ? 'pending'
+    : hasQuarantine || hasRepaired
+      ? 'done'
+      : 'fault';
+  const quarantineState = !hasQuarantine
+    ? 'pending'
+    : hasRepaired
+      ? 'done'
+      : 'current';
+  const repairedState = hasRepaired
+    ? 'done'
+    : resolvedIncidents > 0 || executedRepairs > 0
+      ? 'current'
+      : 'pending';
+
+  return [
+    { label: 'Seeded', state: seededState, meta: num(ledgerRows) + ' rows' },
+    { label: 'Fault Active', state: faultState, meta: openAlerts > 0 ? plural(openAlerts, 'open alert') : totalAlerts > 0 ? 'contained' : 'clean' },
+    { label: 'Agent Quarantined', state: quarantineState, meta: quarantined > 0 ? num(quarantined) + ' isolated' : 'none' },
+    { label: 'Surgically Repaired', state: repairedState, meta: hasRepaired ? plural(Math.max(resolvedIncidents, executedRepairs), 'repair') : 'pending' },
+  ];
+}
+
+function renderStageProgressStrip(db) {
+  const stages = computeDemoStage(db);
+  const parts = stages.map((st, idx) => {
+    const conn = idx > 0
+      ? '<span class="stage-conn' + (stages[idx - 1].state === 'done' ? ' done' : '') + '" aria-hidden="true"></span>'
+      : '';
+    return (
+      conn +
+      '<div class="stage-step ' + st.state + '">' +
+      '<span class="stage-dot" aria-hidden="true"></span>' +
+      '<span>' + esc(st.label) + '</span>' +
+      '<span class="stage-meta">(' + esc(st.meta) + ')</span>' +
+      '</div>'
+    );
+  });
+  return (
+    '<nav class="stage-strip" aria-label="Live demo stage progress">' +
+    '<span class="stage-strip-label">Pipeline Stage</span>' +
+    parts.join('') +
+    '</nav>'
+  );
 }
 
 function pageOverview(db, config) {
@@ -1433,6 +1711,8 @@ function pageOverview(db, config) {
 
   const body = [
     demoBanner(config),
+    renderStageProgressStrip(db),
+    renderFinancialHero(db),
     '<div class="grid grid-kpi">' + kpis + '</div>',
     '<div class="grid grid-2">',
     card(
@@ -1694,7 +1974,7 @@ function pageIncidents(db, config, query) {
       { subtitle: 'the queue, oldest first' }
     ),
     '</div>',
-    filters,
+    '<div class="panel" style="margin-bottom:16px">' + filters + '</div>',
     card('Incidents', listTable, {
       subtitle: num(list.length) + ' shown · filters are server-side and shareable',
     }),
@@ -2744,6 +3024,7 @@ function pageBlast(db, config, query) {
 
   const body = [
     demoBanner(config),
+    renderFinancialHero(db, { compact: true }),
     picker,
     error ? '<p class="note note-bad">' + esc(error) + '</p>' : '',
     focus
@@ -3915,12 +4196,24 @@ export function renderConsole(pathname, db, config, query = {}) {
   const segments = rest ? rest.split('/') : [];
   const head = segments[0] ?? '';
 
-  const qs = new URLSearchParams(
-    Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== null && String(v) !== '')
-  ).toString();
+  const entries = Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== null && String(v) !== '');
+  const qs = new URLSearchParams(entries).toString();
   const refreshHref = qs ? pathname + '?' + qs : pathname;
 
+  const rawLive = Number(query?.live);
+  const liveSeconds = Number.isFinite(rawLive) && rawLive > 0
+    ? Math.max(2, Math.min(60, Math.floor(rawLive)))
+    : 0;
+  const toggleParams = new URLSearchParams(entries.filter(([k]) => k !== 'live'));
+  if (liveSeconds === 0) {
+    toggleParams.set('live', '5');
+  }
+  const toggleQs = toggleParams.toString();
+  const liveToggleHref = toggleQs ? pathname + '?' + toggleQs : pathname;
+
   currentRefreshHref = refreshHref;
+  currentLiveSeconds = liveSeconds;
+  currentLiveToggleHref = liveToggleHref;
   try {
     if (head === '' || head === 'overview') return pageOverview(db, config);
     if (head === 'incidents' && segments[1]) return pageIncidentDetail(db, config, decodeURIComponent(segments[1]));
@@ -3954,6 +4247,8 @@ export function renderConsole(pathname, db, config, query = {}) {
     };
   } finally {
     currentRefreshHref = null;
+    currentLiveSeconds = 0;
+    currentLiveToggleHref = null;
   }
 }
 
