@@ -16,6 +16,8 @@
 // ---------------------------------------------------------------------------
 
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -26,9 +28,22 @@ const PORT = Number(process.env.MCP_PORT || 8790);
 const BASE = `http://127.0.0.1:${PORT}`;
 const DEFAULT_PROTOCOL = '2026-07-28';
 
+const smokeDir = process.env.DB_PATH ? null : mkdtempSync(join(tmpdir(), 'rewind-mcp-smoke-'));
+const childEnv = {
+  ...process.env,
+  PORT: String(PORT),
+  MCP_PORT: String(PORT),
+  ...(smokeDir
+    ? {
+        DB_PATH: join(smokeDir, 'world.db'),
+        ARCHIVE_DIR: join(smokeDir, 'archive'),
+      }
+    : {}),
+};
+
 const child = spawn(process.execPath, ['src/server.js'], {
   cwd: repoRoot,
-  env: { ...process.env, PORT: String(PORT), MCP_PORT: String(PORT) },
+  env: childEnv,
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -98,15 +113,25 @@ async function post(message) {
 }
 
 async function stopChild() {
-  if (childExited) return;
-  child.kill('SIGTERM');
-  const deadline = Date.now() + 3000;
-  while (!childExited && Date.now() < deadline) {
-    await sleep(50);
-  }
-  if (!childExited) {
-    child.kill('SIGKILL');
-    await sleep(100);
+  try {
+    if (!childExited) {
+      child.kill('SIGTERM');
+      const deadline = Date.now() + 3000;
+      while (!childExited && Date.now() < deadline) {
+        await sleep(50);
+      }
+      if (!childExited) {
+        child.kill('SIGKILL');
+      }
+    }
+  } finally {
+    if (smokeDir) {
+      try {
+        rmSync(smokeDir, { recursive: true, force: true });
+      } catch {
+        // best-effort temp dir cleanup
+      }
+    }
   }
 }
 
