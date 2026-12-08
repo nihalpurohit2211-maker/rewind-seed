@@ -38,7 +38,7 @@ test('plan lifecycle: propose -> approve -> execute resolves the incident [INC-0
   write(db, bill('qty', 180), { evaluate: evaluateWrite });
   write(db, bill('net', 81000), { evaluate: evaluateWrite });
   write(db, bill('tax', 14580), { evaluate: evaluateWrite });
-  write(db, bill('payable', 95580), { evaluate: evaluateWrite });
+  write(db, bill('payable', 95580), { evaluate: evaluateWrite, internal: true });
   const state = () =>
     db.prepare("SELECT state FROM incidents WHERE id = 'INC-A-1'").get().state;
   assert.equal(state(), 'open');
@@ -230,7 +230,7 @@ test('propose_plan after a rejection mints a new plan version [INC-02]', async (
   write(db, {
     token: FIXTURE_TOKENS['AG-BILL'], tool: 'update_invoice', entity: 'INV-1042',
     field: 'payable', value: 95580, source_doc: 'PO-1042',
-  }, { evaluate: evaluateWrite });
+  }, { evaluate: evaluateWrite, internal: true });
 
   const first = handler('propose_plan')(db, { incident_id: 'INC-A-1' }, config);
   assert.equal(first.isError, false, first.content[0].text);

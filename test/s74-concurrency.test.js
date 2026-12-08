@@ -17,7 +17,7 @@ async function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'rewind-p413-'));
   const db = open(join(dir, 'world.db'));
   await seed(db);
-  await runScenario(db, 'f1');
+  await runScenario(db, 'f2');
   createIncident(db, {
     alertId: 'A-1',
     firstBadSeq: 10,

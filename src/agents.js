@@ -175,7 +175,7 @@ export function runScenario(db, id) {
   for (let index = 0; index < script.length; index++) {
     const input = script[index];
     try {
-      results.push(write(db, input, { at: scenarioAt(index), evaluate: evaluateWrite }));
+      results.push(write(db, input, { at: scenarioAt(index), evaluate: evaluateWrite, internal: true }));
     } catch (err) {
       if (id === 'c1' && err?.reason === 'blocked_by_policy') {
         blocked++;

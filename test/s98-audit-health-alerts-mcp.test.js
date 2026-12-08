@@ -95,9 +95,7 @@ test('s98 [C-5]: /health?deep=1 returns 503 and ok:false when control_events is 
 
   // Tamper control_events hash directly
   db.exec('DROP TRIGGER IF EXISTS control_events_no_update');
-  db.prepare(
-    "UPDATE control_events SET hash = '0000000000000000000000000000000000000000000000000000000000000000' WHERE rowid = 1"
-  ).run();
+  db.prepare('UPDATE control_events SET hash = ? WHERE rowid = 1').run('0'.repeat(64));
 
   const tampered = await fetch(`${base}/health?deep=1`);
   assert.equal(tampered.status, 503);

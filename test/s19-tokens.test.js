@@ -54,8 +54,8 @@ test('a fixture plaintext token authenticates and the ledger stores only a hash 
     token: FIXTURE_TOKENS['AG-BILL'],
     tool: 'update_invoice',
     entity: 'INV-1042',
-    field: 'payable',
-    value: 19116,
+    field: 'tax',
+    value: 2916,
     source_doc: 'PO-1042',
   });
 
@@ -76,6 +76,11 @@ test('a v1 database with plaintext tokens is upgraded on open and still authenti
       'INSERT INTO agents (id, name, role, status, token, permissions) VALUES (?, ?, ?, ?, ?, ?)'
     )
     .run('AG-LEGACY', 'LegacyBot', 'test', 'active', 'tok_legacy_0001', '*');
+  raw
+    .prepare(
+      'INSERT INTO orders (id, customer, qty, unit_price, approved_at) VALUES (?, ?, ?, ?, ?)'
+    )
+    .run('ORD-9999', 'LegacyCorp', 1, 100, '2026-01-01T00:00:00Z');
   raw.pragma('user_version = 1');
   raw.close();
 
@@ -115,6 +120,11 @@ test('rotating AG-PAY rejects the old token and accepts the new one', async () =
 
   const reopened = open(path);
   opened.push(reopened);
+  reopened
+    .prepare(
+      'INSERT INTO payments (id, invoice_id, amount, direction, paid_at) VALUES (?, ?, ?, ?, ?)'
+    )
+    .run('PAY-1042', 'INV-1042', 19116, 'debit', '2026-01-01T00:00:00Z');
 
   assert.throws(
     () =>

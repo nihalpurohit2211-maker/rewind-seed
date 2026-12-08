@@ -166,6 +166,7 @@ test('approvals: revisePlan supersedes the old plan and stores a new one', async
   const ref = await storedPlan(db);
   const { plan: revised } = planIncident(db, 'INC-A-1');
   revised.risk = 'medium';
+  revised.actions = revised.actions.map((a) => (a.field === 'payable' ? { ...a, field: 'tax' } : a));
   const result = revisePlan(db, { planId: ref.planId, proposer: 'AG-OPERATOR', revisedPlan: revised });
   assert.ok(result.planId);
   assert.ok(result.plan_hash);
@@ -184,13 +185,13 @@ test('approvals: approve_plan through MCP approves with a matching hash [SAF-03 
 
   const result = handler('approve_plan')(db, {
     plan_id: ref.planId,
-    approver: 'AG-APPROVER',
+    approver: 'AG-REVIEWER',
     approver_role: 'approver',
     plan_hash: ref.plan_hash,
   });
   assert.equal(result.isError, false, result.content[0].text);
   assert.equal(result.structuredContent.decision, 'approved');
-  assert.equal(result.structuredContent.approver, 'AG-APPROVER');
+  assert.equal(result.structuredContent.approver, 'AG-REVIEWER');
   assert.equal(result.structuredContent.plan_hash, ref.plan_hash);
 
   assert.equal(
@@ -219,7 +220,7 @@ test('approvals: approve_plan through MCP rejects a mismatched hash and changes 
 
   const result = handler('approve_plan')(db, {
     plan_id: ref.planId,
-    approver: 'AG-APPROVER',
+    approver: 'AG-REVIEWER',
     approver_role: 'approver',
     plan_hash: '0'.repeat(64),
   });

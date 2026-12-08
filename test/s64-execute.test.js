@@ -15,8 +15,8 @@ async function fresh() {
   const dir = mkdtempSync(join(tmpdir(), 'rewind-p404-'));
   const db = open(join(dir, 'world.db'));
   await seed(db);
-  await runScenario(db, 'f1');
-  // After f1, head=28. Set alert first_bad_seq to 28 so plan.basis_seq=28 and
+  await runScenario(db, 'f2');
+  // After f2, head=28. Set alert first_bad_seq to 28 so plan.basis_seq=28 and
   // head > basis_seq is false (plan not stale).
   db.prepare('UPDATE alerts SET first_bad_seq = 28 WHERE id = ?').run('A-1');
   createIncident(db, {

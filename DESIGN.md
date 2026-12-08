@@ -119,3 +119,12 @@ Update `handleConsolePost(req, res, db, config, protocol)` in `src/mcp.js`:
 2. Update `EXPECTED_TESTS` in `scripts/preflight.mjs`.
 3. Run `npm run verify:all` and `node scripts/preflight.mjs` (`PASS 8/8`).
 4. Commit & push to `origin/main`, verify live on `https://rewind-py50.onrender.com/console`, then call `reset_demo_data` and verify `GET /health?deep=1` returns `200` (`intact: true`, `failing: 0`, `open: 0`).
+
+---
+
+## 6. Security Hardening Notes (Audit Remediation)
+
+- **Console `approve` / `execute` (`C-1`):** `POST /console/incidents/<id>/approve` and `/execute` in `src/mcp.js` forward the stored `plan_hash` alongside `DEMO_APPROVER_PRINCIPAL` / `DEMO_OPERATOR_PRINCIPAL`, matching the strict `plan_hash` and principal-binding requirements on `approve_plan` and `execute_plan`.
+- **Revised-plan allowlist (`C-2`):** `revise_plan` enforces restorative actions (`restore`, `recompute`), restorative fields (`qty`, `unit_price`, `discount`, `net`, `tax`), and finite numeric values; `status` and `payable` mutations are rejected.
+- **Entity-existence & `agent_action` guards (`C-3`, `C-4`, `H-2`, `H-5`):** External writes and `POST /console/actions/agent-action` reject non-existent entities, non-writable `invoices.status`/`payable`, unknown/invented tools (`custom_write`), and `source_doc` > 2000 chars. Console `Location` notice headers are stripped of control/CRLF characters and truncated (`<= 500` chars).
+- **Deep health `503` & alert closure (`C-5`, `H-1`, `H-3`, `H-4`):** `GET /health?deep=1` returns `503` (`ok: false`) on `control.intact === false` or `ledger.intact === false`; alerts close only when `verification.outcome === 'verified'`; `reconcile_world` and corrective `execute_plan` resolve open/reconciling incidents once rules pass.

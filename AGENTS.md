@@ -57,6 +57,17 @@ did not observe.
 - The product surface is MCP. Phase 5 adds the read-only console and `/api/*` required by PRD
   `DSH-01..05`; that is a client of the same engine and auth, never a second implementation, and no
   storefront (`NG5`). The v1 "no UI" rule is superseded by the PRD.
+- Approval & execution integrity (`C-1`, `C-2`): `approve_plan` and `execute_plan` require `plan_hash`
+  (`PLAN_HASH_REQUIRED` / `PLAN_HASH_MISMATCH`); `approver` is bound to the authenticated principal (or
+  `APPROVER_ALLOWLIST` in open/test mode). `revise_plan` allows only restorative actions (`restore`,
+  `recompute`) on `qty`, `unit_price`, `discount`, `net`, `tax` with finite numeric values (no `status`
+  or `payable` mutations).
+- Gateway & health guards (`C-3`, `C-4`, `C-5`, `H-1..H-5`): External `gateway.write` / `agent_action`
+  rejects non-existent entities, `invoices.status`/`payable`, unknown tools, and `source_doc > 2000`
+  chars; console `Location` notices are sanitized and capped. Deep health returns `503` when
+  `control.intact === false` or `ledger.intact === false` (`ok` mirrors `status`). Alerts close only
+  when `verification.outcome === 'verified'` (never `partially_verified`); `reconcile_world` and
+  corrective `execute_plan` transition `open`/`reconciling` -> `resolved` when rules pass.
 - No new runtime dependency without a one-line justification in `STATE.md`. No dev dependency unless
   a task's own gate cannot run without it, and log it first.
 

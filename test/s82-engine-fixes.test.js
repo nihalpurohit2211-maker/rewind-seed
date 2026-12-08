@@ -120,6 +120,7 @@ test('execute: implicitlyApproved only applies to proposed plans, never rejected
       planId: ref.planId,
       executor: 'AG-EXECUTE',
       idempotencyKey: 'idem-rejected-implicit',
+      planHash: ref.plan_hash,
     }),
     (err) => err.code === 'PLAN_NOT_APPROVED'
   );
@@ -132,6 +133,7 @@ test('execute: implicitlyApproved only applies to proposed plans, never rejected
       planId: ref2.planId,
       executor: 'AG-EXECUTE',
       idempotencyKey: 'idem-superseded-implicit',
+      planHash: ref2.plan_hash,
     }),
     (err) => err.code === 'PLAN_NOT_APPROVED'
   );
@@ -242,10 +244,11 @@ test('approvals: resetIncidentApprovalIfNeeded records control event and reviseP
   );
 
   // Revise while awaiting_approval transitions incident to planned and supersedes old plan
+  const restorableActions = plan.actions.map((a) => (a.field === 'payable' ? { ...a, field: 'tax' } : a));
   const revisedRef = revisePlan(db, {
     planId: ref.planId,
     proposer: 'AG-OPERATOR',
-    revisedPlan: { ...plan, risk: 'medium' },
+    revisedPlan: { ...plan, risk: 'medium', actions: restorableActions },
   });
   assert.equal(getPlan(db, ref.planId).status, 'superseded');
   assert.equal(db.prepare('SELECT state FROM incidents WHERE id = ?').get('INC-A-1').state, 'planned');
@@ -255,7 +258,7 @@ test('approvals: resetIncidentApprovalIfNeeded records control event and reviseP
     () => revisePlan(db, {
       planId: ref.planId,
       proposer: 'AG-OPERATOR',
-      revisedPlan: { ...plan, risk: 'high' },
+      revisedPlan: { ...plan, risk: 'high', actions: restorableActions },
     }),
     (err) => err.code === 'PLAN_NOT_REVISABLE'
   );

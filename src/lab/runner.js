@@ -39,6 +39,7 @@ export function runScenario({ dbPath, scenario, injectables = {} }) {
         source_doc: input.source_doc || null,
       }, {
         at,
+        internal: true,
         evaluate: (db2, { seq, entity, field, agent_id }) => {
           evaluateWrite(db2, { seq, entity, field, agent_id });
         },

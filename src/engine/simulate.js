@@ -119,7 +119,7 @@ export function simulateWrite(db, input) {
   let writeResult = null;
   let writeError = null;
   try {
-    writeResult = write(db, input);
+    writeResult = write(db, input, { internal: true });
   } catch (err) {
     writeError = err;
   }

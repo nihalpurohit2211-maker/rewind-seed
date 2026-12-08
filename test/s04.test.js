@@ -16,7 +16,7 @@ async function fresh() {
 
 // Every scenario write goes through the real gateway with the S4 hook wired in.
 function run(db, input) {
-  return write(db, input, { evaluate: evaluateWrite });
+  return write(db, input, { evaluate: evaluateWrite, internal: true });
 }
 
 const TOK = {

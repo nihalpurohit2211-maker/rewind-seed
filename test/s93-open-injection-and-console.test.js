@@ -213,8 +213,13 @@ test('s93: landing.js live counters (heldComms, heldShips, executedPlans) and re
     const landingC1 = renderLanding(db, config);
     assert.match(landingC1, new RegExp(`${heldComms + heldShips} dispatches held`));
 
-    // 2. Run f1 and execute a repair plan so executedPlans >= 1 and Surgical Diff Card updates on / and /proof
+    // 2. Run f1 (and mark downstream PAY-1042 resolved so H-1 verification passes) and execute a repair plan
     await tools.find((t) => t.name === 'run_scenario').handler(db, { id: 'f1' }, config);
+    tools.find((t) => t.name === 'mark_effect_resolved').handler(db, {
+      effect_id: 'PAY-1042',
+      resolver: 'human-reviewer',
+      state: 'compensated',
+    }, config);
     const inc = db.prepare("SELECT id FROM incidents WHERE state = 'open' ORDER BY id LIMIT 1").get();
     assert.ok(inc);
 
@@ -228,7 +233,8 @@ test('s93: landing.js live counters (heldComms, heldShips, executedPlans) and re
     if (prop.structuredContent.approval_requirement) {
       const appv = tools.find((t) => t.name === 'approve_plan').handler(db, {
         plan_id: prop.structuredContent.plan_id,
-        approver: 's93-app',
+        plan_hash: prop.structuredContent.plan_hash,
+        approver: 'demo-approver',
         reason: 's93 approve',
       }, config);
       if (appv.isError) throw new Error('approve_plan failed: ' + JSON.stringify(appv));
@@ -236,6 +242,7 @@ test('s93: landing.js live counters (heldComms, heldShips, executedPlans) and re
 
     const exec = tools.find((t) => t.name === 'execute_plan').handler(db, {
       plan_id: prop.structuredContent.plan_id,
+      plan_hash: prop.structuredContent.plan_hash,
       executor: 'demo-operator',
       idempotency_key: 's93-exec-1',
     }, config);

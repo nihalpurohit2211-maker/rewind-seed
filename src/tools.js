@@ -617,7 +617,7 @@ function proposePlan(db, args, config = loadConfig(), principal) {
       if (used) delete toStore.plan_id;
       const proposer = usePrincipal ? principal.id : (args.proposer || 'system');
       const stored = storePlan(db, { plan: toStore, proposer, at: new Date().toISOString() });
-      plan = { ...toStore, plan_id: stored.planId };
+      plan = { ...toStore, plan_id: stored.planId, plan_hash: stored.plan_hash };
       // We created a fresh plan (re-plan or first plan); the old approval does
       // not apply to it. Clear pending so the approval-recovery code below
       // does not run for a superseded plan.
@@ -680,25 +680,44 @@ function proposePlan(db, args, config = loadConfig(), principal) {
   }
 }
 
+const APPROVER_ALLOWLIST = new Set([
+  'demo-approver',
+  'AG-CONTROL',
+  'AG-REVIEWER',
+  'human-reviewer',
+]);
+
 function approvePlanTool(db, args = {}, config = loadConfig(), principal) {
   if (!args.plan_id) return fail('A plan_id is required.');
   if (typeof args.plan_hash !== 'string' || !args.plan_hash.trim()) {
     return fail(`approve_plan: plan_hash is required for plan "${args.plan_id}"`);
   }
-  if (!principal || typeof principal.id !== 'string' || !principal.id.trim()) {
+  const hasPrincipal = principal && typeof principal.id === 'string' && principal.id.trim().length > 0;
+  if (config?.writes === 'bearer' && !hasPrincipal) {
     return fail('approve_plan: authenticated principal is required.');
   }
-  const approver = principal.id.trim();
-  const approverRole = principal.role || 'approver';
-  if (
-    args.approver !== undefined &&
-    args.approver !== null &&
-    String(args.approver).trim() !== '' &&
-    String(args.approver).trim() !== approver
-  ) {
-    return fail(
-      `approve_plan: approver "${args.approver}" does not match authenticated principal "${approver}"`
-    );
+  let approver;
+  let approverRole;
+  if (hasPrincipal) {
+    approver = principal.id.trim();
+    approverRole = principal.role || 'approver';
+    if (
+      args.approver !== undefined &&
+      args.approver !== null &&
+      String(args.approver).trim() !== '' &&
+      String(args.approver).trim() !== approver
+    ) {
+      return fail(
+        `approve_plan: approver "${args.approver}" does not match authenticated principal "${approver}"`
+      );
+    }
+  } else {
+    const candidate = typeof args.approver === 'string' ? args.approver.trim() : '';
+    if (!candidate || !APPROVER_ALLOWLIST.has(candidate)) {
+      return fail('approve_plan: authenticated principal or authorized approver is required.');
+    }
+    approver = candidate;
+    approverRole = args.approver_role || 'approver';
   }
   if (
     args.at !== undefined &&

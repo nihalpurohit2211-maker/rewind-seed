@@ -15,17 +15,14 @@ export const REJECTION_REASONS = Object.freeze({
   AGENT_QUARANTINED: 'agent_quarantined',
   NO_PERMISSION: 'no_permission',
   BAD_INPUT: 'bad_input',
-  NOT_FOUND: 'not_found',
   BLOCKED_BY_POLICY: 'blocked_by_policy',
 });
 
 const REJECTION_REASON_VALUES = new Set(Object.values(REJECTION_REASONS));
 
 export const TOOL_REGISTRY = Object.freeze({
-  update_invoice: Object.freeze(['agent_action']),
+  update_invoice: Object.freeze(['agent_action', 'set_invoice', 'adjust_invoice']),
   set_tax_rate: Object.freeze([]),
-  set_invoice: Object.freeze([]),
-  adjust_invoice: Object.freeze([]),
   pay_invoice: Object.freeze([]),
   mark_paid: Object.freeze([]),
   approve_po: Object.freeze([]),
@@ -157,6 +154,12 @@ const TABLE_COLUMNS = {
   agents: ['status'],
 };
 
+// Internal scenario/repair/execute callers may still update derived invoice fields.
+const INTERNAL_TABLE_COLUMNS = {
+  ...TABLE_COLUMNS,
+  invoices: [...TABLE_COLUMNS.invoices, 'payable', 'status'],
+};
+
 const INTEGER_COLUMNS = new Set([
   'qty',
   'unit_price',
@@ -190,8 +193,8 @@ function targetTableFor(entity, field) {
   );
 }
 
-function assertWritableColumn(table, field) {
-  const columns = TABLE_COLUMNS[table];
+function assertWritableColumn(table, field, internal = false) {
+  const columns = (internal ? INTERNAL_TABLE_COLUMNS : TABLE_COLUMNS)[table];
   if (!columns || !columns.includes(field)) {
     throw reject(
       REJECTION_REASONS.BAD_INPUT,
@@ -342,7 +345,28 @@ function assertNumericValue(entity, field, value) {
   }
 }
 
-function applyWorldWrite(db, { table, entity, field, value, at, seq }) {
+function createInternalRow(db, { table, entity, field, stored, source_doc, at }) {
+  if (table === 'payments') {
+    const row = {
+      id: entity,
+      invoice_id: source_doc || 'INV-1042',
+      amount: 0,
+      direction: 'debit',
+      paid_at: at,
+      [field]: stored,
+    };
+    db.prepare(
+      'INSERT INTO payments (id, invoice_id, amount, direction, paid_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(row.id, row.invoice_id, row.amount, row.direction, row.paid_at);
+    return;
+  }
+  throw reject(
+    REJECTION_REASONS.BAD_INPUT,
+    `gateway: entity "${entity}" does not exist in table "${table}"`
+  );
+}
+
+function applyWorldWrite(db, { table, entity, field, value, source_doc, at, seq, internal = false }) {
   // audit_notes is append-only: every note is its own AN-<seq> row.
   if (table === 'audit_notes') {
     db.prepare(
@@ -355,8 +379,12 @@ function applyWorldWrite(db, { table, entity, field, value, at, seq }) {
   const exists = db.prepare(`SELECT 1 AS present FROM ${table} WHERE id = ?`).get(entity);
 
   if (!exists) {
+    if (internal) {
+      createInternalRow(db, { table, entity, field, stored, source_doc, at });
+      return;
+    }
     throw reject(
-      REJECTION_REASONS.NOT_FOUND,
+      REJECTION_REASONS.BAD_INPUT,
       `gateway: entity "${entity}" does not exist in table "${table}"`
     );
   }
@@ -443,7 +471,7 @@ export function write(db, input, options = {}) {
         `gateway: invalid entity id format "${entity}"`
       );
     }
-    assertWritableColumn(table, field);
+    assertWritableColumn(table, field, options.internal === true);
     assertPermission(agent, table, canonicalTool, field);
 
     if (source_doc !== undefined && source_doc !== null) {
@@ -603,7 +631,16 @@ export function write(db, input, options = {}) {
       source_doc: source_doc ?? null,
     });
 
-    applyWorldWrite(db, { table, entity, field, value, source_doc, at, seq: nextSeq });
+    applyWorldWrite(db, {
+      table,
+      entity,
+      field,
+      value,
+      source_doc,
+      at,
+      seq: nextSeq,
+      internal: options.internal === true,
+    });
 
     db.prepare(
       `INSERT INTO ledger

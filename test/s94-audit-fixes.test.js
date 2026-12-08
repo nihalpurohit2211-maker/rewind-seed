@@ -132,15 +132,24 @@ test('s94-3: investigate_incident on f1 INC-A-1 reports first_bad_seq=10 in summ
 test('s94-4: Surgical Diff Card shows 4 (1 repaired · 3 recomputed), /proof shows incident repaired, / shows auth modes note [AUDIT-FIX]', async (t) => {
   await withServer(t, async ({ db, config, base }) => {
     await callTool(base, 1, 'run_scenario', { id: 'f1' });
+    await callTool(base, 10, 'mark_effect_resolved', {
+      effect_id: 'PAY-1042',
+      resolver: 'human-reviewer',
+      state: 'compensated',
+    });
     const prop = await callTool(base, 2, 'propose_plan', { incident_id: 'INC-A-1' });
     const planId = prop.out.planId || prop.out.plan_id;
-    await callTool(base, 3, 'approve_plan', {
+    const planHash = prop.out.plan_hash;
+    const appv = await callTool(base, 3, 'approve_plan', {
       plan_id: planId,
-      approver: 'judge-approver',
+      plan_hash: planHash,
+      approver: 'demo-approver',
       approver_role: 'approver',
     });
+    assert.equal(appv.isError, false);
     const exec = await callTool(base, 4, 'execute_plan', {
       plan_id: planId,
+      plan_hash: planHash,
       executor: 'AG-REPAIR',
       idempotency_key: 'idem-s94-diff',
     });
@@ -262,11 +271,13 @@ test('s94-6: unscripted BAD-DOC-1 opens INV-TAX-BASE and INV-ENTITY-SOURCE, and 
     const prop = await callTool(base, 2, 'propose_plan', { incident_id: 'INC-A-1' });
     assert.equal(prop.isError, false);
     const planId = prop.out.planId || prop.out.plan_id;
+    const planHash = prop.out.plan_hash;
 
     if (prop.out.approval_requirement) {
       const appv = await callTool(base, 3, 'approve_plan', {
         plan_id: planId,
-        approver: 'judge-approver',
+        plan_hash: planHash,
+        approver: 'demo-approver',
         approver_role: 'approver',
       });
       assert.equal(appv.isError, false);
@@ -274,6 +285,7 @@ test('s94-6: unscripted BAD-DOC-1 opens INV-TAX-BASE and INV-ENTITY-SOURCE, and 
 
     const exec = await callTool(base, 4, 'execute_plan', {
       plan_id: planId,
+      plan_hash: planHash,
       executor: 'AG-REPAIR',
       idempotency_key: 'idem-s94-bad-doc',
     });

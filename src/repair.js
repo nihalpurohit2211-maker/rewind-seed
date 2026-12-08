@@ -164,7 +164,7 @@ function repairAtomic(db, alertId, options = {}) {
         source_doc: sourceDoc,
         action_class: 'recovery',
       },
-      { at: options.at, evaluate: evaluateWrite }
+      { at: options.at, evaluate: evaluateWrite, internal: true }
     );
     writes.push(result);
     return result;

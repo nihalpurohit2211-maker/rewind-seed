@@ -105,32 +105,65 @@ test('s92: revise_plan blocks approval_requirement SoD bypass, rejects executed 
     revised_plan: {
       ...stored,
       approval_requirement: false,
-      actions: [{ step: 1, action: 'restore', entity: 'INV-1042', field: 'qty', value: 40 }],
+      diagnosis: 'Revised diagnosis',
+      actions: stored.actions.filter((a) => a.field !== 'payable'),
     },
     proposer: 'operator-1',
   });
   assert.equal(rev.json.result.isError, false, rev.text);
   const revPlanId = rev.result.planId;
-  const revStored = JSON.parse(db.prepare('SELECT plan_json FROM repair_plans WHERE plan_id = ?').get(revPlanId).plan_json);
+  const revRow = db.prepare('SELECT plan_json, plan_hash FROM repair_plans WHERE plan_id = ?').get(revPlanId);
+  const revStored = JSON.parse(revRow.plan_json);
   assert.equal(revStored.approval_requirement, true, 'SoD bypass approval_requirement=false must be overridden to true');
 
   const app = await mcpCall(base, 'approve_plan', {
     plan_id: revPlanId,
-    approver: 'approver-1',
+    plan_hash: revRow.plan_hash,
+    approver: 'demo-approver',
     approver_role: 'approver',
   });
   assert.equal(app.json.result.isError, false, app.text);
 
+  // Execute the original proposed plan (which includes full restorative replay) on a fresh incident
+  // and verify revising an executed plan is rejected.
+  await mcpCall(base, 'reset_demo_data', {});
+  await mcpCall(base, 'run_scenario', { id: 'f1' });
+  const propExec = await mcpCall(base, 'propose_plan', { incident_id: 'INC-A-1' });
+  const execPlanId = propExec.result.planId || propExec.result.plan_id;
+  const execPlanHash =
+    propExec.result.plan_hash ??
+    db.prepare('SELECT plan_hash FROM repair_plans WHERE plan_id = ?').get(execPlanId).plan_hash;
+  const execStored = JSON.parse(db.prepare('SELECT plan_json FROM repair_plans WHERE plan_id = ?').get(execPlanId).plan_json);
+  const appExec = await mcpCall(base, 'approve_plan', {
+    plan_id: execPlanId,
+    plan_hash: execPlanHash,
+    approver: 'demo-approver',
+    approver_role: 'approver',
+  });
+  assert.equal(appExec.json.result.isError, false, appExec.text);
+  const resolvePay = await mcpCall(base, 'mark_effect_resolved', {
+    effect_id: 'PAY-1042',
+    resolver: 'human-operator',
+    state: 'compensated',
+  });
+  assert.equal(resolvePay.json.result.isError, false, resolvePay.text);
+  assert.equal(appExec.json.result.isError, false, appExec.text);
+
   const exec = await mcpCall(base, 'execute_plan', {
-    plan_id: revPlanId,
+    plan_id: execPlanId,
+    plan_hash: execPlanHash,
     executor: 'AG-REPAIR',
     idempotency_key: 'idem-s92-rev-exec',
   });
   assert.equal(exec.json.result.isError, false, exec.text);
 
   const revAfterExec = await mcpCall(base, 'revise_plan', {
-    plan_id: revPlanId,
-    revised_plan: { ...revStored, diagnosis: 'Should fail' },
+    plan_id: execPlanId,
+    revised_plan: {
+      ...execStored,
+      diagnosis: 'Should fail',
+      actions: [{ step: 1, action: 'restore', entity: 'INV-1042', field: 'discount', value: 1800 }],
+    },
     proposer: 'operator-2',
   });
   assert.equal(revAfterExec.json.result.isError, true, 'revising an executed plan must be rejected');
@@ -138,7 +171,7 @@ test('s92: revise_plan blocks approval_requirement SoD bypass, rejects executed 
 
 test('s92: execute_plan rejects empty actions, cleans up idempotency_keys on STALE_PLAN, and resolves INC-A-2 [EXE-01]', async (t) => {
   const { db, config, base } = await setupServer(t);
-  await runScenario(db, 'f1');
+  await runScenario(db, 'f2');
 
   const propEmpty = await mcpCall(base, 'propose_plan', { incident_id: 'INC-A-1' });
   const emptyBaseId = propEmpty.result.planId || propEmpty.result.plan_id;
@@ -150,26 +183,37 @@ test('s92: execute_plan rejects empty actions, cleans up idempotency_keys on STA
   });
   assert.equal(revEmpty.json.result.isError, false, revEmpty.text);
   const emptyPlanId = revEmpty.result.planId;
-  await mcpCall(base, 'approve_plan', {
+  const emptyPlanHash = db.prepare('SELECT plan_hash FROM repair_plans WHERE plan_id = ?').get(emptyPlanId).plan_hash;
+  const appEmpty = await mcpCall(base, 'approve_plan', {
     plan_id: emptyPlanId,
-    approver: 'approver-empty',
+    plan_hash: emptyPlanHash,
+    approver: 'demo-approver',
     approver_role: 'approver',
   });
+  assert.equal(appEmpty.json.result.isError, false, appEmpty.text);
   const execEmpty = await mcpCall(base, 'execute_plan', {
     plan_id: emptyPlanId,
+    plan_hash: emptyPlanHash,
     executor: 'AG-REPAIR',
     idempotency_key: 'idem-s92-empty',
   });
   assert.equal(execEmpty.json.result.isError, true, 'empty actions must be rejected');
 
   // Stale plan cleanup of idempotency_keys
+  await mcpCall(base, 'reset_demo_data', {});
+  await mcpCall(base, 'run_scenario', { id: 'f2' });
   const propStale = await mcpCall(base, 'propose_plan', { incident_id: 'INC-A-1' });
   const stalePlanId = propStale.result.planId || propStale.result.plan_id;
-  await mcpCall(base, 'approve_plan', {
+  const stalePlanHash =
+    propStale.result.plan_hash ??
+    db.prepare('SELECT plan_hash FROM repair_plans WHERE plan_id = ?').get(stalePlanId).plan_hash;
+  const appStale = await mcpCall(base, 'approve_plan', {
     plan_id: stalePlanId,
-    approver: 'approver-stale',
+    plan_hash: stalePlanHash,
+    approver: 'demo-approver',
     approver_role: 'approver',
   });
+  assert.equal(appStale.json.result.isError, false, appStale.text);
   write(
     db,
     {
@@ -184,6 +228,7 @@ test('s92: execute_plan rejects empty actions, cleans up idempotency_keys on STA
   const staleKey = 'idem-s92-stale-key';
   const execStale = await mcpCall(base, 'execute_plan', {
     plan_id: stalePlanId,
+    plan_hash: stalePlanHash,
     executor: 'AG-REPAIR',
     idempotency_key: staleKey,
   });
@@ -191,17 +236,22 @@ test('s92: execute_plan rejects empty actions, cleans up idempotency_keys on STA
   const keyRow = db.prepare('SELECT * FROM idempotency_keys WHERE key = ?').get(staleKey);
   assert.equal(keyRow, undefined, 'STALE_PLAN must clean up idempotency_keys');
 
-  // Fresh f1 execution resolves sibling INC-A-2
-  await mcpCall(base, 'run_scenario', { id: 'f1' });
+  // Fresh f2 execution resolves sibling INC-A-2
+  await mcpCall(base, 'reset_demo_data', {});
+  await mcpCall(base, 'run_scenario', { id: 'f2' });
   const propOk = await mcpCall(base, 'propose_plan', { incident_id: 'INC-A-1' });
   const okPlanId = propOk.result.planId || propOk.result.plan_id;
-  await mcpCall(base, 'approve_plan', {
+  const okPlanHash = propOk.result.plan_hash;
+  const appOk = await mcpCall(base, 'approve_plan', {
     plan_id: okPlanId,
-    approver: 'approver-ok',
+    plan_hash: okPlanHash,
+    approver: 'demo-approver',
     approver_role: 'approver',
   });
+  assert.equal(appOk.json.result.isError, false, appOk.text);
   const execOk = await mcpCall(base, 'execute_plan', {
     plan_id: okPlanId,
+    plan_hash: okPlanHash,
     executor: 'AG-REPAIR',
     idempotency_key: 'idem-s92-resolve-sibling',
   });
@@ -212,7 +262,7 @@ test('s92: execute_plan rejects empty actions, cleans up idempotency_keys on STA
 
 test('s92: systemHealth deep=true reports degraded on failing rules and broken evidence on control_events tamper [HLT-02]', async (t) => {
   const { db, config, base } = await setupServer(t);
-  await runScenario(db, 'f1');
+  await runScenario(db, 'f2');
   await mcpCall(base, 'reconcile_world', {});
 
   const degraded = systemHealth(db, config, { deep: true });
@@ -264,7 +314,7 @@ test('s92: /console telemetry and /api/* endpoints for f1, f2, and malformed inc
 
 test('s92: /proof detects control_events tampering and ledger tampering outside receipt window [PROOF-01]', async (t) => {
   const { db, config, base } = await setupServer(t);
-  await runScenario(db, 'f1');
+  await runScenario(db, 'f2');
   await mcpCall(base, 'rollback_agent', { alert_id: 'A-1' });
 
   // Append a write outside the minted receipt window (seq 1..32), then tamper it
@@ -302,7 +352,7 @@ test('s92: compare_runs [null], approve_plan invalid at, and quarantine_agent(AG
   });
   assert.equal(cmp.json.result.isError, true, 'compare_runs must reject [null] with isError: true');
 
-  await runScenario(db, 'f1');
+  await runScenario(db, 'f2');
   const prop = await mcpCall(base, 'propose_plan', { incident_id: 'INC-A-1' });
   const pid = prop.result.planId || prop.result.plan_id;
   const badDate = await mcpCall(base, 'approve_plan', {

@@ -147,7 +147,7 @@ function executeActions(db, plan, incident, { at }) {
           value: action.value,
           source_doc: sourceDoc,
         },
-        { at, evaluate: evaluateWrite }
+        { at, evaluate: evaluateWrite, internal: true }
       );
       writes.push(result);
       if (repairedSeq === null) repairedSeq = result.seq;

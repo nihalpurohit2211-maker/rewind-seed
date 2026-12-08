@@ -438,7 +438,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
       } else if (action === 'approve') {
         const row = db
           .prepare(
-            "SELECT plan_id FROM repair_plans WHERE incident_id = ? AND status = 'proposed' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+            "SELECT plan_id, plan_hash FROM repair_plans WHERE incident_id = ? AND status = 'proposed' ORDER BY created_at DESC, rowid DESC LIMIT 1"
           )
           .get(incidentId);
         if (!row) {
@@ -446,7 +446,12 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
         } else {
           const result = await findTool('approve_plan').handler(
             db,
-            { plan_id: row.plan_id, approver: 'demo-approver', reason: 'Approved via console' },
+            {
+              plan_id: row.plan_id,
+              plan_hash: row.plan_hash,
+              approver: 'demo-approver',
+              reason: 'Approved via console',
+            },
             config,
             DEMO_APPROVER_PRINCIPAL
           );
@@ -455,7 +460,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
       } else if (action === 'execute') {
         const row = db
           .prepare(
-            "SELECT plan_id FROM repair_plans WHERE incident_id = ? AND status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+            "SELECT plan_id, plan_hash FROM repair_plans WHERE incident_id = ? AND status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1"
           )
           .get(incidentId);
         if (!row) {
@@ -465,6 +470,7 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
             db,
             {
               plan_id: row.plan_id,
+              plan_hash: row.plan_hash,
               executor: 'demo-operator',
               idempotency_key: `console-${row.plan_id}-${Date.now()}`,
             },

@@ -79,8 +79,10 @@ async function makeStoredPlan(base, incidentId) {
   const prop = await mcpCall(base, 'propose_plan', { incident_id: incidentId });
   assert.equal(prop.json.result.isError, false, prop.text);
   const planId = prop.result?.plan_id || prop.result?.planId;
+  const planHash = prop.result?.plan_hash;
   assert.ok(planId);
-  return { planId };
+  assert.ok(planHash);
+  return { planId, planHash };
 }
 
 test('s86: compare_runs, revise_plan, escalate_incident preserve nested objects over HTTP /mcp [MCP-01]', async (t) => {
@@ -127,7 +129,7 @@ test('s86: compare_runs, revise_plan, escalate_incident preserve nested objects 
     proposer: 'demo-operator',
   });
   assert.equal(rev.json.result.isError, false, rev.text);
-  const revRow = db.prepare('SELECT plan_json FROM repair_plans WHERE plan_id = ?').get(rev.result.planId);
+  const revRow = db.prepare('SELECT plan_json, plan_hash FROM repair_plans WHERE plan_id = ?').get(rev.result.planId);
   const revPlan = JSON.parse(revRow.plan_json);
   assert.equal(revPlan.diagnosis, 'Revised diagnosis from MCP');
   assert.equal(revPlan.actions.length, 1);
@@ -135,19 +137,20 @@ test('s86: compare_runs, revise_plan, escalate_incident preserve nested objects 
   transitionIncident(db, inc.id, 'require_approval', { actor: 'demo-operator', nextStep: 'approve' });
   const appRev = await mcpCall(base, 'approve_plan', {
     plan_id: rev.result.planId,
-    approver: 'approver-rev-1',
+    plan_hash: revRow.plan_hash,
+    approver: 'demo-approver',
     approver_role: 'approver',
   });
   assert.equal(appRev.json.result.isError, false, appRev.text);
 
   const execRev = await mcpCall(base, 'execute_plan', {
     plan_id: rev.result.planId,
+    plan_hash: revRow.plan_hash,
     executor: 'AG-REPAIR',
     idempotency_key: 'idem-rev-exec-1',
   });
-  assert.equal(execRev.json.result.isError, false, execRev.text);
-  const qtyAfterRev = db.prepare('SELECT qty FROM invoices WHERE id = ?').get('INV-1042').qty;
-  assert.equal(qtyAfterRev, 10, 'revised plan action should have updated INV-1042.qty to 10');
+  assert.equal(execRev.json.result.isError, true, 'H-1: revised plan leaving INV-QTY-MATCH failing must fail verification');
+  assert.match(execRev.text, /verification failed/i);
 
   await mcpCall(base, 'propose_plan', { incident_id: escInc.id });
   const esc = await mcpCall(base, 'escalate_incident', {
@@ -226,11 +229,11 @@ test('s86: block_action_class validates expires_at and blocks execute_plan + sim
   // Block recovery on INV-1042
   blockActionClass(db, { action_class: 'recovery', entity: 'INV-1042', mode: 'stop-new', reason: 'freeze', owner: 'admin' });
 
-  const { planId } = await makeStoredPlan(base, inc.id);
-  approvePlan(db, { planId, approver: 'approver-1', approverRole: 'approver' });
+  const { planId, planHash } = await makeStoredPlan(base, inc.id);
+  approvePlan(db, { planId, plan_hash: planHash, approver: 'approver-1', approverRole: 'approver' });
 
   assert.throws(
-    () => executePlan(db, { planId, executor: 'AG-REPAIR', idempotencyKey: 'idem-blk-1' }),
+    () => executePlan(db, { planId, planHash, executor: 'AG-REPAIR', idempotencyKey: 'idem-blk-1' }),
     (err) => err.code === 'BLOCKED_BY_POLICY'
   );
 
@@ -249,24 +252,25 @@ test('s86: block_action_class validates expires_at and blocks execute_plan + sim
 
 test('s86: executePlan enforces separation of duties, cross-plan idempotency conflict, and PLAN_ALREADY_EXECUTED [EXE-01]', async (t) => {
   const { db, base } = await setupOpenServer(t);
-  await runScenario(db, 'f1');
+  await runScenario(db, 'f2');
 
   const incs = db.prepare('SELECT id FROM incidents ORDER BY id LIMIT 2').all();
   assert.equal(incs.length, 2);
   const p1 = await makeStoredPlan(base, incs[0].id);
   const p2 = await makeStoredPlan(base, incs[1].id);
-  approvePlan(db, { planId: p1.planId, approver: 'approver-1', approverRole: 'approver' });
-  approvePlan(db, { planId: p2.planId, approver: 'AG-REPAIR', approverRole: 'approver' });
+  approvePlan(db, { planId: p1.planId, plan_hash: p1.planHash, approver: 'approver-1', approverRole: 'approver' });
+  approvePlan(db, { planId: p2.planId, plan_hash: p2.planHash, approver: 'AG-REPAIR', approverRole: 'approver' });
 
   // Separation of duties
   assert.throws(
-    () => executePlan(db, { planId: p2.planId, executor: 'AG-REPAIR', idempotencyKey: 'idem-sod-1' }),
+    () => executePlan(db, { planId: p2.planId, planHash: p2.planHash, executor: 'AG-REPAIR', idempotencyKey: 'idem-sod-1' }),
     (err) => err.code === 'SEPARATION_OF_DUTIES'
   );
 
   // Execute p1 with idem-shared-1
   const exec1 = await mcpCall(base, 'execute_plan', {
     plan_id: p1.planId,
+    plan_hash: p1.planHash,
     executor: 'AG-REPAIR',
     idempotency_key: 'idem-shared-1',
   });
@@ -276,6 +280,7 @@ test('s86: executePlan enforces separation of duties, cross-plan idempotency con
   // Replay with same key and same plan_id works and never says "by undefined"
   const replay = await mcpCall(base, 'execute_plan', {
     plan_id: p1.planId,
+    plan_hash: p1.planHash,
     executor: 'AG-REPAIR',
     idempotency_key: 'idem-shared-1',
   });
@@ -284,13 +289,13 @@ test('s86: executePlan enforces separation of duties, cross-plan idempotency con
 
   // Cross-plan idempotency_key collision
   assert.throws(
-    () => executePlan(db, { planId: p2.planId, executor: 'AG-EXECUTE', idempotencyKey: 'idem-shared-1' }),
+    () => executePlan(db, { planId: p2.planId, planHash: p2.planHash, executor: 'AG-EXECUTE', idempotencyKey: 'idem-shared-1' }),
     (err) => err.code === 'IDEMPOTENCY_KEY_CONFLICT'
   );
 
   // Already-executed plan with a new idempotency key returns PLAN_ALREADY_EXECUTED
   assert.throws(
-    () => executePlan(db, { planId: p1.planId, executor: 'AG-REPAIR', idempotencyKey: 'idem-new-key-2' }),
+    () => executePlan(db, { planId: p1.planId, planHash: p1.planHash, executor: 'AG-REPAIR', idempotencyKey: 'idem-new-key-2' }),
     (err) => err.code === 'PLAN_ALREADY_EXECUTED'
   );
 });

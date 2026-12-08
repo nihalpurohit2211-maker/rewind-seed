@@ -175,3 +175,11 @@ Every variable and its default is in `.env.example` — database path, host and 
 14. The receipt is unsigned; verification is recomputation, and anchoring `head_hash` is manual by design.
 
 `/proof` is a read-only exhibit with no controls. The receipt head is run-dependent because the chain includes write timestamps; `golden-check` normalises 64-hex values before comparing against `GOLDEN/demo.txt`.
+
+## Security Invariants (Audit Remediation)
+
+- **Required `plan_hash` & principal-bound approver (`C-1`):** `approve_plan` and `execute_plan` require `plan_hash` (`PLAN_HASH_REQUIRED` / `PLAN_HASH_MISMATCH`). `approver` is bound to the authenticated principal (`principal.id`) in `bearer` mode (or `APPROVER_ALLOWLIST` in `open` mode); arbitrary approver strings are rejected.
+- **Revised-plan allowlist (`C-2`):** `revise_plan` restricts actions to `restore`/`recompute` on `qty`, `unit_price`, `discount`, `net`, and `tax` with finite numeric values only (rejecting `status`/`payable` mutations and non-numeric values), and `executeActions` cross-checks executed steps against the stored approved plan.
+- **Entity-existence, column, tool & input guards (`C-3`, `C-4`, `H-2`, `H-5`):** External `gateway.write` and `agent_action` reject writes to non-existent entities (no phantom row creation), exclude `status` and `payable` from `TABLE_COLUMNS.invoices`, whitelist tool names before dispatch (rejecting invented tools such as `custom_write`), cap `source_doc` at `2000` characters, and sanitize/truncate console `Location` notice headers.
+- **Health `503` behavior (`C-5`):** `ok` mirrors `status` (`ledger.intact && control.intact && rules.failing === 0 && alerts.open === 0`), and `GET /health?deep=1` returns HTTP `503` when `ledger.intact === false`, `control.intact === false`, or rules/alerts are unhealthy.
+- **Alert-closure & recovery rules (`H-1`, `H-3`, `H-4`):** Alerts close only when `verification.outcome === 'verified'` (`partially_verified` is rejected and keeps alerts open). `reconcile_world` transitions incidents to `resolved` when alerts clear and rules pass, and corrective execution recovers `reconciling -> resolved` on `verified`.

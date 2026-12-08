@@ -45,8 +45,8 @@ test('write with tok_bill_c4a9 appends seq 10 as AG-BILL', async () => {
     token: 'tok_bill_c4a9',
     tool: 'update_invoice',
     entity: 'INV-1042',
-    field: 'payable',
-    value: 19116,
+    field: 'tax',
+    value: 2916,
     source_doc: 'PO-1042',
     // A caller-supplied agent id must be ignored entirely.
     agent_id: 'AG-PAY',
@@ -61,12 +61,12 @@ test('write with tok_bill_c4a9 appends seq 10 as AG-BILL', async () => {
   assert.equal(row.authority, authorityOf(hashToken('tok_bill_c4a9')));
   assert.equal(row.tool, 'update_invoice');
   assert.equal(row.entity, 'INV-1042');
-  assert.equal(row.field, 'payable');
-  assert.equal(row.new, '19116');
+  assert.equal(row.field, 'tax');
+  assert.equal(row.new, '2916');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ledger').get().n, 10);
 
   const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get('INV-1042');
-  assert.equal(invoice.payable, 19116);
+  assert.equal(invoice.tax, 2916);
   db.close();
 });
 
@@ -158,8 +158,8 @@ test('computeRowHash from a stored ledger row matches the stored hash', async ()
     token: 'tok_bill_c4a9',
     tool: 'update_invoice',
     entity: 'INV-1042',
-    field: 'payable',
-    value: 19116,
+    field: 'tax',
+    value: 2916,
     source_doc: 'PO-1042',
   });
   const row = db.prepare('SELECT * FROM ledger WHERE seq = 10').get();
