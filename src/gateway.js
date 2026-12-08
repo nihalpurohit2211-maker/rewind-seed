@@ -163,6 +163,62 @@ function coerceValue(field, value) {
   return INTEGER_COLUMNS.has(field) ? Number(value) : value;
 }
 
+// ---------------------------------------------------------------------------
+// Input sanitization & numeric bounds
+// ---------------------------------------------------------------------------
+
+export const MAX_QTY = 100000;
+export const MAX_AMOUNT = 100000000;
+
+const NON_NEGATIVE_COLUMNS = new Set(['qty', 'discount', 'tax', 'payable', 'amount']);
+const AMOUNT_COLUMNS = new Set([
+  'unit_price',
+  'approved_total',
+  'discount',
+  'net',
+  'tax',
+  'payable',
+  'amount',
+]);
+
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+const INJECTION_PATTERNS = [
+  /<script/i,
+  /\bjavascript\s*:/i,
+  /\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above)\s+instructions\b/i,
+  /(?:^|[\s\n])system\s*:/i,
+  /<\|(?:im_start|im_end|system|user|assistant)\|>/i,
+  /\[\/?INST\]/i,
+  /<<\/?SYS>>/i,
+];
+
+export function sanitizeTextField(value, fieldName = 'text') {
+  if (value === null || value === undefined) return value;
+
+  const str = typeof value === 'string' ? value : String(value);
+  const ctrlMatch = CONTROL_CHAR_RE.exec(str);
+  if (ctrlMatch) {
+    const code = ctrlMatch[0].charCodeAt(0).toString(16).padStart(2, '0');
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: ${fieldName} contains disallowed control character (0x${code})`
+    );
+  }
+
+  for (const pattern of INJECTION_PATTERNS) {
+    if (pattern.test(str)) {
+      throw reject(
+        REJECTION_REASONS.BAD_INPUT,
+        `gateway: ${fieldName} contains disallowed instruction-injection payload (got ${JSON.stringify(str.slice(0, 80))})`
+      );
+    }
+  }
+
+  return str;
+}
+
 // A numeric column accepts a finite number or a string that parses to one.
 // Empty/whitespace strings, booleans, and NaN/Infinity are bad input and are
 // rejected before the transaction opens.
@@ -171,12 +227,34 @@ function assertNumericValue(entity, field, value) {
 
   const isEmptyString = typeof value === 'string' && value.trim() === '';
   const isBoolean = typeof value === 'boolean';
-  const isFiniteNumber = !isEmptyString && !isBoolean && Number.isFinite(Number(value));
+  const num = Number(value);
+  const isFiniteNumber = !isEmptyString && !isBoolean && Number.isFinite(num);
 
   if (!isFiniteNumber) {
     throw reject(
       REJECTION_REASONS.BAD_INPUT,
       `gateway: value "${value}" for ${entity}.${field} is not a number`
+    );
+  }
+
+  if (NON_NEGATIVE_COLUMNS.has(field) && num < 0) {
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: value ${num} for ${entity}.${field} must be non-negative`
+    );
+  }
+
+  if (field === 'qty' && num > MAX_QTY) {
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: value ${num} for ${entity}.${field} exceeds MAX_QTY (${MAX_QTY})`
+    );
+  }
+
+  if (AMOUNT_COLUMNS.has(field) && Math.abs(num) > MAX_AMOUNT) {
+    throw reject(
+      REJECTION_REASONS.BAD_INPUT,
+      `gateway: value ${num} for ${entity}.${field} exceeds MAX_AMOUNT (${MAX_AMOUNT})`
     );
   }
 }
@@ -325,6 +403,13 @@ export function write(db, input, options = {}) {
     table = targetTableFor(entity, field);
     assertWritableColumn(table, field);
     assertPermission(agent, table, tool, field);
+
+    if (source_doc !== undefined && source_doc !== null) {
+      sanitizeTextField(source_doc, 'source_doc');
+    }
+    if (!NUMERIC_COLUMNS.has(field) && typeof value === 'string') {
+      sanitizeTextField(value, field);
+    }
 
     if (NUMERIC_COLUMNS.has(field)) {
       assertNumericValue(entity, field, value);

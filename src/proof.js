@@ -375,6 +375,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   // Documentation, not a dashboard: five copyable commands, rendered as
   // escaped text. There is no button, form or script behind them; the admin
   // command carries the token in a shell variable, never on this page.
+  const baseUrl = esc(config?.publicUrl || 'https://rewind-py50.onrender.com');
   const bandReproduce = `
 <section class="band">
   <div class="band-head">
@@ -388,15 +389,15 @@ export function renderProof(db, config, { now = new Date() } = {}) {
   </figure>
   <figure class="cmd-block">
     <figcaption>The live ledger: row count, open alerts and whether the hash chain is intact.</figcaption>
-    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/health?deep=1</pre>
+    <pre class="cmd">curl.exe -s ${baseUrl}/health?deep=1</pre>
   </figure>
   <figure class="cmd-block">
     <figcaption>This page, rendered from the live database at request time.</figcaption>
-    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/proof</pre>
+    <pre class="cmd">curl.exe -s ${baseUrl}/proof</pre>
   </figure>
   <figure class="cmd-block">
     <figcaption>Resets the live world and replays f1; set <span class="mono">$admin</span> from your secret store first — the token rides in the header, never in this page.</figcaption>
-    <pre class="cmd">curl.exe -s https://rewind-ledger.fly.dev/mcp \\
+    <pre class="cmd">curl.exe -s ${baseUrl}/mcp \\
   -H "Authorization: Bearer $admin" \\
   -H 'Content-Type: application/json' \\
   -H 'Accept: application/json, text/event-stream' \\

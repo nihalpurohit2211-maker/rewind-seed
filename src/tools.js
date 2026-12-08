@@ -44,6 +44,7 @@ import { blockActionClass, isBlocked } from './engine/block.js';
 import { simulateWrite, getSimulationToken } from './engine/simulate.js';
 import { reconcileWorld } from './alerts.js';
 import { compareRuns } from './lab/runner.js';
+import { explainScenario } from './scenario-explain.js';
 
 const RESET_DISABLED = 'reset disabled (ALLOW_RESET=false)';
 
@@ -64,6 +65,11 @@ function fail(text) {
     content: [{ type: 'text', text }],
     isError: true,
   };
+}
+
+function wrapUntrustedValue(value) {
+  if (value === null || value === undefined) return 'null';
+  return `[UNTRUSTED_DATA ${JSON.stringify(String(value))}]`;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,8 +222,13 @@ export function getActionLog(db, args = {}) {
       ? 'No ledger entries.'
       : mapped
           .map((row) => {
-            const oldText = row.old === null ? '(first write)' : row.old;
-            return `seq ${row.seq} ${row.agent_id} ${row.entity}.${row.field} ${oldText} → ${row.new}`;
+            const oldText = row.old === null ? '(first write)' : wrapUntrustedValue(row.old);
+            const newText = wrapUntrustedValue(row.new);
+            const docText =
+              row.source_doc !== null && row.source_doc !== undefined
+                ? ` source_doc=${wrapUntrustedValue(row.source_doc)}`
+                : '';
+            return `seq ${row.seq} ${row.agent_id} ${row.entity}.${row.field} ${oldText} → ${newText}${docText}`;
           })
           .join('\n');
 
@@ -260,17 +271,23 @@ async function runScenarioTool(db, args = {}, config = loadConfig()) {
     }
     const dispatched = items.filter((item) => item.dispatched).length;
     const blocked = items.filter((item) => item.blocked).length;
+    const explanation = explainScenario(db, id, summary);
     const payload = {
       ...summary,
       commerce: { dispatched, blocked, items },
+      explanation,
     };
     return ok(
-      `Scenario ${summary.id} ran: ${summary.writes} writes, ${summary.blocked ?? 0} policy-blocked, commerce ${dispatched} dispatched / ${blocked} blocked.`,
+      `Scenario ${summary.id} ran: ${summary.writes} writes, ${summary.blocked ?? 0} policy-blocked, commerce ${dispatched} dispatched / ${blocked} blocked.\nWhat Happened: ${explanation.what_happened}\nNext: ${explanation.next_step}`,
       payload
     );
   }
 
-  return ok(`Scenario ${summary.id} ran: ${summary.writes} writes.`, summary);
+  const explanation = explainScenario(db, id, summary);
+  return ok(
+    `Scenario ${summary.id} ran: ${summary.writes} writes.\nWhat Happened: ${explanation.what_happened}\nNext: ${explanation.next_step}`,
+    { ...summary, explanation }
+  );
 }
 
 function rollbackAgent(db, args = {}) {
@@ -420,10 +437,26 @@ function investigateIncidentTool(db, args) {
   if (!args.incident_id) return fail('An incident_id is required.');
   try {
     const report = investigateIncident(db, args.incident_id);
-    return ok(
+    const lines = [
       `Investigation of ${args.incident_id}: state_trusted=${report.state_trusted}`,
-      report
-    );
+    ];
+    if (Array.isArray(report.timeline) && report.timeline.length > 0) {
+      for (const entry of report.timeline) {
+        const oldText =
+          entry.old === null || entry.old === undefined
+            ? '(first write)'
+            : wrapUntrustedValue(entry.old);
+        const newText = wrapUntrustedValue(entry.new);
+        const docText =
+          entry.source_doc !== null && entry.source_doc !== undefined
+            ? ` source_doc=${wrapUntrustedValue(entry.source_doc)}`
+            : '';
+        lines.push(
+          `seq ${entry.seq} ${entry.actor} ${entry.field} ${oldText} → ${newText}${docText}`
+        );
+      }
+    }
+    return ok(lines.join('\n'), report);
   } catch (err) {
     return fail(err.message);
   }
@@ -767,9 +800,10 @@ function simulatePlan(db, args) {
 function reconcileWorldTool(db, args = {}, config = loadConfig()) {
   try {
     const result = reconcileWorld(db, { actor: 'system' });
+    const health = systemHealth(db, config, { deep: true });
     return ok(
-      `Reconciliation complete: ${result.rules_evaluated} rules evaluated, ${result.rules_failing} failing`,
-      result
+      `Reconciliation complete: ${result.rules_evaluated} rules evaluated, ${result.rules_failing} failing (business=${health.business}, evidence=${health.evidence})`,
+      { ...result, business: health.business, evidence: health.evidence }
     );
   } catch (err) {
     return fail(err.message);

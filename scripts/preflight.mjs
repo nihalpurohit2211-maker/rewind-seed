@@ -41,7 +41,7 @@ const TOTAL = 8;
 // The exact number of in-process tests the suite must report; bump when a test
 // file is added or removed. A green `fail 0` is not enough: deleting a test
 // file lowers the pass count and must fail check 1.
-const EXPECTED_TESTS = 150;
+const EXPECTED_TESTS = 450;
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 
@@ -292,8 +292,8 @@ async function main() {
     if (seam.code !== 0) {
       fail(2, 'seam', `seam exited ${seam.code}: ${tail(seam.stderr)}`);
     }
-    if (seamPass !== 10) {
-      fail(2, 'seam', `seam reported pass ${seamPass ?? 'none'}, expected pass 10`);
+    if (seamPass !== 13) {
+      fail(2, 'seam', `seam reported pass ${seamPass ?? 'none'}, expected pass 13`);
     }
     pass(2, 'seam', `${seamPass} pass`);
 

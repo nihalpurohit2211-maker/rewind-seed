@@ -5,11 +5,17 @@ export const DEV_SECRET = 'dev-only-token-secret-not-for-production-0000';
 // Host and Origin share the list; the SDK compares hostnames (port-agnostic),
 // and IPv6 entries keep their brackets.
 //
-// The defaults cover the Fly deployment and local development. A deployment on
-// another host adds its public hostname either through ALLOWED_HOSTS /
-// ALLOWED_ORIGINS (comma-separated) or, on Render, automatically through the
-// RENDER_EXTERNAL_HOSTNAME variable Render injects at runtime.
-const DEFAULT_ALLOWED = ['rewind-ledger.fly.dev', 'localhost', '127.0.0.1', '[::1]'];
+// The defaults cover the Render deployment, legacy Fly host, and local development.
+// A deployment on another host adds its public hostname either through
+// ALLOWED_HOSTS / ALLOWED_ORIGINS (comma-separated) or, on Render, automatically
+// through the RENDER_EXTERNAL_HOSTNAME variable Render injects at runtime.
+const DEFAULT_ALLOWED = [
+  'rewind-py50.onrender.com',
+  'rewind-ledger.fly.dev',
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+];
 const splitList = (value) => {
   if (!value) return null;
   const items = value.split(',').map((item) => item.trim()).filter(Boolean);
@@ -50,9 +56,16 @@ export function loadConfig(env = process.env) {
   const allowReset = bool(env.ALLOW_RESET, !prod);
   const allowFaults = bool(env.ALLOW_FAULTS, !prod);
   if (errors.length) throw new Error('config: ' + errors.join('; '));
+  const rawPublicUrl =
+    env.PUBLIC_URL ||
+    (env.RENDER_EXTERNAL_HOSTNAME
+      ? `https://${env.RENDER_EXTERNAL_HOSTNAME}`
+      : 'https://rewind-py50.onrender.com');
+  const publicUrl = rawPublicUrl.replace(/\/+$/, '');
   const dbPath = env.DB_PATH || './data/world.db';
   return Object.freeze({ env: rewindEnv, host: env.HOST || '127.0.0.1', port, dbPath,
     archiveDir: env.ARCHIVE_DIR || join(dirname(dbPath), 'archive'), logLevel, tokenSecret, adminToken,
-    authMode, writes: authMode, profile, allowReset, allowFaults, busyTimeoutMs: Number(env.BUSY_TIMEOUT_MS || 5000),
+    authMode, writes: authMode, profile, allowReset, allowFaults, publicUrl,
+    busyTimeoutMs: Number(env.BUSY_TIMEOUT_MS || 5000),
     shutdownGraceMs: Number(env.SHUTDOWN_GRACE_MS || 10000) });
 }
