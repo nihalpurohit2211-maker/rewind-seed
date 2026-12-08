@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rewind": {
+      "type": "http",
+      "url": "https://rewind-py50.onrender.com/mcp"
+    }
+  }
+}
