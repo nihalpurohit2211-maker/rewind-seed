@@ -107,7 +107,7 @@ test('block: gateway.write refuses blocked write', async (t) => {
   );
 });
 
-test('block: gateway.write allows write without action_class', async (t) => {
+test('block: gateway.write derives action_class from tool when omitted', async (t) => {
   const { db, dir } = await fresh();
   t.after(async () => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   blockActionClass(db, {
@@ -119,11 +119,23 @@ test('block: gateway.write allows write without action_class', async (t) => {
     owner: 'AG-OPERATOR',
   });
 
-  // Write without action_class should not be blocked (no class to match).
+  // Write without action_class still derives "restore" from rollback_agent and is blocked.
   const { write } = await import('../src/gateway.js');
+  assert.throws(
+    () => write(db, {
+      token: 'tok_bill_c4a9',
+      tool: 'rollback_agent',
+      entity: 'INV-1042',
+      field: 'qty',
+      value: 40,
+    }),
+    /blocked/
+  );
+
+  // Unblocked tool (update_invoice) on the same entity/field is still allowed.
   const result = write(db, {
     token: 'tok_bill_c4a9',
-    tool: 'rollback_agent',
+    tool: 'update_invoice',
     entity: 'INV-1042',
     field: 'qty',
     value: 40,

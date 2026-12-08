@@ -20,6 +20,40 @@ export const REJECTION_REASONS = Object.freeze({
 
 const REJECTION_REASON_VALUES = new Set(Object.values(REJECTION_REASONS));
 
+export function actionClassFor(tool) {
+  switch (tool) {
+    case 'pay_invoice':
+    case 'mark_paid':
+      return 'payment';
+    case 'rollback_agent':
+    case 'restore':
+      return 'restore';
+    case 'recompute':
+      return 'recompute';
+    case 'reconstruct':
+      return 'reconstruct';
+    case 'compensate':
+      return 'compensate';
+    default:
+      return tool;
+  }
+}
+
+const AGENT_DOMAIN_PREFIX = Object.freeze({
+  'AG-BILL': 'billing',
+  'AG-ORD': 'orders',
+  'AG-PAY': 'payments',
+  'AG-AUD': 'audit',
+});
+
+const TOOL_DOMAIN_PREFIX = Object.freeze({
+  update_invoice: 'billing',
+  approve_po: 'orders',
+  receive_po: 'orders',
+  pay_invoice: 'payments',
+  mark_paid: 'payments',
+});
+
 function reject(reason, message) {
   const error = new Error(message);
   error.reason = reason;
@@ -417,11 +451,27 @@ export function write(db, input, options = {}) {
 
     // P4-10: block_action_class check — refuse writes matching a blocked class.
     const rawActionClass = input.action_class;
-    const actionClass =
+    const explicitActionClass =
       rawActionClass !== undefined && rawActionClass !== null
         ? String(rawActionClass).trim().toLowerCase()
         : '';
-    if (actionClass) {
+    const derivedClass = String(actionClassFor(tool) || '').trim().toLowerCase();
+    const rolePrefix = agent?.role ? String(agent.role).trim().toLowerCase() : '';
+    const domainPrefix =
+      AGENT_DOMAIN_PREFIX[agent?.id] ||
+      TOOL_DOMAIN_PREFIX[String(tool || '').trim().toLowerCase()] ||
+      '';
+    const toolLower = tool ? String(tool).trim().toLowerCase() : '';
+    const candidates = explicitActionClass
+      ? [explicitActionClass]
+      : [...new Set([
+          derivedClass,
+          rolePrefix && derivedClass ? `${rolePrefix}.${derivedClass}` : '',
+          rolePrefix && toolLower ? `${rolePrefix}.${toolLower}` : '',
+          domainPrefix && derivedClass ? `${domainPrefix}.${derivedClass}` : '',
+          domainPrefix && toolLower ? `${domainPrefix}.${toolLower}` : '',
+        ].filter(Boolean))];
+    for (const actionClass of candidates) {
       const blocked = isBlocked(db, { action_class: actionClass, entity, field });
       if (blocked.blocked) {
         const error = new Error(

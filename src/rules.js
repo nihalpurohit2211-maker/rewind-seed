@@ -219,7 +219,12 @@ export const rules = [
         )
         .all(entity, ...MONEY_FIELDS);
 
+      const latestByField = new Map();
       for (const row of rows) {
+        latestByField.set(row.field, row);
+      }
+
+      for (const row of latestByField.values()) {
         if (row.source_doc !== invoice.po_id) {
           return {
             pass: false,

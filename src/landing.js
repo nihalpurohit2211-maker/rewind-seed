@@ -166,12 +166,15 @@ function readSurgicalDiffSnapshot(db) {
     }
   }
 
-  const repairedRows = repairedWrites > 0 ? repairedWrites : inc.repaired_incidents;
+  const recomputedRows = inc.recomputed;
+  const repairedRows = repairedWrites > 0
+    ? Math.max(0, repairedWrites - recomputedRows)
+    : inc.repaired_incidents;
   return {
     preserved: inc.preserved,
     repairedRows,
-    recomputedRows: inc.recomputed,
-    repairedOrRecomputed: repairedRows + inc.recomputed,
+    recomputedRows,
+    repairedOrRecomputed: repairedRows + recomputedRows,
     lost: inc.lost,
     repairedIncidents: inc.repaired_incidents,
     ledgerTotal,
@@ -446,6 +449,7 @@ export function renderLanding(db, config) {
     '      <a class="btn" href="/console?live=5">Live Stream (5s)</a>',
     '      <a class="btn" href="/proof">Verify Proof Exhibit</a>',
     '    </div>',
+    '    <p style="margin:0.9rem 0 0;font-size:0.8rem;color:var(--muted);">Auth modes: <span class="mono">open</span> (zero-barrier hackathon demo where <span class="mono">agent_action</span> accepts <span class="mono">agent_id</span>) vs. <span class="mono">bearer</span> (enforces token-derived caller identity).</p>',
     '  </section>',
     '  <h2 class="section-label">Live SQLite Telemetry</h2>',
     '  <section class="stats" aria-label="Live system telemetry">',

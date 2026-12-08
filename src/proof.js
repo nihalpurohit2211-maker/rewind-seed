@@ -98,16 +98,30 @@ function alertTable(alerts) {
 export function renderProof(db, config, { now = new Date() } = {}) {
   const ledger = db.prepare('SELECT * FROM ledger ORDER BY seq').all();
   const alerts = db.prepare('SELECT * FROM alerts ORDER BY id').all();
+  const incidents = db
+    .prepare('SELECT * FROM incidents ORDER BY closed_at DESC, id DESC')
+    .all();
+  const openAlerts = alerts.filter((alert) => alert.status === 'open');
+  const repairedRow = incidents.find((row) => row.repaired_seq > 0) ?? null;
+  const hasResolvedIncident = incidents.some(
+    (row) => row.repaired_seq > 0 || row.state === 'resolved'
+  );
+  // Prefer the repaired incident when all alerts are closed so multi-incident
+  // scenarios (e.g. f1 where INC-A-2 closes with repaired_seq = 0 while
+  // INC-A-1 repaired INV-1042) still surface the repair & receipt.
   const incident =
-    db
-      .prepare(
-        'SELECT * FROM incidents ORDER BY closed_at DESC, id DESC LIMIT 1'
-      )
-      .get() ?? null;
+    (openAlerts.length === 0 ? repairedRow : null) ?? incidents[0] ?? null;
   // Incidents exist from alert-open (INC-01); only repaired_seq > 0 means the
   // incident has actually been repaired. The page must not call an open
   // incident "repaired" just because its row exists.
-  const repairedIncident = Boolean(incident && incident.repaired_seq > 0);
+  const repairedIncident = Boolean(
+    openAlerts.length === 0 && repairedRow && repairedRow.repaired_seq > 0
+  );
+  const incidentStateLabel = repairedIncident
+    ? 'repaired'
+    : openAlerts.length === 0 && hasResolvedIncident
+      ? 'resolved'
+      : 'open';
 
   const { focus, invoice, po, receipt, payment } = loadWorld(db, alerts, incident);
   const report = evaluateRules(db);
@@ -138,7 +152,6 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       .map((alert) => alert.field)
   );
 
-  const openAlerts = alerts.filter((alert) => alert.status === 'open');
   const rulesPassing = report.rules.filter((rule) => rule.pass).length;
 
   // --- 1. SPINE -----------------------------------------------------------
@@ -527,7 +540,7 @@ export function renderProof(db, config, { now = new Date() } = {}) {
       <span class="chip">control chain <b class="${controlCls}">${controlCheck.ok ? 'intact' : 'BROKEN'}</b></span>
       <span class="chip">rules <b>${int(rulesPassing)}/${int(report.rules.length)}</b></span>
       <span class="chip">open alerts <b>${int(openAlerts.length)}</b></span>
-      <span class="chip">incident <b>${repairedIncident ? 'repaired' : 'open'}</b></span>
+      <span class="chip">incident <b>${esc(incidentStateLabel)}</b></span>
     </div>
   </header>
   <div style="--card:var(--panel);--surface:var(--bg);--border:var(--line);--ink-soft:#cbd5e1;--ok:var(--green);--ok-soft:var(--green-bg);--warn:var(--amber);--warn-soft:var(--amber-bg);--bad:var(--red);--bad-soft:var(--red-bg);">

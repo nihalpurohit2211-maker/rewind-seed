@@ -155,6 +155,29 @@ function sendEmpty(res, status, protocol, extra = {}) {
   res.end();
 }
 
+function corsHeadersFor(req) {
+  const origin = req.headers.origin;
+  const hasOrigin = typeof origin === 'string' && origin.length > 0;
+  if (ALLOWED_ORIGINS.includes('*')) {
+    return {
+      'Access-Control-Allow-Origin': hasOrigin ? origin : '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id',
+      ...(hasOrigin ? { Vary: 'Origin' } : {}),
+    };
+  }
+  if (hasOrigin) {
+    // Request already passed originValidationResponse(..., ALLOWED_ORIGINS).
+    return {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id',
+      Vary: 'Origin',
+    };
+  }
+  return {};
+}
+
 // Buffer the body up to `limit` bytes. `{ tooLarge: true }` is returned rather
 // than thrown so the caller can answer 413 and keep draining the socket.
 function readBody(req, limit) {
@@ -793,8 +816,18 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     ? pathname.slice(`${MCP_PREFIX}/`.length)
     : '';
 
+  const corsHeaders = corsHeadersFor(req);
+
+  if (req.method === 'OPTIONS') {
+    sendEmpty(res, 204, protocol, {
+      Allow: 'POST, OPTIONS',
+      ...corsHeaders,
+    });
+    return;
+  }
+
   if (req.method !== 'POST') {
-    sendEmpty(res, 405, protocol, { Allow: 'POST' });
+    sendEmpty(res, 405, protocol, { Allow: 'POST, OPTIONS', ...corsHeaders });
     return;
   }
 
@@ -807,7 +840,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         id: null,
         error: { code: -32600, message: 'unsupported media type' },
       },
-      protocol
+      protocol,
+      corsHeaders
     );
     return;
   }
@@ -823,7 +857,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         id: null,
         error: { code: -32600, message: 'request too large' },
       },
-      protocol
+      protocol,
+      corsHeaders
     );
     return;
   }
@@ -838,7 +873,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         id: null,
         error: { code: -32600, message: 'request too large' },
       },
-      protocol
+      protocol,
+      corsHeaders
     );
     return;
   }
@@ -853,7 +889,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       res,
       400,
       { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } },
-      protocol
+      protocol,
+      corsHeaders
     );
     return;
   }
@@ -894,7 +931,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       res,
       429,
       { jsonrpc: '2.0', id, error: { code: -32002, message: 'rate_limited' } },
-      protocol
+      protocol,
+      corsHeaders
     );
     return;
   }
@@ -909,7 +947,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       401,
       { jsonrpc: '2.0', id, error: { code: -32001, message: 'unauthorized' } },
       protocol,
-      { 'WWW-Authenticate': 'Bearer' }
+      { 'WWW-Authenticate': 'Bearer', ...corsHeaders }
     );
     return;
   }
@@ -1012,6 +1050,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
         'connection': 'close',
         'MCP-Protocol-Version': protocol,
         'X-Request-Id': requestId,
+        ...corsHeaders,
       });
       res.end(JSON.stringify(parsed));
     };
@@ -1036,7 +1075,7 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
       return;
     }
 
-    await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId }, { batch });
+    await pipeResponse(res, response, protocol, { 'X-Request-Id': requestId, ...corsHeaders }, { batch });
   } catch (err) {
     log('error', 'mcp.error', { message: err.message, stack: err.stack });
     if (!res.headersSent) {
@@ -1048,7 +1087,8 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
           id,
           error: { code: -32603, message: 'internal error' },
         },
-        protocol
+        protocol,
+        corsHeaders
       );
     } else {
       res.end();

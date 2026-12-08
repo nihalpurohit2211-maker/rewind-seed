@@ -424,18 +424,33 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
       { actor: executor, at: now, nextStep: verification.outcome === 'verified' ? 'done' : 're-plan' }
     );
 
-    if (verification.outcome === 'verified') {
+    if (
+      verification.outcome === 'verified' ||
+      verification.outcome === 'partially_verified'
+    ) {
+      const repairedEntities = new Set(
+        [plan.plan?.target, ...(plan.plan?.actions || []).map((a) => a.entity)].filter(Boolean)
+      );
       const siblingIncidents = db
         .prepare(
-          `SELECT i.id, i.state
+          `SELECT i.id, i.state, a.id AS alert_id, a.rule_id, a.entity, a.status AS alert_status
              FROM incidents i
              JOIN alerts a ON a.id = i.alert_id
             WHERE i.id != ?
-              AND i.state NOT IN ('resolved', 'escalated')
-              AND a.status = 'closed'`
+              AND i.state NOT IN ('resolved', 'escalated')`
         )
         .all(plan.incident_id);
       for (const sib of siblingIncidents) {
+        let shouldResolve = sib.alert_status === 'closed';
+        if (!shouldResolve && sib.alert_status === 'open' && repairedEntities.has(sib.entity)) {
+          const rule = rules.find((r) => r.id === sib.rule_id);
+          if (rule && rule.check(db, sib.entity).pass) {
+            db.prepare("UPDATE alerts SET status = 'closed' WHERE id = ?").run(sib.alert_id);
+            shouldResolve = true;
+          }
+        }
+        if (!shouldResolve) continue;
+
         let curState = sib.state;
         const stepOpts = { actor: executor, actorRole: 'system', at: now, nextStep: 'done' };
         if (curState === 'open' || curState === 'investigating') {
@@ -447,6 +462,12 @@ export function executePlan(db, { planId, executor, idempotencyKey, planHash, at
         } else if (curState === 'approved') {
           transitionIncident(db, sib.id, 'stale', stepOpts);
           curState = 'planned';
+        } else if (curState === 'executing') {
+          transitionIncident(db, sib.id, 'failure', stepOpts);
+          curState = 'reconciling';
+        } else if (curState === 'verifying') {
+          transitionIncident(db, sib.id, 'failed', stepOpts);
+          curState = 'reconciling';
         }
         if (curState === 'planned') {
           transitionIncident(db, sib.id, 'start_reconciliation', stepOpts);

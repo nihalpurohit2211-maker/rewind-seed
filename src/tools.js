@@ -480,7 +480,11 @@ function investigateIncidentTool(db, args) {
         );
       }
     }
-    const firstBadSeq = report.attribution?.first_bad_seq ?? report.first_bad_seq ?? 'unknown';
+    const firstBadSeq =
+      report.attribution?.legacy?.seq ??
+      report.attribution?.causality?.find((c) => c.is_fault)?.seq ??
+      report.first_bad_seq ??
+      'unknown';
     const summary = `Incident ${args.incident_id}: state_trusted=${report.state_trusted}, ${report.timeline?.length ?? 0} timeline event(s), first_bad_seq=${firstBadSeq}.`;
     return ok(lines.join('\n'), { ...report, summary });
   } catch (err) {
@@ -630,7 +634,7 @@ function proposePlan(db, args, config = loadConfig(), principal) {
       });
     }
 
-    const summary = `Proposed plan ${plan.plan_id} for ${incidentId} (${plan.steps?.length ?? 0} step(s), approval_required=${Boolean(plan.approval_requirement)}).`;
+    const summary = `Proposed plan ${plan.plan_id} for ${incidentId} (${plan.actions?.length ?? 0} step(s), approval_required=${Boolean(plan.approval_requirement)}).`;
     return ok(
       `Proposed plan ${plan.plan_id} for ${incidentId}`,
       { ...plan, summary }
@@ -974,7 +978,7 @@ function agentActionTool(db, args = {}, config = loadConfig()) {
     return fail('A field (or payload object) is required.');
   }
 
-  const actionClass = args.action_class ? String(args.action_class).trim() : toolName;
+  const actionClass = args.action_class ? String(args.action_class).trim() : undefined;
   const sourceDoc = args.source_doc ?? null;
 
   let result;
