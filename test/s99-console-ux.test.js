@@ -158,3 +158,39 @@ test('s99: run f1 surfaces Active & recent incidents card on /console and state-
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('s99: /demo storefront, /demo/api/run, /demo/incident_ticket.html and /console + / links work end to end [DSH-01]', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rewind-s99-demo-'));
+  const { db, app } = startOpenServer(dir);
+
+  try {
+    const base = await listenServer(app);
+    const rootHtml = await (await fetch(`${base}/`)).text();
+    assert.match(rootHtml, /href="\/demo"/);
+
+    const consoleHtml = await (await fetch(`${base}/console`)).text();
+    assert.match(consoleHtml, /href="\/demo"/);
+
+    const storeRes = await fetch(`${base}/demo`);
+    assert.equal(storeRes.status, 200);
+    const storeHtml = await storeRes.text();
+    assert.match(storeHtml, /BRAUN-STUDIO HARDWARE/);
+
+    const runRes = await fetch(`${base}/demo/api/run`, { method: 'POST' });
+    assert.equal(runRes.status, 200);
+    const runJson = await runRes.json();
+    assert.equal(runJson.ok, true);
+    assert.equal(runJson.summary.rootAgent, 'AG-BILL');
+    assert.equal(runJson.summary.finalStock, 80);
+
+    const ticketRes = await fetch(`${base}/demo/incident_ticket.html`);
+    assert.equal(ticketRes.status, 200);
+    const ticketHtml = await ticketRes.text();
+    assert.match(ticketHtml, /VERIFIED REWOUND/);
+    assert.doesNotMatch(ticketHtml, /<script/i);
+  } finally {
+    await app.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -46,6 +46,7 @@ import { systemHealth } from './health.js';
 import { renderLanding } from './landing.js';
 import { renderProof } from './proof.js';
 import { renderConsole, renderApi, CONSOLE_HEADERS } from './console.js';
+import { handleDemoRequest } from '../demo/mount.mjs';
 import { FIXTURE_TOKENS } from './seed.js';
 import { generateCheckpoints } from '../scripts/integrity-checkpoints.mjs';
 
@@ -1014,6 +1015,12 @@ async function handle(req, res, { config, handler, db, onShutdown }) {
     (pathname === '/console' || pathname.startsWith('/console/'))
   ) {
     await handleConsolePost(req, res, pathname, db, config, protocol);
+    return;
+  }
+
+  // Live E-Commerce Demo Storefront & Incident Ticket (/demo).
+  if (pathname === '/demo' || pathname.startsWith('/demo/')) {
+    await handleDemoRequest(req, res, pathname, db, config, protocol);
     return;
   }
 

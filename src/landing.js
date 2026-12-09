@@ -446,6 +446,7 @@ export function renderLanding(db, config) {
     '    <p class="thesis">Rewind attributes incidents to the first bad sequence—not the last writer—executes surgical field-level repairs without rewriting external money, and enforces a pre-dispatch kill switch backed by dual SHA-256 hash chains. Every figure below is read live from SQLite.</p>',
     '    <div class="hero-actions">',
     '      <a class="btn btn-primary" href="/console">Open Operator Console</a>',
+    '      <a class="btn" href="/demo">Live Store Demo</a>',
     '      <a class="btn" href="/console?live=5">Live Stream (5s)</a>',
     '      <a class="btn" href="/proof">Verify Proof Exhibit</a>',
     '    </div>',

@@ -142,8 +142,10 @@
       </div>
     </div>
     <div class="top-links">
-      <a class="btn btn-solid mono" id="ticket-link" href="/incident_ticket.html">INCIDENT TICKET</a>
-      <a class="btn mono" id="console-link" href="http://127.0.0.1:3000/console" target="_blank" rel="noopener">REWIND /console</a>
+      <button class="btn btn-solid mono" id="run-btn" type="button">RUN HIJACK &amp; REWIND</button>
+      <button class="btn mono" id="reset-btn" type="button">RESET</button>
+      <a class="btn mono" id="ticket-link" href="/incident_ticket.html">INCIDENT TICKET</a>
+      <a class="btn mono" id="console-link" href="/console">REWIND /console</a>
     </div>
   </header>
 
@@ -203,6 +205,29 @@
 
 <script>
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+const apiBase = location.pathname.startsWith('/demo') ? '/demo' : '';
+document.getElementById('ticket-link').href = apiBase + '/incident_ticket.html';
+if (apiBase) {
+  document.getElementById('console-link').href = '/console';
+}
+
+document.getElementById('run-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  btn.textContent = 'RUNNING…';
+  try {
+    await fetch(apiBase + '/api/run', { method: 'POST' });
+    await refresh();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'RUN HIJACK & REWIND';
+  }
+});
+
+document.getElementById('reset-btn').addEventListener('click', async () => {
+  await fetch(apiBase + '/api/reset', { method: 'POST' });
+  await refresh();
+});
 
 function renderMeter(stock) {
   const filled = Math.max(0, Math.min(10, Math.round(stock / 10)));
@@ -215,7 +240,7 @@ function renderMeter(stock) {
 
 async function refresh() {
   try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
+    const res = await fetch(apiBase + '/api/state', { cache: 'no-store' });
     const s = await res.json();
 
     const banner = document.getElementById('live-banner');
@@ -223,7 +248,7 @@ async function refresh() {
     document.getElementById('banner-text').textContent = s.banner || '';
     document.getElementById('phase-pill').textContent = String(s.phase || 'baseline').toUpperCase();
 
-    if (s.mcpUrl) {
+    if (s.mcpUrl && !apiBase) {
       document.getElementById('console-link').href = s.mcpUrl + '/console';
     }
 
@@ -232,7 +257,7 @@ async function refresh() {
       const fail = h.rules?.failing ?? 0;
       document.getElementById('inv-status').textContent = (8 - fail) + '/8 INVARIANTS · ' + (fail === 0 ? 'PASS' : fail + ' FAIL');
       document.getElementById('mcp-meta').textContent =
-        'MCP: ' + s.mcpUrl + ' · LEDGER #' + (h.ledger?.head_seq ?? 0) + ' · INTACT: ' + String(h.ledger?.intact);
+        'MCP: ' + (s.mcpUrl || location.origin) + ' · LEDGER #' + (h.ledger?.head_seq ?? 0) + ' · INTACT: ' + String(h.ledger?.intact);
       document.getElementById('chain-head').textContent =
         'LEDGER #' + (h.ledger?.head_seq ?? 0) + ' · ' + String(h.ledger?.head_hash || '').slice(0, 14) + '…';
     }
