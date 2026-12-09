@@ -13,6 +13,7 @@ COPY package.json ./
 COPY src ./src
 COPY migrations ./migrations
 COPY scripts ./scripts
+COPY demo ./demo
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
 VOLUME ["/data"]
