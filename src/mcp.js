@@ -394,6 +394,18 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
       return;
     }
 
+    if (segments[0] === 'actions' && segments[1] === 'reconcile') {
+      const result = await findTool('reconcile_world').handler(
+        db,
+        {},
+        config,
+        DEMO_OPERATOR_PRINCIPAL
+      );
+      const notice = result?.structuredContent?.summary || result?.content?.[0]?.text || 'World reconciled.';
+      redirectConsole(res, consoleNoticeLocation('/console', notice), protocol);
+      return;
+    }
+
     if (segments[0] === 'actions' && segments[1] === 'block-class') {
       const result = await findTool('block_action_class').handler(
         db,
@@ -477,6 +489,23 @@ async function handleConsolePost(req, res, pathname, db, config, protocol) {
             DEMO_OPERATOR_PRINCIPAL
           );
           notice = result?.structuredContent?.summary || result?.content?.[0]?.text || `Executed ${row.plan_id}.`;
+        }
+      } else if (action === 'resolve-effect') {
+        const effectId = (params.get('effect_id') || '').trim();
+        if (!effectId) {
+          notice = 'Effect id is required.';
+        } else {
+          const result = await findTool('mark_effect_resolved').handler(
+            db,
+            {
+              effect_id: effectId,
+              resolved_by: 'demo-operator',
+              evidence_ref: (params.get('evidence_ref') || 'console-manual-review').trim(),
+            },
+            config,
+            DEMO_OPERATOR_PRINCIPAL
+          );
+          notice = result?.structuredContent?.summary || result?.content?.[0]?.text || `Effect ${effectId} resolved.`;
         }
       } else {
         sendJson(res, 404, { error: 'not_found' }, protocol);

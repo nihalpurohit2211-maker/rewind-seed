@@ -1064,6 +1064,16 @@ code, .mono { font-family: var(--mono); font-size: 0.86em; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 10px; }
+details.details-card > summary.details-summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 14px 16px; font-size: 13.5px; font-weight: 650; color: var(--text);
+  user-select: none;
+}
+details.details-card > summary.details-summary::-webkit-details-marker { display: none; }
+details.details-card > summary.details-summary:hover { background: var(--surface-2); }
+details.details-card > summary.details-summary .details-meta { font-size: 12px; font-weight: 500; color: var(--muted); }
+details.details-card[open] > summary.details-summary { border-bottom: 1px solid var(--border); }
+.details-body { padding: 16px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
 .swatch-confirmed { background: var(--ok); }
@@ -1243,6 +1253,8 @@ function sidebar(activePage, config, health) {
   const chainText =
     chainOk === true ? 'chain intact' : chainOk === false ? 'chain broken' : 'chain unchecked';
   const profile = config?.profile ?? config?.env ?? 'dev';
+  const authMode = config?.authMode ?? config?.mcpAuthMode ?? config?.writes;
+  const modeLabel = authMode === 'open' ? 'interactive (open)' : 'read-only';
 
   return [
     '<aside class="sidebar">',
@@ -1253,7 +1265,7 @@ function sidebar(activePage, config, health) {
     '<nav class="nav" aria-label="Console sections">' + groups + '</nav>',
     '<div class="sidebar-foot">',
     '<span class="dot-row"><span class="' + dotClass + '"></span>' + esc(chainText) + '</span>',
-    '<span>profile: ' + esc(profile) + ' · read-only</span>',
+    '<span>profile: ' + esc(profile) + ' · ' + esc(modeLabel) + '</span>',
     '</div>',
     '</aside>',
   ].join('');
@@ -1371,7 +1383,7 @@ function renderOverviewControls(config, db) {
   const agents = tableExists(db, 'agents')
     ? rows(
         db,
-        "SELECT id, name, status FROM agents WHERE id IN ('AG-BILL','AG-ORDERS','AG-PAY','AG-SHIP','AG-COMMS') ORDER BY id"
+        "SELECT id, name, status FROM agents WHERE id IN ('AG-AUD','AG-BILL','AG-ORD','AG-PAY') ORDER BY id"
       )
     : [];
 
@@ -1422,6 +1434,7 @@ function renderOverviewControls(config, db) {
       '</div>' +
       '<p class="control-sub">World Actions &amp; Views</p>' +
       '<div class="btn-row">' +
+        '<form method="POST" action="/console/actions/reconcile">' + csrfInput() + '<button class="btn btn-sm btn-ok" type="submit">Reconcile World</button></form>' +
         '<form method="POST" action="/console/actions/reset">' + csrfInput() + '<button class="btn btn-sm btn-danger" type="submit">Reset Demo World</button></form>' +
         '<a class="btn btn-sm" href="/console/incidents">Open Incidents</a>' +
         '<a class="btn btn-sm" href="/proof">View /proof</a>' +
@@ -1482,10 +1495,9 @@ function renderOverviewControls(config, db) {
         '<label class="field">Agent' +
           '<select name="agent_id">' +
             '<option value="AG-BILL">AG-BILL (BillingBot)</option>' +
-            '<option value="AG-ORDERS">AG-ORDERS (OrdersBot)</option>' +
+            '<option value="AG-ORD">AG-ORD (OrderBot)</option>' +
             '<option value="AG-PAY">AG-PAY (PayBot)</option>' +
-            '<option value="AG-SHIP">AG-SHIP (ShipBot)</option>' +
-            '<option value="AG-COMMS">AG-COMMS (CommsBot)</option>' +
+            '<option value="AG-AUD">AG-AUD (AuditorBot)</option>' +
           '</select>' +
         '</label>' +
         '<label class="field">Tool<input name="tool" value="update_invoice"></label>' +
@@ -1505,18 +1517,47 @@ function renderOverviewControls(config, db) {
   );
 }
 
-function renderIncidentControls(config, incidentId) {
+function renderIncidentControls(config, incident, planRow = null, externalEffects = []) {
   const authMode = config?.authMode ?? config?.mcpAuthMode ?? config?.writes;
   if (authMode !== 'open') return '';
+  const incidentId = typeof incident === 'string' ? incident : incident?.id;
+  const incState = typeof incident === 'object' ? String(incident?.state ?? 'open') : 'open';
+  const planStatus = planRow?.status ? String(planRow.status) : null;
+  const nextStep =
+    incState === 'resolved'
+      ? 'proof'
+      : planStatus === 'approved'
+        ? 'execute'
+        : planStatus === 'proposed'
+          ? 'approve'
+          : incState === 'investigated'
+            ? 'propose'
+            : 'investigate';
+  const btnCls = (step) => (nextStep === step ? 'btn btn-sm btn-primary' : 'btn btn-sm');
   const base = '/console/incidents/' + encodeURIComponent(incidentId);
+  const openEffects = (externalEffects || []).filter(
+    (e) => e && !['resolved', 'closed', 'completed'].includes(String(e.state || '').toLowerCase())
+  );
+  const effectButtons = openEffects
+    .map(
+      (e) =>
+        '<form method="POST" action="' + base + '/resolve-effect">' +
+        csrfInput() +
+        '<input type="hidden" name="effect_id" value="' + attr(e.id) + '">' +
+        '<button class="btn btn-sm btn-ok" type="submit">Resolve Effect (' + esc(e.target_ref || e.id) + ')</button>' +
+        '</form>'
+    )
+    .join('');
+
   return card(
     'Incident Actions (Zero-JS)',
     '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-      '<form method="POST" action="' + base + '/investigate">' + csrfInput() + '<button class="btn btn-sm" type="submit">1. Investigate</button></form>' +
-      '<form method="POST" action="' + base + '/propose">' + csrfInput() + '<button class="btn btn-sm" type="submit">2. Propose Plan</button></form>' +
-      '<form method="POST" action="' + base + '/approve">' + csrfInput() + '<button class="btn btn-sm" type="submit">3. Approve Plan</button></form>' +
-      '<form method="POST" action="' + base + '/execute">' + csrfInput() + '<button class="btn btn-sm" type="submit">4. Execute Plan</button></form>' +
-      '<a class="btn btn-sm" href="/proof">5. View /proof</a>' +
+      '<form method="POST" action="' + base + '/investigate">' + csrfInput() + '<button class="' + btnCls('investigate') + '" type="submit">1. Investigate</button></form>' +
+      '<form method="POST" action="' + base + '/propose">' + csrfInput() + '<button class="' + btnCls('propose') + '" type="submit">2. Propose Plan</button></form>' +
+      '<form method="POST" action="' + base + '/approve">' + csrfInput() + '<button class="' + btnCls('approve') + '" type="submit">3. Approve Plan</button></form>' +
+      '<form method="POST" action="' + base + '/execute">' + csrfInput() + '<button class="' + btnCls('execute') + '" type="submit">4. Execute Plan</button></form>' +
+      '<a class="' + btnCls('proof') + '" href="/proof">5. View /proof</a>' +
+      effectButtons +
     '</div>',
     { subtitle: 'Governed recovery pipeline: investigate → propose → approve → execute → proof' }
   );
@@ -2044,6 +2085,46 @@ function pageOverview(db, config, query = {}) {
     centerValue: num(perTool.reduce((s, t) => s + t.n, 0)),
   });
 
+  const activeIncidentRows = tableExists(db, 'incidents')
+    ? rows(
+        db,
+        `SELECT i.id, COALESCE(i.state, 'open') AS state, a.rule_id, a.entity, a.field, a.first_bad_seq
+         FROM incidents i
+         LEFT JOIN alerts a ON a.id = i.alert_id
+         ORDER BY CASE WHEN COALESCE(i.state, 'open') NOT IN ('resolved', 'escalated') THEN 0 ELSE 1 END, i.id ASC
+         LIMIT 8`
+      )
+    : [];
+
+  const activeIncidentsCard = activeIncidentRows.length
+    ? card(
+        'Active & recent incidents',
+        table(
+          [
+            {
+              label: 'Incident',
+              key: 'id',
+              render: (r) => '<a class="mono" href="/console/incidents/' + encodeURIComponent(r.id) + '">' + esc(r.id) + '</a>',
+            },
+            { label: 'Rule', key: 'rule_id', render: (r) => '<span class="mono">' + esc(r.rule_id ?? '—') + '</span>' },
+            { label: 'Target', key: 'entity', render: (r) => '<span class="mono">' + esc((r.entity ?? '—') + (r.field ? '.' + r.field : '')) + '</span>' },
+            { label: 'First Bad Seq', key: 'first_bad_seq', render: (r) => (r.first_bad_seq != null ? '<span class="mono">#' + num(r.first_bad_seq) + '</span>' : '—') },
+            { label: 'State', key: 'state', render: (r) => statusPill(r.state) },
+            {
+              label: 'Action',
+              key: 'action',
+              render: (r) => '<a class="btn btn-sm btn-primary" href="/console/incidents/' + encodeURIComponent(r.id) + '">Inspect &amp; Repair →</a>',
+            },
+          ],
+          activeIncidentRows
+        ),
+        {
+          subtitle: num(openIncidents) + ' open · jump directly to investigate, propose, approve & execute surgical repair',
+          actions: '<a class="btn btn-sm" href="/console/incidents">All incidents</a>',
+        }
+      )
+    : '';
+
   const body = [
     noticeBanner(query),
     demoBanner(config),
@@ -2051,6 +2132,7 @@ function pageOverview(db, config, query = {}) {
     renderFinancialHero(db),
     '<div class="grid grid-kpi">' + kpis + '</div>',
     renderSurgicalDiffCard(db),
+    activeIncidentsCard,
     renderOverviewControls(config, db),
     '<div class="grid grid-2">',
     card(
@@ -2078,17 +2160,6 @@ function pageOverview(db, config, query = {}) {
       { subtitle: 'pre-dispatch kill switches, agent containment and external-effect state' }
     ),
     '</div>',
-    '<div class="grid grid-3">',
-    card('System status', '<ul class="status-list">' + statusRows + '</ul>', {
-      subtitle: 'Three independent statuses; none of them can stand in for another.',
-    }),
-    card('Incidents by state', incidentDonut + chartLegend(incidentItems), {
-      subtitle: 'open → planned → reconciling → resolved · click a slice to filter',
-    }),
-    card('Invariants', invariantDonut + chartLegend(invariantItems), {
-      subtitle: passing + '/' + (passing + failing.length) + ' passing · evaluated on ' + (health.entity ?? '—'),
-    }),
-    '</div>',
     card(
       'Invariant checks',
       table(
@@ -2102,6 +2173,20 @@ function pageOverview(db, config, query = {}) {
       ),
       { subtitle: 'every deterministic rule, evaluated against ' + (health.entity ?? '—') + ' · click a rule for the Policies view' }
     ),
+    '<details class="card details-card">',
+    '<summary class="details-summary"><span>Analytics, Charts &amp; Control-Plane Events</span><span class="details-meta">' + num(perDay.reduce((s, d) => s + d.n, 0)) + ' writes · ' + num(eventRows.length) + ' recent events · click to expand</span></summary>',
+    '<div class="details-body">',
+    '<div class="grid grid-3">',
+    card('System status', '<ul class="status-list">' + statusRows + '</ul>', {
+      subtitle: 'Three independent statuses; none of them can stand in for another.',
+    }),
+    card('Incidents by state', incidentDonut + chartLegend(incidentItems), {
+      subtitle: 'open → planned → reconciling → resolved · click a slice to filter',
+    }),
+    card('Invariants', invariantDonut + chartLegend(invariantItems), {
+      subtitle: passing + '/' + (passing + failing.length) + ' passing · evaluated on ' + (health.entity ?? '—'),
+    }),
+    '</div>',
     '<div class="grid grid-2">',
     card('Daily write volume (14 days)', dailyWritesChart, {
       subtitle:
@@ -2139,15 +2224,18 @@ function pageOverview(db, config, query = {}) {
       { subtitle: 'second hash chain: every decision, not every write' }
     ),
     '</div>',
-    card(
-      'Coverage warnings',
-      coverageWarnings.length === 0
-        ? '<p class="muted" style="margin:0">No coverage gaps detected for this instance.</p>'
-        : '<ul class="chips">' +
-          coverageWarnings.map((w) => '<li class="chip tooltip" title="' + attr(w) + '">' + esc(w) + '</li>').join('') +
-          '</ul>',
-      { subtitle: 'what this console cannot yet see, stated plainly' }
-    ),
+    '</div>',
+    '</details>',
+    '<details class="card details-card">',
+    '<summary class="details-summary"><span>Coverage Warnings</span><span class="details-meta">' + (coverageWarnings.length === 0 ? 'none detected' : num(coverageWarnings.length) + ' note(s)') + '</span></summary>',
+    '<div class="details-body">',
+    coverageWarnings.length === 0
+      ? '<p class="muted" style="margin:0">No coverage gaps detected for this instance.</p>'
+      : '<ul class="chips">' +
+        coverageWarnings.map((w) => '<li class="chip tooltip" title="' + attr(w) + '">' + esc(w) + '</li>').join('') +
+        '</ul>',
+    '</div>',
+    '</details>',
   ].join('');
 
   return {
@@ -2591,7 +2679,7 @@ function pageIncidentDetail(db, config, incidentId, query = {}) {
   const body = [
     demoBanner(config),
     noticeBanner(query),
-    renderIncidentControls(config, incidentId),
+    renderIncidentControls(config, incident, planRow, externalEffects),
     card(
       'Recovery state',
       stateStepper(incident.state) +
@@ -2682,10 +2770,9 @@ function pageIncidentDetail(db, config, incidentId, query = {}) {
         (alert?.rule_id ? alert.rule_id + ' failed at seq ' + firstBad + '. ' : '') +
         'Facts are sequence-backed; anything else is labelled a hypothesis.',
       body,
-      actions: '<a class="btn btn-sm" href="/proof">Proof Exhibit</a>',
+      actions: '<a class="btn btn-sm" href="/console/incidents">All incidents</a><a class="btn btn-sm" href="/proof">Proof Exhibit</a>',
       config,
       health,
-      actions: '<a class="btn" href="/console/incidents">All incidents</a>',
     }),
   };
 }
