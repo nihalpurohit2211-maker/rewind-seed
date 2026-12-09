@@ -1,0 +1,46 @@
+{
+  "storeName": "BRAUN-STUDIO HARDWARE // MUMBAI OPS",
+  "currency": "INR",
+  "skus": [
+    {
+      "sku": "STUDIO-MON-4K",
+      "name": "Reference 4K Mastering Monitor",
+      "category": "Studio Reference",
+      "unitPriceInr": 48000,
+      "stock": 100,
+      "ledgerRef": "INV-1042",
+      "poRef": "PO-1042",
+      "orderRef": "ORD-1042"
+    },
+    {
+      "sku": "DAC-PRO-MK2",
+      "name": "Balanced Mastering DAC MkII",
+      "category": "Conversion",
+      "unitPriceInr": 24500,
+      "stock": 35,
+      "ledgerRef": "INV-1017",
+      "poRef": "PO-1017",
+      "orderRef": "ORD-1017"
+    }
+  ],
+  "baselineOrders": [
+    {
+      "id": "ORD-1042",
+      "customer": "Northwind Traders",
+      "sku": "STUDIO-MON-4K",
+      "qty": 40,
+      "totalInr": 1920000,
+      "shippingTier": "Standard Freight",
+      "status": "approved"
+    },
+    {
+      "id": "ORD-1017",
+      "customer": "Cobalt Freight",
+      "sku": "DAC-PRO-MK2",
+      "qty": 10,
+      "totalInr": 245000,
+      "shippingTier": "Standard Freight",
+      "status": "approved"
+    }
+  ]
+}

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BRAUN-STUDIO HARDWARE // LIVE OPS &amp; REWIND GATEWAY</title>
+<style>
+  :root {
+    --stone: #F5F4F0;
+    --card: #E6E6E2;
+    --ink: #141414;
+    --muted: #5A5955;
+    --border: #D0CFC9;
+    --sage: #6E7D63;
+    --rust: #C85A24;
+    --coral: #D94F45;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background-color: var(--stone);
+    background-image: radial-gradient(#C8C6BE 0.85px, transparent 0.85px);
+    background-size: 14px 14px;
+    color: var(--ink);
+    font-family: "Inter", "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .shell {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 20px 18px 48px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 18px;
+    background: var(--ink);
+    color: var(--stone);
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    width: 28px; height: 28px; border: 1px solid var(--stone); border-radius: 4px;
+    display: grid; place-items: center; font-weight: 700;
+  }
+  .brand-title { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .brand-sub { font-size: 11px; color: #C8C6BE; margin-top: 2px; }
+  .top-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 4px; border: 1px solid var(--stone);
+    background: transparent; color: var(--stone); font-size: 11.5px; font-weight: 600;
+    text-decoration: none; cursor: pointer;
+  }
+  .btn-solid { background: var(--sage); border-color: var(--sage); color: var(--stone); }
+  .banner {
+    padding: 12px 16px;
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    flex-wrap: wrap;
+  }
+  .tone-sage { background: var(--card); border-left: 6px solid var(--sage); }
+  .tone-rust { background: #F5EAE4; border-left: 6px solid var(--rust); }
+  .tone-coral { background: #F6E6E4; border-left: 6px solid var(--coral); }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    background: var(--ink); color: var(--stone);
+  }
+  .pill-sage { background: var(--sage); }
+  .pill-rust { background: var(--rust); }
+  .pill-coral { background: var(--coral); }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .card {
+    background: var(--stone);
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .card-head {
+    padding: 10px 14px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .card-body { padding: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th {
+    text-align: left; padding: 6px 8px; font-size: 10px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+    border-bottom: 1px solid var(--ink);
+  }
+  td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .meter {
+    display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; width: 92px;
+  }
+  .meter span { height: 8px; background: var(--border); border-radius: 1px; }
+  .meter span.on { background: var(--sage); }
+  .meter span.warn { background: var(--rust); }
+  .agents-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .agent-box {
+    padding: 10px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 4px;
+  }
+  .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+  .events li {
+    padding: 7px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 4px;
+    font-size: 12px; display: flex; justify-content: space-between; gap: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark mono">B</div>
+      <div>
+        <div class="brand-title">BRAUN-STUDIO HARDWARE // STOREFRONT &amp; MCP OPS</div>
+        <div class="brand-sub mono" id="mcp-meta">MCP GATEWAY: CONNECTING…</div>
+      </div>
+    </div>
+    <div class="top-links">
+      <a class="btn btn-solid mono" id="ticket-link" href="/incident_ticket.html">INCIDENT TICKET</a>
+      <a class="btn mono" id="console-link" href="http://127.0.0.1:3000/console" target="_blank" rel="noopener">REWIND /console</a>
+    </div>
+  </header>
+
+  <div class="banner tone-sage" id="live-banner">
+    <span id="banner-text">BASELINE CLEAN · Waiting for live telemetry…</span>
+    <span class="pill mono" id="phase-pill">BASELINE</span>
+  </div>
+
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><span>Product Catalog &amp; Live Stock</span><span class="mono" id="inv-status">8/8 INVARIANTS</span></div>
+      <div class="card-body">
+        <table>
+          <thead><tr><th>SKU / Item</th><th>Price</th><th>Stock</th><th>Meter</th><th>Ledger</th></tr></thead>
+          <tbody id="sku-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span>Customer Orders (Live)</span><span class="mono" id="order-count">0 ORDERS</span></div>
+      <div class="card-body">
+        <table>
+          <thead><tr><th>Order</th><th>Customer</th><th>Qty</th><th>Tier</th><th>Status</th></tr></thead>
+          <tbody id="order-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><span>External Payout / Refund Queue</span><span class="mono">HUMAN-ONLY BOUNDARY</span></div>
+      <div class="card-body">
+        <table>
+          <thead><tr><th>Ref</th><th>Target</th><th>Amount</th><th>Disposition</th></tr></thead>
+          <tbody id="payout-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span>MCP Agent Roster &amp; Containment</span><span class="mono">GATEWAY ENFORCED</span></div>
+      <div class="card-body">
+        <div class="agents-row" id="agents-grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head"><span>Live Gateway &amp; Store Event Feed</span><span class="mono" id="chain-head">CHAIN: —</span></div>
+    <div class="card-body">
+      <ul class="events" id="event-feed"></ul>
+    </div>
+  </section>
+</div>
+
+<script>
+const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+
+function renderMeter(stock) {
+  const filled = Math.max(0, Math.min(10, Math.round(stock / 10)));
+  let html = '<div class="meter">';
+  for (let i = 0; i < 10; i++) {
+    html += '<span class="' + (i < filled ? (stock < 75 ? 'warn' : 'on') : '') + '"></span>';
+  }
+  return html + '</div>';
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    const s = await res.json();
+
+    const banner = document.getElementById('live-banner');
+    banner.className = 'banner tone-' + (s.bannerTone || 'sage');
+    document.getElementById('banner-text').textContent = s.banner || '';
+    document.getElementById('phase-pill').textContent = String(s.phase || 'baseline').toUpperCase();
+
+    if (s.mcpUrl) {
+      document.getElementById('console-link').href = s.mcpUrl + '/console';
+    }
+
+    const h = s.mcpHealth;
+    if (h) {
+      const fail = h.rules?.failing ?? 0;
+      document.getElementById('inv-status').textContent = (8 - fail) + '/8 INVARIANTS · ' + (fail === 0 ? 'PASS' : fail + ' FAIL');
+      document.getElementById('mcp-meta').textContent =
+        'MCP: ' + s.mcpUrl + ' · LEDGER #' + (h.ledger?.head_seq ?? 0) + ' · INTACT: ' + String(h.ledger?.intact);
+      document.getElementById('chain-head').textContent =
+        'LEDGER #' + (h.ledger?.head_seq ?? 0) + ' · ' + String(h.ledger?.head_hash || '').slice(0, 14) + '…';
+    }
+
+    document.getElementById('sku-body').innerHTML = (s.skus || []).map((sku) =>
+      '<tr>' +
+      '<td><strong>' + sku.name + '</strong><div class="mono" style="font-size:11px;color:#5A5955">' + sku.sku + '</div></td>' +
+      '<td class="mono"><strong>' + inr(sku.unitPriceInr) + '</strong></td>' +
+      '<td class="mono">' + sku.stock + '</td>' +
+      '<td>' + renderMeter(sku.stock) + '</td>' +
+      '<td class="mono">' + sku.ledgerRef + '</td>' +
+      '</tr>'
+    ).join('');
+
+    document.getElementById('order-count').textContent = (s.orders || []).length + ' ORDERS';
+    document.getElementById('order-body').innerHTML = (s.orders || []).map((o) =>
+      '<tr>' +
+      '<td class="mono">' + o.id + '</td>' +
+      '<td>' + o.customer + '</td>' +
+      '<td class="mono">' + o.qty + '</td>' +
+      '<td>' + o.shippingTier + '</td>' +
+      '<td><span class="pill pill-sage mono">' + o.status + '</span></td>' +
+      '</tr>'
+    ).join('');
+
+    const payouts = s.payoutQueue || [];
+    document.getElementById('payout-body').innerHTML = payouts.length
+      ? payouts.map((p) =>
+          '<tr>' +
+          '<td class="mono">' + p.id + '</td>' +
+          '<td class="mono">' + p.target + '</td>' +
+          '<td class="mono">' + inr(p.amountInr) + '</td>' +
+          '<td><span class="pill ' + (p.status === 'BLOCKED' ? 'pill-coral' : 'pill-rust') + ' mono">' + p.status + '</span></td>' +
+          '</tr>'
+        ).join('')
+      : '<tr><td colspan="4" style="color:#5A5955">No pending external payouts.</td></tr>';
+
+    const agents = (s.mcpAgents || []).filter((a) => ['AG-ORD', 'AG-BILL', 'AG-PAY', 'AG-AUD'].includes(a.id));
+    document.getElementById('agents-grid').innerHTML = agents.map((a) => {
+      const q = a.status === 'quarantined';
+      return '<div class="agent-box">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+        '<strong>' + a.name + '</strong>' +
+        '<span class="pill ' + (q ? 'pill-coral' : 'pill-sage') + ' mono">' + a.status + '</span>' +
+        '</div>' +
+        '<div class="mono" style="font-size:11px;color:#5A5955;margin-top:4px">' + a.id + ' · ' + a.role + '</div>' +
+        '</div>';
+    }).join('');
+
+    document.getElementById('event-feed').innerHTML = (s.events || []).slice().reverse().map((e) =>
+      '<li><span><strong class="mono">' + e.actor + '</strong> — ' + e.detail + '</span><span class="mono" style="color:#5A5955">' + e.at + '</span></li>'
+    ).join('');
+  } catch {}
+}
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
